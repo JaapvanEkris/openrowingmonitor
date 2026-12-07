@@ -16,6 +16,7 @@ export const performanceDashboardStyles = css`
     height: 100vh;
     gap: 1vw;
     box-sizing: border-box;
+    overflow: hidden; /* a tile dragged past the window edge must not add scrollbars */
   }
 
   dashboard-toolbar {
