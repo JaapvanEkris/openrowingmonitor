@@ -1,7 +1,7 @@
 /**
  * @copyright {@link https://github.com/JaapvanEkris/openrowingmonitor|OpenRowingMonitor}
  *
- * @file This tests the Binary Search Tree. As this object is fundamental for the Theil-Sen regressors, it must be tested thoroughly
+ * @file This tests the Binary Search Tree. As this object is fundamental for the Moving Window regressor, it must be tested thoroughly
  */
 // @vitest-environment node
 import { test, assert, describe } from 'vitest'
@@ -236,7 +236,7 @@ describe('Test of init-failures of Gaussian filter', () => {
     testWeight(gaussianWeight, 1.125, undefined)
   })
 
-  test('Test of recovery of the weight function after setting up a bad domain', () => {
+  test('Test of recovery of the weight function for basic -1 to +1 domain, then +1 to -1 (a failure), then 100 to 120', () => {
     const gaussianWeight = createGaussianWeightFunction()
     gaussianWeight.setWindowWidth(-1, 1)
     testWeight(gaussianWeight, -1.125, 0)
@@ -303,6 +303,6 @@ describe('Test of init-failures of Gaussian filter', () => {
   })
 })
 
-function testWeight (weightFunction: Readonly<GaussianWeightFunction>, xValue: Readonly<number>, expectedValue: Readonly<number>): void {
+function testWeight (weightFunction: GaussianWeightFunction, xValue: number, expectedValue: number): void {
   assert.strictEqual(weightFunction.weight(xValue), expectedValue, `Weight should be should be ${expectedValue} at x = ${xValue}, is ${weightFunction.weight(xValue)}`)
 }
