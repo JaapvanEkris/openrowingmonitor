@@ -33,7 +33,7 @@ export interface BinarySearchTree {
 // ---------------------------------------------------------------------------
 
 /**
- * Representation of a node in the binary search tree
+ * Represents a node in the binary search tree
  */
 interface BinarySearchTreeNode {
   label: number | null
@@ -103,7 +103,7 @@ export function createLabelledBinarySearchTree (): BinarySearchTree {
   }
 
   /**
-    * @description Helper function to create a new node
+   * @description Helper function to create a new node
    * @param {float} label - label to use to destroy the inserted value later
    * @param {float} value - value to store
    * @param {float} weight - weight attributed to the value
@@ -363,6 +363,7 @@ export function createLabelledBinarySearchTree (): BinarySearchTree {
    * @param {object} the node with the maximum value
    */
   function closestPredecessor (currentTree: Readonly<BinarySearchTreeNode>): BinarySearchTreeNode {
+    // This function finds the maximum value in a tree
     if (currentTree.rightNode !== null) {
       // We haven't reached the end of the tree yet
       return closestPredecessor(currentTree.rightNode)
@@ -373,7 +374,7 @@ export function createLabelledBinarySearchTree (): BinarySearchTree {
   }
 
   /**
-   * @description This helper function finds the maximum value in a subtree and returns the modified subtree
+   * @description This helper function finds the maximum value in a subtree, destroys it, and returns the modified subtree
    * @param {object} currentTree - the current tree/branch to search for the maximum value
    * @param {object} the subtree with the maximum value removed
    */
@@ -415,7 +416,7 @@ export function createLabelledBinarySearchTree (): BinarySearchTree {
   }
 
   /**
-   * @description This helper function finds the minimum value in a subtree and returns the modified subtree
+   * @description This helper function finds the minimum value in a subtree, destroys it, and returns the modified subtree
    * @param {object} currentTree - the current tree/branch to search for the minimum value
    * @param {object} the subtree with the minimum value removed
    */
@@ -443,9 +444,10 @@ export function createLabelledBinarySearchTree (): BinarySearchTree {
 
   /**
    * @description This implements a Weight-balanced (BB) tree rebalance.
-   * A single or double rotation is applied when one child exceeds balanceFactor of the subtree total. Double rotation handles the inner-grandchild-heavy case.
-   * Called bottom-up by pushInTree's returning call stack to prevent extra tree traversal.
-   * @param {object} node - the current tree/branch to rebalance
+   * A single or double rotation is applied when one child exceeds balanceFactor
+   * of the subtree total. Double rotation handles the inner-grandchild-heavy case.
+   * Called bottom-up by pushInTree's returning call stack to prevent extra tree traversal
+   * @param {object} node - the current tree/branch to rebalance														
    */
   /* eslint-disable complexity -- This has a lot of edge cases to handle */
   function rebalance (node: Readonly<BinarySearchTreeNode>): BinarySearchTreeNode {
@@ -472,7 +474,8 @@ export function createLabelledBinarySearchTree (): BinarySearchTree {
   /* eslint-enable complexity */
 
   /**
-   * @description This recalculates numberOfLeafsAndNodes and totalWeight from already-correct children. Called after rotations so no separate accounting pass is needed.
+   * @description Recalculates numberOfLeafsAndNodes and totalWeight from already-correct children.
+   * Called after rotations so no separate accounting pass is needed.
    * @param {object} node - the current tree/branch to recalculate
    */
   function updateNode (node: BinarySearchTreeNode): void {
