@@ -32,6 +32,7 @@ export function createInfiniteSeriesMetrics (): InfiniteSeriesMetrics {
   let max: number | undefined = undefined
   let seriesSum: number = 0
   let seriesCount: number = 0
+
   /**
    * @param {float} value - value to be added to the series
    */
@@ -100,7 +101,7 @@ export function createInfiniteSeriesMetrics (): InfiniteSeriesMetrics {
   }
 
   /**
-   * @returns largest value in the series
+   * @returns {float} largest value in the series
    */
   function maximum (): number | undefined {
     if (max !== undefined && seriesCount > 0) {
