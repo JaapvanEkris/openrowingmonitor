@@ -957,21 +957,8 @@ function solveSpinDown (y: Readonly<number>, duration: Readonly<number>): curveF
 }
 
 /**
- * @description Solves the quartic function ax^4 + bx^3 + cx^2 + dx + e = y based on Ferrari's method
- * @see {@link https://en.wikipedia.org/wiki/Quartic_equation#Ferrari's_solution#Ferrari's_formula|the description on Wikipedia}
- * @param {float} a - the cubic coefficient a in ax^4 + bx^3 + cx^2 + dx + e = y
- * @param {float} b - the cubic coefficient a in ax^4 + bx^3 + cx^2 + dx + e = y
- * @param {float} c - the quadratic coefficient b in ax^4 + bx^3 + cx^2 + dx + e = y
- * @param {float} d - the linear coefficient c in ax^4 + bx^3 + cx^2 + dx + e = y
- * @param {float} e - the constant d in ax^4 + bx^3 + cx^2 + dx + e = y
- * @param {float} y - y value to project back onto the fitted function
- * @returns {float[]} array of x values satisfying ax^2 + bx + c = y
- *
- * @description Solves the quartic function a*x^4 + b*x^3 + c*x^2 + d*x + e = y
- * on the domain [xMin, xMax], returning all real roots in that interval.
- * For monotone cases (like the parabola second integral), it uses a single
- * global bisection on [xMin, xMax]. For more complex shapes, it falls back
- * to sign scanning + local bisection.
+ * @description The real roots of a * x^4 + b * x^3 + c * x^2 + d * x + e = y within [xMin, xMax], in ascending order.
+ * Each root is found by bisection on an interval where the residual (the quartic minus y) changes sign, and polished with Newton's method.
  */
 function solveQuartic (
   a: Readonly<number>,
@@ -986,121 +973,113 @@ function solveQuartic (
 ): number[] {
   if (a === undefined || b === undefined || c === undefined || d === undefined || e === undefined || y === undefined) { return [] }
 
-  const EPS = 1e-12
+  const nearZero = 1e-12
 
-  const f = (x: number): number =>
-    (a * x ** 4) + (b * x ** 3) + (c * x ** 2) + (d * x) + e - y
+  function residual (x: number): number {
+    return (a * x ** 4) + (b * x ** 3) + (c * x ** 2) + (d * x) + e - y
+  }
 
-  const df = (x: number): number =>
-    (4 * a * x ** 3) + (3 * b * x ** 2) + (2 * c * x) + d
+  function slope (x: number): number {
+    return (4 * a * x ** 3) + (3 * b * x ** 2) + (2 * c * x) + d
+  }
 
   const roots: number[] = []
 
-  let fMin = f(xMin)
-  let fMax = f(xMax)
+  const residualAtMin = residual(xMin)
+  const residualAtMax = residual(xMax)
 
-  // Exact zeros at the boundaries
-  if (Math.abs(fMin) < EPS) roots.push(xMin)
-  if (Math.abs(fMax) < EPS && xMax !== xMin) roots.push(xMax)
+  // A root at an edge of the domain doesn't show as a sign change
+  if (Math.abs(residualAtMin) < nearZero) { roots.push(xMin) }
+  if (Math.abs(residualAtMax) < nearZero && xMax !== xMin) { roots.push(xMax) }
 
-  // --- 1. Monotone-friendly path: global sign change on [xMin, xMax] ---
-  if (fMin * fMax < 0) {
-    let lo = xMin
-    let hi = xMax
-    let flo = fMin
-    let fhi = fMax
+  if (residualAtMin * residualAtMax < 0) {
+    // Bisecting the whole domain finds a single root, which is all there is on a monotone curve, like a second integral or a part solveEarliest passes
+    let lowerBound = xMin
+    let upperBound = xMax
+    let residualAtLowerBound = residualAtMin
 
-    // Bisection on the whole interval
-    for (let it = 0; it < 80; it++) {
-      const mid = 0.5 * (lo + hi)
-      const fmid = f(mid)
+    for (let bisection = 0; bisection < 80; bisection++) {
+      const midpoint = 0.5 * (lowerBound + upperBound)
+      const residualAtMidpoint = residual(midpoint)
 
-      if (Math.abs(fmid) < EPS) {
-        lo = hi = mid
+      if (Math.abs(residualAtMidpoint) < nearZero) {
+        lowerBound = midpoint
+        upperBound = midpoint
         break
       }
 
-      if (flo * fmid <= 0) {
-        hi = mid
-        fhi = fmid
+      if (residualAtLowerBound * residualAtMidpoint <= 0) {
+        upperBound = midpoint
       } else {
-        lo = mid
-        flo = fmid
+        lowerBound = midpoint
+        residualAtLowerBound = residualAtMidpoint
       }
     }
 
-    let root = 0.5 * (lo + hi)
+    let root = 0.5 * (lowerBound + upperBound)
 
-    // Newton polish, clamped to [xMin, xMax]
-    for (let it = 0; it < 20; it++) {
-      const fx = f(root)
-      const dfx = df(root)
-      if (Math.abs(dfx) < EPS) break
-      const stepN = fx / dfx
+    for (let newtonIteration = 0; newtonIteration < 20; newtonIteration++) {
+      const slopeAtRoot = slope(root)
+      if (Math.abs(slopeAtRoot) < nearZero) { break }
+      const newtonStep = residual(root) / slopeAtRoot
       // A step outside the domain would make solve() discard a valid root
-      if (root - stepN < xMin || root - stepN > xMax) break
-      root -= stepN
-      if (Math.abs(stepN) <= 1e-12 * (1 + Math.abs(root))) break
+      if (root - newtonStep < xMin || root - newtonStep > xMax) { break }
+      root -= newtonStep
+      if (Math.abs(newtonStep) <= 1e-12 * (1 + Math.abs(root))) { break }
     }
 
     if (root >= xMin - 1e-9 && root <= xMax + 1e-9) {
       roots.push(root)
     }
-
-    // In all your second-integral cases there is at most one root in [xMin, xMax],
-    // so we can return here. For safety, we still deduplicate below.
   } else {
-    // --- 2. Fallback: sign scanning for non-monotone shapes ---
-    let xPrev = xMin
-    let fPrev = fMin
-    const step = (xMax - xMin) / samples
+    // Without a sign change over the whole domain, the curve can still cross y an even number of times, so the domain is scanned for sign changes
+    let previousSampleX = xMin
+    let residualAtPreviousSample = residualAtMin
+    const sampleWidth = (xMax - xMin) / samples
 
-    for (let i = 1; i <= samples; i++) {
-      const xCur = (i === samples) ? xMax : xMin + i * step
-      const fCur = f(xCur)
+    for (let sample = 1; sample <= samples; sample++) {
+      const sampleX = (sample === samples) ? xMax : xMin + sample * sampleWidth
+      const residualAtSample = residual(sampleX)
 
-      if (Math.abs(fCur) < EPS) {
-        roots.push(xCur)
-        xPrev = xCur
-        fPrev = fCur
+      if (Math.abs(residualAtSample) < nearZero) {
+        roots.push(sampleX)
+        previousSampleX = sampleX
+        residualAtPreviousSample = residualAtSample
         continue
       }
 
-      if (fPrev * fCur < 0) {
-        let lo = xPrev
-        let hi = xCur
-        let flo = fPrev
-        let fhi = fCur
+      if (residualAtPreviousSample * residualAtSample < 0) {
+        let lowerBound = previousSampleX
+        let upperBound = sampleX
+        let residualAtLowerBound = residualAtPreviousSample
 
-        for (let it = 0; it < 60; it++) {
-          const mid = 0.5 * (lo + hi)
-          const fmid = f(mid)
+        for (let bisection = 0; bisection < 60; bisection++) {
+          const midpoint = 0.5 * (lowerBound + upperBound)
+          const residualAtMidpoint = residual(midpoint)
 
-          if (Math.abs(fmid) < EPS) {
-            lo = hi = mid
-            flo = fhi = fmid
+          if (Math.abs(residualAtMidpoint) < nearZero) {
+            lowerBound = midpoint
+            upperBound = midpoint
             break
           }
 
-          if (flo * fmid <= 0) {
-            hi = mid
-            fhi = fmid
+          if (residualAtLowerBound * residualAtMidpoint <= 0) {
+            upperBound = midpoint
           } else {
-            lo = mid
-            flo = fmid
+            lowerBound = midpoint
+            residualAtLowerBound = residualAtMidpoint
           }
         }
 
-        let root = 0.5 * (lo + hi)
+        let root = 0.5 * (lowerBound + upperBound)
 
-        for (let it = 0; it < 20; it++) {
-          const fx = f(root)
-          const dfx = df(root)
-          if (Math.abs(dfx) < EPS) break
-          const stepN = fx / dfx
-          if (root - stepN < xMin || root - stepN > xMax) break
-          root -= stepN
-          if (Math.abs(stepN) <= 1e-12 * (1 + Math.abs(root))) break
+        for (let newtonIteration = 0; newtonIteration < 20; newtonIteration++) {
+          const slopeAtRoot = slope(root)
+          if (Math.abs(slopeAtRoot) < nearZero) { break }
+          const newtonStep = residual(root) / slopeAtRoot
+          if (root - newtonStep < xMin || root - newtonStep > xMax) { break }
+          root -= newtonStep
+          if (Math.abs(newtonStep) <= 1e-12 * (1 + Math.abs(root))) { break }
         }
 
         if (root >= xMin - 1e-9 && root <= xMax + 1e-9) {
@@ -1108,19 +1087,29 @@ function solveQuartic (
         }
       }
 
-      xPrev = xCur
-      fPrev = fCur
+      previousSampleX = sampleX
+      residualAtPreviousSample = residualAtSample
     }
   }
 
-  // Deduplicate & sort
-  roots.sort((u, v) => u - v)
-  const uniq: number[] = []
-  for (const r of roots) {
-    if (uniq.length === 0 || Math.abs(r - uniq[uniq.length - 1]) > 1e-7) {
-      uniq.push(r)
+  // The root at xMax is added before the others, and Newton's method can move a root out of its interval, so the roots are sorted before
+  // the duplicates are removed
+  for (let index = 1; index < roots.length; index++) {
+    const root = roots[index]
+    let position = index - 1
+    while (position >= 0 && roots[position] > root) {
+      roots[position + 1] = roots[position]
+      position--
+    }
+    roots[position + 1] = root
+  }
+
+  const distinctRoots: number[] = []
+  for (let index = 0; index < roots.length; index++) {
+    if (distinctRoots.length === 0 || Math.abs(roots[index] - distinctRoots[distinctRoots.length - 1]) > 1e-7) {
+      distinctRoots.push(roots[index])
     }
   }
 
-  return uniq
+  return distinctRoots
 }
