@@ -94,7 +94,7 @@ export function createMovingRegressor (bandwidth: Readonly<number>): MovingRegre
 
   /**
    * @param {integer} position - position in the flank (default = 0)
-   * @returns {float} coefficient a of y = axÂ² + bx + c
+   * @returns {float} coefficient a of y = ax^2 + bx + c
    */
   function coefficientA (position: Readonly<number> = 0): number | undefined {
     if (aMatrix.length === flankLength && position < aMatrix.length && aMatrix[position].reliableWeighted()) {
@@ -105,7 +105,7 @@ export function createMovingRegressor (bandwidth: Readonly<number>): MovingRegre
 
   /**
    * @param {integer} position - position in the flank (default = 0)
-   * @returns {float} coefficient b of y = axÂ² + bx + c
+   * @returns {float} coefficient b of y = ax^2 + bx + c
    */
   function coefficientB (position: Readonly<number> = 0): number | undefined {
     if (bMatrix.length === flankLength && position < aMatrix.length && bMatrix[position].reliableWeighted()) {
