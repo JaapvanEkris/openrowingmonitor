@@ -31,6 +31,8 @@ export interface CurveMetrics {
  * @description the creator function, creates and returns an InfiniteSeriesMetrics instance
  */
 export function createCurveMetrics (minimumValue: number): CurveMetrics {
+  // Negative values are trimmed at the head and the tail, also when the minimum is negative
+  const edgeMinimum: number = Math.max(minimumValue, 0)
   let _curve: number[] = []
 
   /**
@@ -39,16 +41,16 @@ export function createCurveMetrics (minimumValue: number): CurveMetrics {
    */
   function push (value: Readonly<number>): void {
     if (value === undefined || isNaN(value)) { return }
-    if (_curve.length < 2 && value < minimumValue) {
+    if (_curve.length < 2 && value < edgeMinimum) {
       reset()
       return
     }
 
-    if (value > 0) {
-      _curve.push(value)
-    } else {
-      _curve.push(0)
-    }
+    // A single value at the minimum marks the start of the curve, more of them are leading noise
+    if (_curve.length === 1 && _curve[0] === edgeMinimum && value === edgeMinimum) { return }
+
+    // The raw value is stored, as the trim at the tail has to tell a true zero from a negative value
+    _curve.push(value)
   }
 
   /**
@@ -61,16 +63,30 @@ export function createCurveMetrics (minimumValue: number): CurveMetrics {
    * @returns {float} average - The average value in the curve
    */
   function completeCurveAndMetrics (): CurveAndMetrics {
-    const curve: number[] = [..._curve]
-    while (curve.length > 5 && (curve[curve.length - 1] < minimumValue || curve[curve.length - 2] < minimumValue)) {
-      curve.pop()
+    let length: number = _curve.length
+    // A single value at the minimum marks the end of the curve, more of them are trailing noise
+    while (length > 5 && (_curve[length - 1] < edgeMinimum || _curve[length - 2] < edgeMinimum || (_curve[length - 1] === edgeMinimum && _curve[length - 2] === edgeMinimum))) {
+      length--
     }
-    const length: number = curve.length
-    const sum: number | undefined = length > 0 ? curve.reduce((total: number, item: number) => total + item) : undefined
-    const average: number | undefined = (length > 0 && sum > 0) ? sum / length : undefined
-    const peak: number | undefined = (length > 0 && sum > 0) ? curve.reduce((a,b) => { return (a > b) ? a : b }) : undefined
-    const peakPosition: number | undefined = (length > 0 && peak > 0) ? curve.indexOf(peak) : undefined
-    const peakNormalizedPosition: number | undefined = (length > 1 && peak > 0 && peakPosition >= 0) ? Math.min(1, peakPosition / (length - 1)) : undefined
+
+    const curve: number[] = []
+    let sum: number = 0
+    let maximum: number = 0
+    let maximumPosition: number = 0
+    for (let index = 0; index < length; index++) {
+      // Negative values inside the curve are kept as 0, so the curve stays aligned in time
+      const value: number = _curve[index] > 0 ? _curve[index] : 0
+      curve.push(value)
+      sum += value
+      if (value > maximum) {
+        maximum = value
+        maximumPosition = index
+      }
+    }
+
+    const average: number = (length > 0 && sum > 0) ? sum / length : undefined
+    const peak: number = (length > 0 && sum > 0) ? maximum : undefined
+    const peakNormalizedPosition: number = (length > 1 && peak > 0) ? Math.min(1, maximumPosition / (length - 1)) : undefined
     return { curve, peak, peakNormalizedPosition, average, length }
   }
 
