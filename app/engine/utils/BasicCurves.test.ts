@@ -2,816 +2,1125 @@
 /**
  * @copyright {@link https://github.com/JaapvanEkris/openrowingmonitor|OpenRowingMonitor}
  *
- * @file This file contains tests the collection of artificial curves that are used for testing purposses, the impulse streams built from them and the
- * noise functions that disturb those streams
+ * @file This file contains a collection of artificial curves for testing purposses, shared among the several regression and curve ploting algorithms
+ * For each curve they have an algebraicly derived second derivative, first derivative, plain function, first integral and second integral
+ * This allows feeding a regression algoirthm the second integral, and test the speed against the first integral and the acceleration against the plain function
+ * Aside for testing for mathematical correctness of these regression functions, this also helps in identifying too agressive smoothing effects, etc..
+ *
+ * The curves describe the flywheel of the theoretical model (inertia 0.1001 kg m^2, drag factor 120 * 10^-6 kg m^2), so it obeys the physics of the engine:
+ * inertia * acceleration = handle torque - drag factor * velocity^2. This gives every stage of the metric processing an exact truth: angular position,
+ * velocity and acceleration, but also the drag factor, the handle force, the work and the power.
+ * The recovery is a spin-down under air drag alone. Each drive is one of the shapes, scaled up, plus a linear baseline that runs from the drag deceleration
+ * at the catch to the one at the finish, so the handle force is zero at both ends. The scaling makes up for the velocity the baseline costs, so all drives
+ * run from t = 0 to 63/86 s with a first integral from 97.5 to 971157/7396 rad/s, and any of them can be chained with the recovery.
+ * createStrokeChain builds such chains, optionally ending in cleanSimulatorDwell, where the flywheel spins down after the last drive.
+ * createImpulseStream turns a chain into the impulses of a flywheel sensor, so all testers can be fed the same data
+ *
+ * It also contains fuzzing functions, to inject artificial noise
  */
-import { describe, test, expect } from 'vitest'
-import { alps, artificialStroke, camel, cleanSimulatorDrive, cleanSimulatorDwell, cleanSimulatorRecovery, createImpulseStream, createStrokeChain, dromedaryLeft, dromedaryRight, fuzzing, parabola, pyramid } from './BasicCurves.ts'
+/* eslint-disable max-lines -- This sets up quite complex functons for testing, we need a lot of code for it */
+export interface curveSimulator {
+  projectX (x: Readonly<number>): curveFunctionResult
+  solveY (y: Readonly<number>): curveFunctionResult
+}
 
-const driveDuration = 63 / 86
-// 400 steps put a grid point on every piece boundary of the drive curves
-const driveSteps = 400
-const recoveryDuration = cleanSimulatorRecovery.duration
-const recoverySteps = 440
-const dwellSteps = 3000
-const driveCurveNames = ['parabola', 'pyramid', 'camel', 'dromedaryLeft', 'dromedaryRight', 'alps', 'artificialStroke', 'cleanSimulatorDrive']
-const driveCurves = [parabola, pyramid, camel, dromedaryLeft, dromedaryRight, alps, artificialStroke, cleanSimulatorDrive]
-// Step sizes for the central differences along a chain. At the kinks of the plain curve the central differences are off by chainDelta / 4
-// (first derivative) or chainPositionDelta / 6 (second derivative) times the change in slope, which sets the tolerances of the chain tests
-const chainJoinDelta = 1e-10
-const chainDelta = 1e-7
-const chainPositionDelta = 5e-5
-const driveGrid = uniformGrid(driveDuration, driveSteps)
-const recoveryGrid = uniformGrid(recoveryDuration, recoverySteps)
-const dwellGrid = uniformGrid(cleanSimulatorDwell.duration, dwellSteps)
-const recoveryPhase = { curve: cleanSimulatorRecovery, duration: recoveryDuration, grid: recoveryGrid }
-const dwellPhase = { curve: cleanSimulatorDwell, duration: cleanSimulatorDwell.duration, grid: dwellGrid }
+export interface curveChain extends curveSimulator {
+  readonly duration: number
+}
 
-/**
- * @description Roundtrip test of the parabola function
- */
-describe('parabola – round-trip tests', () => {
-  test('parabola_01: parabola firstIntegral round-trip', () => {
-    const curve = parabola
-    for (let step = 0; step <= driveSteps; step++) {
-      checkFirstIntegral('parabola', curve, driveDuration * step / driveSteps)
-    }
-  })
+export interface cartesianCoordinates {
+  readonly x: number
+  readonly y: number
+}
 
-  test('parabola_02: parabola secondIntegral round-trip', () => {
-    const curve = parabola
-    for (let step = 0; step <= driveSteps; step++) {
-      checkSecondIntegral('parabola', curve, driveDuration * step / driveSteps)
-    }
-  })
-})
+export interface curveFunctionResult {
+  readonly secondDerivative: cartesianCoordinates
+  readonly firstDerivative: cartesianCoordinates
+  readonly plain: cartesianCoordinates
+  readonly firstIntegral: cartesianCoordinates
+  readonly secondIntegral: cartesianCoordinates
+}
 
-/**
- * @description Roundtrip test of the pyramid function
- */
-describe('pyramid – round-trip tests', () => {
-  test('pyramid_01: pyramid firstIntegral round-trip', () => {
-    const curve = pyramid
-    for (let step = 0; step <= driveSteps; step++) {
-      checkFirstIntegral('pyramid', curve, driveDuration * step / driveSteps)
-    }
-  })
+export interface impulseStream {
+  readonly currentDt: number[]
+  readonly cleanCurrentDt: number[]
+  readonly time: number[]
+  readonly angularPosition: number[]
+  readonly angularVelocity: number[]
+  readonly angularAcceleration: number[]
+}
 
-  test('pyramid_02: pyramid secondIntegral round-trip', () => {
-    const curve = pyramid
-    for (let step = 0; step <= driveSteps; step++) {
-      checkSecondIntegral('pyramid', curve, driveDuration * step / driveSteps)
-    }
-  })
-})
+export interface fuzzingFunctions {
+  readonly noNoise: fuzzingFunction
+  readonly randomNoise: fuzzingFunction
+  readonly systematicNoise: fuzzingFunction
+  readonly systematicPlusRandomNoise: fuzzingFunction
+}
 
-/**
- * @description Roundtrip test of the camel function
- */
-describe('camel – round-trip tests', () => {
-  test('camel_01: camel firstIntegral round-trip', () => {
-    const curve = camel
-    for (let step = 0; step <= driveSteps; step++) {
-      checkFirstIntegral('camel', curve, driveDuration * step / driveSteps)
-    }
-  })
-
-  test('camel_02: camel secondIntegral round-trip', () => {
-    const curve = camel
-    for (let step = 0; step <= driveSteps; step++) {
-      checkSecondIntegral('camel', curve, driveDuration * step / driveSteps)
-    }
-  })
-})
-
-/**
- * @description Roundtrip test of the dromedaryLeft function
- */
-describe('dromedaryLeft – round-trip tests', () => {
-  test('dromedaryLeft_01: dromedaryLeft firstIntegral round-trip', () => {
-    const curve = dromedaryLeft
-    for (let step = 0; step <= driveSteps; step++) {
-      checkFirstIntegral('dromedaryLeft', curve, driveDuration * step / driveSteps)
-    }
-  })
-
-  test('dromedaryLeft_02: dromedaryLeft secondIntegral round-trip', () => {
-    const curve = dromedaryLeft
-    for (let step = 0; step <= driveSteps; step++) {
-      checkSecondIntegral('dromedaryLeft', curve, driveDuration * step / driveSteps)
-    }
-  })
-})
-
-/**
- * @description Roundtrip test of the dromedaryRight function
- */
-describe('dromedaryRight – round-trip tests', () => {
-  test('dromedaryRight_01: dromedaryRight firstIntegral round-trip', () => {
-    const curve = dromedaryRight
-    for (let step = 0; step <= driveSteps; step++) {
-      checkFirstIntegral('dromedaryRight', curve, driveDuration * step / driveSteps)
-    }
-  })
-
-  test('dromedaryRight_02: dromedaryRight secondIntegral round-trip', () => {
-    const curve = dromedaryRight
-    for (let step = 0; step <= driveSteps; step++) {
-      checkSecondIntegral('dromedaryRight', curve, driveDuration * step / driveSteps)
-    }
-  })
-})
-
-/**
- * @description Roundtrip test of the alps function
- */
-describe('alps – round-trip tests', () => {
-  test('alps_01: alps firstIntegral round-trip', () => {
-    const curve = alps
-    for (let step = 0; step <= driveSteps; step++) {
-      checkFirstIntegral('alps', curve, driveDuration * step / driveSteps)
-    }
-  })
-
-  test('alps_02: alps secondIntegral', () => {
-    const curve = alps
-    for (let step = 0; step <= driveSteps; step++) {
-      checkSecondIntegral('alps', curve, driveDuration * step / driveSteps)
-    }
-  })
-})
-
-/**
- * @description Roundtrip test of the artificialStroke function
- */
-describe('artificialStroke – round-trip tests', () => {
-  test('artificialStroke_01: artificialStroke firstIntegral round-trip', () => {
-    const curve = artificialStroke
-    for (let step = 0; step <= driveSteps; step++) {
-      checkFirstIntegral('artificialStroke', curve, driveDuration * step / driveSteps)
-    }
-  })
-
-  test('artificialStroke_02: artificialStroke secondIntegral round-trip', () => {
-    const curve = artificialStroke
-    for (let step = 0; step <= driveSteps; step++) {
-      checkSecondIntegral('artificialStroke', curve, driveDuration * step / driveSteps)
-    }
-  })
-})
-
-/**
- * @description Roundtrip test of the cleanSimulator function
- */
-describe('cleanSimulatorDrive – round-trip tests', () => {
-  test('cleanSimulatorDrive_01: cleanSimulatorDrive firstIntegral round-trip', () => {
-    const curve = cleanSimulatorDrive
-    for (let step = 0; step <= driveSteps; step++) {
-      checkFirstIntegral('cleanSimulatorDrive', curve, driveDuration * step / driveSteps)
-    }
-  })
-
-  test('cleanSimulatorDrive_02: cleanSimulatorDrive secondIntegral', () => {
-    const curve = cleanSimulatorDrive
-    for (let step = 0; step <= driveSteps; step++) {
-      checkSecondIntegral('cleanSimulatorDrive', curve, driveDuration * step / driveSteps)
-    }
-  })
-})
-
-/**
- * @description The recovery is a spin-down under air drag alone
- */
-describe('cleanSimulatorRecovery – spin-down under air drag', () => {
-  test('cleanSimulatorRecovery_01: cleanSimulatorRecovery firstIntegral round-trip', () => {
-    const curve = cleanSimulatorRecovery
-    for (let step = 0; step <= recoverySteps; step++) {
-      checkFirstIntegral('cleanSimulatorRecovery', curve, recoveryDuration * step / recoverySteps)
-    }
-  })
-
-  test('cleanSimulatorRecovery_02: cleanSimulatorRecovery secondIntegral', () => {
-    const curve = cleanSimulatorRecovery
-    for (let step = 0; step <= recoverySteps; step++) {
-      checkSecondIntegral('cleanSimulatorRecovery', curve, recoveryDuration * step / recoverySteps)
-    }
-  })
-
-  test('cleanSimulatorRecovery_joins: velocity and acceleration are continuous at both joins with the drive curves', () => {
-    const driveStart = cleanSimulatorDrive.projectX(0)
-    const driveEnd = cleanSimulatorDrive.projectX(driveDuration)
-    const recoveryStart = cleanSimulatorRecovery.projectX(0)
-    const recoveryEnd = cleanSimulatorRecovery.projectX(recoveryDuration)
-    expect(recoveryStart.plain.y).toBeCloseTo(driveEnd.plain.y, 9)
-    expect(recoveryStart.firstIntegral.y).toBeCloseTo(driveEnd.firstIntegral.y, 9)
-    expect(recoveryStart.secondIntegral.y).toBeCloseTo(0, 9)
-    expect(recoveryEnd.plain.y).toBeCloseTo(driveStart.plain.y, 9)
-    expect(recoveryEnd.firstIntegral.y).toBeCloseTo(driveStart.firstIntegral.y, 9)
-  })
-
-  test('cleanSimulatorRecovery_dragLaw: without a force on the handle, only air drag decelerates the flywheel', () => {
-    for (let index = 0; index < recoveryGrid.length; index++) {
-      const point = cleanSimulatorRecovery.projectX(recoveryGrid[index])
-      expect(handleTorque(point), `handle torque at ${recoveryGrid[index]}`).toBeCloseTo(0, 12)
-    }
-  })
-
-  test('cleanSimulatorRecovery_firstIntegral: the first integral is the antiderivative of the plain curve', () => {
-    // Simpson's rule is not exact for the spin-down, but on this grid its error is far below the tolerance
-    for (let step = 0; step < recoverySteps; step++) {
-      const start = cleanSimulatorRecovery.projectX(recoveryDuration * step / recoverySteps)
-      const middle = cleanSimulatorRecovery.projectX(recoveryDuration * (step + 0.5) / recoverySteps)
-      const end = cleanSimulatorRecovery.projectX(recoveryDuration * (step + 1) / recoverySteps)
-      const plainArea = (end.plain.x - start.plain.x) * (start.plain.y + 4 * middle.plain.y + end.plain.y) / 6
-      expect(end.firstIntegral.y - start.firstIntegral.y, `firstIntegral at ${start.plain.x}`).toBeCloseTo(plainArea, 9)
-    }
-  })
-
-  test('cleanSimulatorRecovery_secondIntegral: the second integral is the antiderivative of the first integral', () => {
-    for (let step = 0; step < recoverySteps; step++) {
-      const start = cleanSimulatorRecovery.projectX(recoveryDuration * step / recoverySteps)
-      const middle = cleanSimulatorRecovery.projectX(recoveryDuration * (step + 0.5) / recoverySteps)
-      const end = cleanSimulatorRecovery.projectX(recoveryDuration * (step + 1) / recoverySteps)
-      const firstIntegralArea = (end.firstIntegral.x - start.firstIntegral.x) * (start.firstIntegral.y + 4 * middle.firstIntegral.y + end.firstIntegral.y) / 6
-      expect(end.secondIntegral.y - start.secondIntegral.y, `secondIntegral at ${start.secondIntegral.x}`).toBeCloseTo(firstIntegralArea, 9)
-    }
-  })
-
-  test('cleanSimulatorRecovery_derivatives: the derivatives match the plain curve', () => {
-    const delta = 1e-6
-    for (let step = 0; step < recoverySteps; step++) {
-      const x = recoveryDuration * (step + 0.5) / recoverySteps
-      const before = cleanSimulatorRecovery.projectX(x - delta)
-      const current = cleanSimulatorRecovery.projectX(x)
-      const after = cleanSimulatorRecovery.projectX(x + delta)
-      expect((after.plain.y - before.plain.y) / (2 * delta), `plain at ${x}`).toBeCloseTo(current.firstDerivative.y, 3)
-      expect((after.firstDerivative.y - before.firstDerivative.y) / (2 * delta), `firstDerivative at ${x}`).toBeCloseTo(current.secondDerivative.y, 3)
-    }
-  })
-})
-
-/**
- * @description The dwell is the recovery after the last drive, where the flywheel keeps spinning down under air drag, as no catch follows
- */
-describe('cleanSimulatorDwell – spin-down after the last drive', () => {
-  test('cleanSimulatorDwell_recovery: equal to cleanSimulatorRecovery for the duration of a recovery', () => {
-    for (let index = 0; index < recoveryGrid.length; index++) {
-      const dwell = cleanSimulatorDwell.projectX(recoveryGrid[index])
-      const recovery = cleanSimulatorRecovery.projectX(recoveryGrid[index])
-      expect(dwell.plain.y, `plain at ${recoveryGrid[index]}`).toBe(recovery.plain.y)
-      expect(dwell.firstIntegral.y, `firstIntegral at ${recoveryGrid[index]}`).toBe(recovery.firstIntegral.y)
-      expect(dwell.secondIntegral.y, `secondIntegral at ${recoveryGrid[index]}`).toBe(recovery.secondIntegral.y)
-    }
-  })
-
-  test('cleanSimulatorDwell_dragLaw: only air drag decelerates the flywheel, so it keeps slowing down without coming to a stop', () => {
-    for (let index = 0; index < dwellGrid.length; index++) {
-      const point = cleanSimulatorDwell.projectX(dwellGrid[index])
-      expect(handleTorque(point), `handle torque at ${dwellGrid[index]}`).toBeCloseTo(0, 12)
-      expect(point.firstIntegral.y, `firstIntegral at ${dwellGrid[index]}`).toBeGreaterThan(0)
-    }
-  })
-
-  test('cleanSimulatorDwell_firstIntegral: the first integral is the antiderivative of the plain curve, and keeps decreasing', () => {
-    // Simpson's rule is not exact for the spin-down, but on this grid its error is far below the tolerance
-    for (let index = 0; index < dwellGrid.length - 1; index++) {
-      const start = cleanSimulatorDwell.projectX(dwellGrid[index])
-      const middle = cleanSimulatorDwell.projectX((dwellGrid[index] + dwellGrid[index + 1]) / 2)
-      const end = cleanSimulatorDwell.projectX(dwellGrid[index + 1])
-      const plainArea = (end.plain.x - start.plain.x) * (start.plain.y + 4 * middle.plain.y + end.plain.y) / 6
-      expect(end.firstIntegral.y - start.firstIntegral.y, `firstIntegral at ${start.plain.x}`).toBeCloseTo(plainArea, 9)
-      expect(end.firstIntegral.y, `firstIntegral decreases at ${start.plain.x}`).toBeLessThan(start.firstIntegral.y)
-    }
-  })
-
-  test('cleanSimulatorDwell_secondIntegral: the second integral is the antiderivative of the first integral', () => {
-    for (let index = 0; index < dwellGrid.length - 1; index++) {
-      const start = cleanSimulatorDwell.projectX(dwellGrid[index])
-      const middle = cleanSimulatorDwell.projectX((dwellGrid[index] + dwellGrid[index + 1]) / 2)
-      const end = cleanSimulatorDwell.projectX(dwellGrid[index + 1])
-      const firstIntegralArea = (end.firstIntegral.x - start.firstIntegral.x) * (start.firstIntegral.y + 4 * middle.firstIntegral.y + end.firstIntegral.y) / 6
-      expect(end.secondIntegral.y - start.secondIntegral.y, `secondIntegral at ${start.secondIntegral.x}`).toBeCloseTo(firstIntegralArea, 9)
-    }
-  })
-
-  test('cleanSimulatorDwell_derivatives: the derivatives match the plain curve', () => {
-    const delta = 1e-6
-    for (let index = 0; index < dwellGrid.length - 1; index++) {
-      const x = (dwellGrid[index] + dwellGrid[index + 1]) / 2
-      const before = cleanSimulatorDwell.projectX(x - delta)
-      const current = cleanSimulatorDwell.projectX(x)
-      const after = cleanSimulatorDwell.projectX(x + delta)
-      expect((after.plain.y - before.plain.y) / (2 * delta), `plain at ${x}`).toBeCloseTo(current.firstDerivative.y, 3)
-      expect((after.firstDerivative.y - before.firstDerivative.y) / (2 * delta), `firstDerivative at ${x}`).toBeCloseTo(current.secondDerivative.y, 3)
-    }
-  })
-
-  test('cleanSimulatorDwell_roundTrip: solveY inverts both integrals', () => {
-    for (let index = 0; index < dwellGrid.length; index++) {
-      const point = cleanSimulatorDwell.projectX(dwellGrid[index])
-      expect(cleanSimulatorDwell.solveY(point.firstIntegral.y).firstIntegral.x, `firstIntegral round-trip at ${dwellGrid[index]}`).toBeCloseTo(dwellGrid[index], 6)
-      expect(cleanSimulatorDwell.solveY(point.secondIntegral.y).secondIntegral.x, `secondIntegral round-trip at ${dwellGrid[index]}`).toBeCloseTo(dwellGrid[index], 6)
-    }
-    const end = cleanSimulatorDwell.projectX(cleanSimulatorDwell.duration)
-    expect(cleanSimulatorDwell.solveY(end.secondIntegral.y + 1).secondIntegral.x).toBeNull()
-  })
-})
-
-/**
- * @description The regressor tests compare the derivatives of the regressed integrals with the plain curve, so the analytical integrals must be its exact
- * antiderivatives, also across the piece boundaries. Chaining with cleanSimulatorRecovery requires every drive to start and end like cleanSimulatorDrive
- */
-describe('drive curves – chaining properties', () => {
-  test('drive_boundaries: start and end conditions match cleanSimulatorDrive', () => {
-    const referenceStart = cleanSimulatorDrive.projectX(0)
-    const referenceEnd = cleanSimulatorDrive.projectX(driveDuration)
-    for (let index = 0; index < driveCurves.length; index++) {
-      const start = driveCurves[index].projectX(0)
-      const end = driveCurves[index].projectX(driveDuration)
-      expect(start.plain.y, driveCurveNames[index]).toBeCloseTo(referenceStart.plain.y, 9)
-      expect(start.firstIntegral.y, driveCurveNames[index]).toBeCloseTo(referenceStart.firstIntegral.y, 9)
-      expect(start.secondIntegral.y, driveCurveNames[index]).toBeCloseTo(referenceStart.secondIntegral.y, 9)
-      expect(end.plain.y, driveCurveNames[index]).toBeCloseTo(referenceEnd.plain.y, 9)
-      expect(end.firstIntegral.y, driveCurveNames[index]).toBeCloseTo(referenceEnd.firstIntegral.y, 9)
-    }
-  })
-
-  test('drive_handleForce: the handle torque is zero at the catch and at the finish, so the drives join the recovery without a step in force', () => {
-    for (let index = 0; index < driveCurves.length; index++) {
-      expect(driveCurves[index].projectX(0).firstIntegral.y, driveCurveNames[index]).toBeCloseTo(97.5, 9)
-      expect(driveCurves[index].projectX(driveDuration).firstIntegral.y, driveCurveNames[index]).toBeCloseTo(971157 / 7396, 9)
-      expect(handleTorque(driveCurves[index].projectX(0)), `${driveCurveNames[index]} at the catch`).toBeCloseTo(0, 9)
-      expect(handleTorque(driveCurves[index].projectX(driveDuration)), `${driveCurveNames[index]} at the finish`).toBeCloseTo(0, 9)
-    }
-  })
-
-  test('drive_firstIntegral: the first integral is the antiderivative of the plain curve, also across piece boundaries', () => {
-    // All piece boundaries lie on this grid, so Simpson's rule is exact for the quadratic plain on every interval,
-    // and a jump or misplaced boundary anywhere in an interval breaks the equality
-    for (let index = 0; index < driveCurves.length; index++) {
-      for (let step = 0; step < driveSteps; step++) {
-        const start = driveCurves[index].projectX(driveDuration * step / driveSteps)
-        const middle = driveCurves[index].projectX(driveDuration * (step + 0.5) / driveSteps)
-        const end = driveCurves[index].projectX(driveDuration * (step + 1) / driveSteps)
-        const plainArea = (end.plain.x - start.plain.x) * (start.plain.y + 4 * middle.plain.y + end.plain.y) / 6
-        expect(end.firstIntegral.y - start.firstIntegral.y, `${driveCurveNames[index]} firstIntegral at ${start.plain.x}`).toBeCloseTo(plainArea, 9)
-      }
-    }
-  })
-
-  test('drive_secondIntegral: the second integral is the antiderivative of the first integral, also across piece boundaries', () => {
-    // All piece boundaries lie on this grid, so Simpson's rule is exact for the cubic first integral on every interval,
-    // and a jump or misplaced boundary anywhere in an interval breaks the equality
-    for (let index = 0; index < driveCurves.length; index++) {
-      for (let step = 0; step < driveSteps; step++) {
-        const start = driveCurves[index].projectX(driveDuration * step / driveSteps)
-        const middle = driveCurves[index].projectX(driveDuration * (step + 0.5) / driveSteps)
-        const end = driveCurves[index].projectX(driveDuration * (step + 1) / driveSteps)
-        const firstIntegralArea = (end.firstIntegral.x - start.firstIntegral.x) * (start.firstIntegral.y + 4 * middle.firstIntegral.y + end.firstIntegral.y) / 6
-        expect(end.secondIntegral.y - start.secondIntegral.y, `${driveCurveNames[index]} secondIntegral at ${start.secondIntegral.x}`).toBeCloseTo(firstIntegralArea, 9)
-      }
-    }
-  })
-
-  test('drive_derivatives: the derivatives match the plain curve within each piece', () => {
-    // Halfway between the grid points, as the first derivative jumps at the piece boundaries
-    const delta = 1e-6
-    for (let index = 0; index < driveCurves.length; index++) {
-      for (let step = 0; step < driveSteps; step++) {
-        const x = driveDuration * (step + 0.5) / driveSteps
-        const before = driveCurves[index].projectX(x - delta)
-        const current = driveCurves[index].projectX(x)
-        const after = driveCurves[index].projectX(x + delta)
-        expect((after.plain.y - before.plain.y) / (2 * delta), `${driveCurveNames[index]} plain at ${x}`).toBeCloseTo(current.firstDerivative.y, 3)
-        expect((after.firstDerivative.y - before.firstDerivative.y) / (2 * delta), `${driveCurveNames[index]} firstDerivative at ${x}`).toBeCloseTo(current.secondDerivative.y, 3)
-      }
-    }
-  })
-})
-
-/**
- * @description The regressor tests are fed chains of drives and recoveries, so every level they derive from (second integral, first integral and plain)
- * must be continuous at the joins, and the derivatives of the integrals must match the lower levels along the whole chain, including at the joins.
- * The expected phase layout is rebuilt here independently of createStrokeChain, so a chain that is laid out differently fails these tests
- */
-describe('chains – createStrokeChain, recovery-(drive-recovery)^n', () => {
-  const chainPrefixes = ['chain', 'chain6', 'chainToDwell', 'chain6ToDwell']
-  const strokeCounts = [1, 6, 1, 6]
-  const finalPhases = [recoveryPhase, recoveryPhase, dwellPhase, dwellPhase]
-
-  test('chain_duration: a chain lasts one recovery plus n times a drive and a recovery, the last one being the final recovery', () => {
-    for (let configuration = 0; configuration < chainPrefixes.length; configuration++) {
-      const phases = strokeChainPhases(camel, strokeCounts[configuration], finalPhases[configuration])
-      let expectedDuration = 0
-      for (let phase = 0; phase < phases.length; phase++) {
-        expectedDuration += phases[phase].duration
-      }
-      expect(createStrokeChain(camel, strokeCounts[configuration], finalPhases[configuration].curve).duration, chainPrefixes[configuration]).toBeCloseTo(expectedDuration, 12)
-    }
-  })
-
-  for (let configuration = 0; configuration < chainPrefixes.length; configuration++) {
-    for (let index = 0; index < driveCurves.length; index++) {
-      const chain = createStrokeChain(driveCurves[index], strokeCounts[configuration], finalPhases[configuration].curve)
-      const phases = strokeChainPhases(driveCurves[index], strokeCounts[configuration], finalPhases[configuration])
-      const name = `${chainPrefixes[configuration]}_${driveCurveNames[index]}`
-
-      test(`${name}_plain: plain is continuous at all joins`, () => {
-        checkChainPlain(name, chain, phases)
-      })
-
-      test(`${name}_firstIntegral: firstIntegral is continuous at all joins, and its first derivative matches plain along the whole chain`, () => {
-        checkChainFirstIntegral(name, chain, phases)
-      })
-
-      test(`${name}_secondIntegral: secondIntegral is continuous at all joins, and its first and second derivative match firstIntegral and plain along the whole chain`, () => {
-        checkChainSecondIntegral(name, chain, phases)
-      })
-
-      test(`${name}_roundTrip: solveY inverts the secondIntegral, and returns the earliest occurrence of a firstIntegral value`, () => {
-        checkChainRoundTrip(name, chain, phases)
-      })
-    }
-  }
-})
-
-/**
- * @description All testers are fed the impulses of a chain, so these must be the impulses a flywheel sensor would produce: equal steps in angular position,
- * at the times the chain reaches them, with the truth of the chain at each impulse and the noise only on the measured timing
- */
-describe('impulse streams – createImpulseStream', () => {
-  const impulsesPerRevolution = 6
-  const angleBetweenImpulses = 2 * Math.PI / impulsesPerRevolution
-  const chain = createStrokeChain(camel, 6, cleanSimulatorDwell)
-
-  test('impulseStream_clean: impulses at equal angular steps, carrying the truth of the chain', () => {
-    const stream = createImpulseStream(chain, impulsesPerRevolution, fuzzing.noNoise)
-    const endPosition = chain.projectX(chain.duration).secondIntegral.y
-    expect(stream.angularPosition[stream.angularPosition.length - 1]).toBeLessThanOrEqual(endPosition)
-    expect(stream.angularPosition[stream.angularPosition.length - 1] + angleBetweenImpulses).toBeGreaterThan(endPosition)
-    let elapsedTime = 0
-    for (let index = 0; index < stream.currentDt.length; index++) {
-      const truth = chain.projectX(stream.time[index])
-      elapsedTime += stream.currentDt[index]
-      expect(stream.currentDt[index], `currentDt at impulse ${index}`).toBe(stream.cleanCurrentDt[index])
-      expect(stream.currentDt[index], `currentDt at impulse ${index}`).toBeGreaterThan(0)
-      expect(stream.angularPosition[index], `position at impulse ${index}`).toBeCloseTo((index + 1) * angleBetweenImpulses, 9)
-      expect(truth.secondIntegral.y, `chain position at impulse ${index}`).toBeCloseTo(stream.angularPosition[index], 9)
-      expect(elapsedTime, `elapsed time at impulse ${index}`).toBeCloseTo(stream.time[index], 9)
-      expect(stream.angularVelocity[index], `velocity at impulse ${index}`).toBe(truth.firstIntegral.y)
-      expect(stream.angularAcceleration[index], `acceleration at impulse ${index}`).toBe(truth.plain.y)
-    }
-  })
-
-  test('impulseStream_noise: the noise only changes currentDt, following the numbering of the fuzzing functions', () => {
-    const clean = createImpulseStream(chain, impulsesPerRevolution, fuzzing.noNoise)
-    const noisy = createImpulseStream(chain, impulsesPerRevolution, fuzzing.systematicPlusRandomNoise)
-    expect(noisy.currentDt.length).toBe(clean.currentDt.length)
-    for (let index = 0; index < noisy.currentDt.length; index++) {
-      expect(noisy.cleanCurrentDt[index], `clean currentDt at impulse ${index}`).toBe(clean.cleanCurrentDt[index])
-      expect(noisy.currentDt[index], `currentDt at impulse ${index}`).toBe(fuzzing.systematicPlusRandomNoise.currentDt(index, clean.cleanCurrentDt[index]))
-      expect(noisy.time[index], `time at impulse ${index}`).toBe(clean.time[index])
-      expect(noisy.angularVelocity[index], `velocity at impulse ${index}`).toBe(clean.angularVelocity[index])
-    }
-  })
-
-  test('impulseStream_timing: with systematic noise, the time rebuilt from the noisy currentDt only deviates from the truth as far as the speed changes', () => {
-    const noisy = createImpulseStream(chain, impulsesPerRevolution, fuzzing.systematicNoise)
-    // The deviations add up to zero over a rotation, but each weighs the currentDt of its own impulse. When currentDt grows steadily within a rotation,
-    // the shortened intervals at its end are the longer ones, so the rotation loses 2.5% of the growth of currentDt over it. Summed over the rotations,
-    // that is 2.5% of the growth since the start; 10 µs covers currentDt not growing exactly linearly. A deviation beyond that would be drift
-    let rebuiltTime = 0
-    let index = 0
-    while (index < noisy.currentDt.length) {
-      rebuiltTime += noisy.currentDt[index]
-      if ((index + 1) % impulsesPerRevolution === 0) {
-        const allowedDeviation = (0.025 * Math.abs(noisy.cleanCurrentDt[index] - noisy.cleanCurrentDt[0])) + 0.00001
-        expect(Math.abs(rebuiltTime - noisy.time[index]), `deviation of the rebuilt time after rotation ${(index + 1) / impulsesPerRevolution}`).toBeLessThanOrEqual(allowedDeviation)
-      }
-      index++
-    }
-  })
-})
-
-/**
- * @description The noise stands for errors in the measured timing of single impulses. The testers compare times with the truth, so the noise must not add
- * or remove time over a rotation or over its set of random values. A regression that sees the same random noise twice, or a magnet whose random noise
- * doesn't average out, would turn the random noise into a systematic one, so the random noise must not repeat within a buffer of the engine
- */
-describe('fuzzing – noise on the timing of single impulses', () => {
-  const currentDt = 0.01
-  const randomSetLength = 499
-  const magnets = 6
-
-  test('fuzzing_noNoise: every value passes unchanged', () => {
-    const previous = { x: 1, y: 2 }
-    const input = { x: 1.01, y: 2.03 }
-    let index = 0
-    while (index < magnets * randomSetLength) {
-      expect(fuzzing.noNoise.currentDt(index, currentDt), `currentDt at datapoint ${index}`).toBe(currentDt)
-      expect(fuzzing.noNoise.X(index, previous, input), `X at datapoint ${index}`).toEqual(input)
-      expect(fuzzing.noNoise.Y(index, previous, input), `Y at datapoint ${index}`).toEqual(input)
-      index++
-    }
-  })
-
-  test('fuzzing_systematicNoise_01: the deviations of the six magnets add up to zero, and repeat every rotation', () => {
-    let factorSum = 0
-    let magnet = 0
-    while (magnet < magnets) {
-      factorSum += fuzzing.systematicNoise.currentDt(magnet, 1)
-      magnet++
-    }
-    expect(factorSum, 'sum of the six factors').toBeCloseTo(magnets, 12)
-    let index = 0
-    while (index < magnets * randomSetLength) {
-      expect(fuzzing.systematicNoise.currentDt(index, currentDt), `currentDt at datapoint ${index}`).toBe(fuzzing.systematicNoise.currentDt(index % magnets, currentDt))
-      index++
-    }
-  })
-
-  test('fuzzing_systematicNoise_02: at a constant speed every rotation keeps its duration, and within a rotation the time is at most 5% of an impulse off', () => {
-    // The first three magnets lengthen their intervals by 1.25 + 2.5 + 1.25 = 5% of an impulse before the next three take it back
-    let noisyTime = 0
-    let index = 0
-    while (index < magnets * randomSetLength) {
-      noisyTime += fuzzing.systematicNoise.currentDt(index, currentDt)
-      expect(Math.abs(noisyTime - ((index + 1) * currentDt)), `deviation after datapoint ${index}`).toBeLessThanOrEqual((0.05 * currentDt) + 1e-12)
-      if ((index + 1) % magnets === 0) {
-        expect(noisyTime, `time after rotation ${(index + 1) / magnets}`).toBeCloseTo((index + 1) * currentDt, 10)
-      }
-      index++
-    }
-  })
-
-  test('fuzzing_randomNoise_01: every factor lies between 0.9975 and 1.0025', () => {
-    let index = 0
-    while (index < randomSetLength) {
-      const factor = fuzzing.randomNoise.currentDt(index, 1)
-      expect(factor, `factor at datapoint ${index}`).toBeGreaterThanOrEqual(0.9975)
-      expect(factor, `factor at datapoint ${index}`).toBeLessThanOrEqual(1.0025)
-      index++
-    }
-  })
-
-  test('fuzzing_randomNoise_02: averaged over its set the factor is 1, so the noise adds no time', () => {
-    // 5 ppm keeps the bias far below the time effects the testers look at, such as the 310 ppm the cyclic error filter loses with systematic noise
-    let factorSum = 0
-    let index = 0
-    while (index < randomSetLength) {
-      factorSum += fuzzing.randomNoise.currentDt(index, 1)
-      index++
-    }
-    expect(factorSum / randomSetLength, 'average factor').toBeCloseTo(1, 5)
-  })
-
-  test('fuzzing_randomNoise_03: the noise only repeats after 499 impulses, and for a single magnet after 2994', () => {
-    let factorSum = 0
-    let repeatedFactors = 0
-    let index = 0
-    while (index < randomSetLength) {
-      const factor = fuzzing.randomNoise.currentDt(index, 1)
-      factorSum += factor
-      expect(fuzzing.randomNoise.currentDt(index + randomSetLength, 1), `factor at datapoint ${index + randomSetLength}`).toBe(factor)
-      let other = index + 1
-      while (other < randomSetLength) {
-        if (fuzzing.randomNoise.currentDt(other, 1) === factor) { repeatedFactors++ }
-        other++
-      }
-      index++
-    }
-    expect(repeatedFactors, 'factors occurring more than once within the set').toBe(0)
-    // As 499 and 6 have no common divisor, the impulses of one magnet meet each value of the set exactly once in 499 rotations, so every magnet
-    // gets the same average noise
-    let magnet = 0
-    while (magnet < magnets) {
-      let magnetFactorSum = 0
-      let rotation = 0
-      while (rotation < randomSetLength) {
-        magnetFactorSum += fuzzing.randomNoise.currentDt(magnet + (magnets * rotation), 1)
-        rotation++
-      }
-      expect(magnetFactorSum / randomSetLength, `average factor of magnet ${magnet}`).toBeCloseTo(factorSum / randomSetLength, 12)
-      magnet++
-    }
-  })
-
-  test('fuzzing_coordinates: on coordinates, the noise only changes the step from the predecessor, and only in its own coordinate', () => {
-    const variants = [fuzzing.randomNoise, fuzzing.systematicNoise, fuzzing.systematicPlusRandomNoise]
-    const variantNames = ['randomNoise', 'systematicNoise', 'systematicPlusRandomNoise']
-    let variant = 0
-    while (variant < variants.length) {
-      let index = 1
-      while (index < magnets * randomSetLength) {
-        const previous = { x: (index - 1) * currentDt, y: 2 * (index - 1) * currentDt }
-        const input = { x: index * currentDt, y: 2 * index * currentDt }
-        const noisyX = variants[variant].X(index, previous, input)
-        const noisyY = variants[variant].Y(index, previous, input)
-        expect(noisyX.x, `${variantNames[variant]}.X, x at datapoint ${index}`).toBeCloseTo(previous.x + variants[variant].currentDt(index, currentDt), 12)
-        expect(noisyX.y, `${variantNames[variant]}.X, y at datapoint ${index}`).toBe(input.y)
-        expect(noisyY.y, `${variantNames[variant]}.Y, y at datapoint ${index}`).toBeCloseTo(previous.y + variants[variant].currentDt(index, 2 * currentDt), 12)
-        expect(noisyY.x, `${variantNames[variant]}.Y, x at datapoint ${index}`).toBe(input.x)
-        index++
-      }
-      variant++
-    }
-  })
-})
-
-/**
- * Diagnostic helper functions
- */
-function logFailure(info: Record<string, unknown>) {
-  console.error('--- ROUND TRIP FAILURE ---')
-  for (const [k, v] of Object.entries(info)) {
-    console.error(`${k}:`, v)
-  }
-  console.error('---------------------------')
+export interface fuzzingFunction {
+  X (datapointnumber: Readonly<number>, inputTupple: Readonly<cartesianCoordinates>): cartesianCoordinates
+  Y (datapointnumber: Readonly<number>, inputTupple: Readonly<cartesianCoordinates>): cartesianCoordinates
+  currentDt (datapointnumber: Readonly<number>, inputValue: Readonly<number>): number
 }
 
 /**
- * @description The velocity dips just after the catch and peaks just before the finish, so a velocity can occur twice in a drive.
- * solveY returns the earliest occurrence, so the round trip is checked on the velocity at the returned x, and on that x not being later than the original
+ * Basic parabola, the same shape as cleanSimulatorDrive
+ * Peak of the shape at t = 63/172 s
  */
-function checkFirstIntegral(name, curve, x) {
-  const f = curve.projectX(x)
-  const y = f.firstIntegral.y
-  const inv = curve.solveY(y)
-  const xr = inv?.firstIntegral?.x
+export function parabola (): curveSimulator {
+}
 
-  if (!Number.isFinite(xr) || xr > x + 1e-9 || Math.abs(curve.projectX(xr).firstIntegral.y - y) > 1e-6) {
-    logFailure({
-      curve: name,
-      integral: 'firstIntegral',
-      x_original: x,
-      y_value: y,
-      x_returned: xr,
-      y_returned: Number.isFinite(xr) ? curve.projectX(xr).firstIntegral.y : 'undefined'
-    })
-    throw new Error(`${name} firstIntegral round-trip failed`)
+parabola.projectX = function projectXparabola (x: Readonly<number>): curveFunctionResult {
+  const secondDerivY: number = project(0, 0, 0, 0, -630540389021 / 453458005, x)
+  const firstDerivY: number = project(0, 0, 0, -630540389021 / 453458005, 2766907369503 / 5571055490, x)
+  const y: number = project(0, 0, -630540389021 / 906916010, 2766907369503 / 5571055490, -1755 / 154, x)
+  const firstIntY: number = project(0, -630540389021 / 2720748030, 2766907369503 / 11142110980, -1755 / 154, 97.5, x)
+  const secondIntY: number = project(-630540389021 / 10882992120, 922302456501 / 11142110980, -1755 / 308, 97.5, 0, x)
+
+  return {
+    secondDerivative: { x, y: secondDerivY },
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
   }
 }
 
-function checkSecondIntegral(name, curve, x) {
-  const f = curve.projectX(x)
-  const y = f.secondIntegral.y
-  const inv = curve.solveY(y)
-  const xr = inv?.secondIntegral?.x
+parabola.solveY = function solveYparabola (y: Readonly<number>): curveFunctionResult {
+  if (y === undefined || isNaN(y) || y < 0) { return undefined }
 
-  if (!Number.isFinite(xr) || Math.abs(xr - x) > 1e-6) {
-    logFailure({
-      curve: name,
-      integral: 'secondIntegral',
-      x_original: x,
-      y_value: y,
-      x_returned: xr,
-      error: Number.isFinite(xr) ? Math.abs(xr - x) : 'undefined'
-    })
-    throw new Error(`${name} secondIntegral round-trip failed`)
+  const firstIntX: number | null = solveEarliest(0, -630540389021 / 2720748030, 2766907369503 / 11142110980, -1755 / 154, 97.5, y, 0, 63 / 86)
+
+  // A position beyond the end of the drive has no solution, the margin leaves the rounding errors at the end to solve()
+  let secondIntX: number | null = null
+  if (y <= project(-630540389021 / 10882992120, 922302456501 / 11142110980, -1755 / 308, 97.5, 0, 63 / 86) + 1e-9) {
+    secondIntX = solve(-630540389021 / 10882992120, 922302456501 / 11142110980, -1755 / 308, 97.5, 0, y, 0, 63 / 86)
+  }
+
+  return {
+    secondDerivative: { x: undefined, y },
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
   }
 }
 
 /**
- * @description The torque on the handle that the motion of the flywheel requires: inertia * acceleration + drag factor * velocity^2,
- * with the inertia (0.1001 kg m^2) and drag factor (120 * 10^-6 kg m^2) of the theoretical model
+ * A combination of two lines
+ * Peak of the shape and curve transition at t = 63/172 s
  */
-function handleTorque (point) {
-  return 0.1001 * point.plain.y + 0.00012 * point.firstIntegral.y * point.firstIntegral.y
+export function pyramid (): curveSimulator {
 }
 
-/**
- * @description The lowest and highest velocity of a drive on the drive grid. The grid misses the exact extremes, but every grid point lies within this range,
- * which is all the chain tests need
- */
-function velocityRange (drive) {
-  let lowest = drive.projectX(0).firstIntegral.y
-  let highest = lowest
-  for (let index = 0; index < driveGrid.length; index++) {
-    const velocity = drive.projectX(driveGrid[index]).firstIntegral.y
-    lowest = Math.min(lowest, velocity)
-    highest = Math.max(highest, velocity)
+pyramid.projectX = function projectXpyramid (x: Readonly<number>): curveFunctionResult {
+  let secondDerivY: number = 0
+  let firstDerivY: number = 0
+  let y: number = 0
+  let firstIntY: number = 0
+  let secondIntY: number = 0
+  if (x <= 63 / 172) {
+    secondDerivY = project(0, 0, 0, 0, 0, x)
+    firstDerivY = project(0, 0, 0, 0, 3642193571943 / 11142110980, x)
+    y = project(0, 0, 0, 3642193571943 / 11142110980, -1755 / 154, x)
+    firstIntY = project(0, 0, 3642193571943 / 22284221960, -1755 / 154, 97.5, x)
+    secondIntY = project(0, 1214064523981 / 22284221960, -1755 / 308, 97.5, 0, x)
+  } else {
+    secondDerivY = project(0, 0, 0, 0, 0, x)
+    firstDerivY = project(0, 0, 0, 0, -3924291096309 / 11142110980, x)
+    y = project(0, 0, 0, -3924291096309 / 11142110980, 16244591055417 / 68444396020, x)
+    firstIntY = project(0, 0, -3924291096309 / 22284221960, 16244591055417 / 68444396020, 174725120112297 / 3363553175840, x)
+    secondIntY = project(0, -1308097032103 / 22284221960, 16244591055417 / 136888792040, 174725120112297 / 3363553175840, 3217647605174163 / 578531146244480, x)
   }
-  return { lowest, highest }
+
+  return {
+    secondDerivative: { x, y: secondDerivY },
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
+  }
+}
+
+pyramid.solveY = function solveYpyramid (y: Readonly<number>): curveFunctionResult {
+  if (y === undefined || isNaN(y) || y < 0) { return undefined }
+
+  let firstIntX: number | null = solveEarliest(0, 0, 3642193571943 / 22284221960, -1755 / 154, 97.5, y, 0, 63 / 172)
+  if (firstIntX === null) {
+    firstIntX = solveEarliest(0, 0, -3924291096309 / 22284221960, 16244591055417 / 68444396020, 174725120112297 / 3363553175840, y, 63 / 172, 63 / 86)
+  }
+
+  // A position beyond the end of the drive has no solution, the margin leaves the rounding errors at the end to solve()
+  let secondIntX: number | null = null
+  if (y <= project(0, 1214064523981 / 22284221960, -1755 / 308, 97.5, 0, 63 / 172)) {
+    secondIntX = solve(0, 1214064523981 / 22284221960, -1755 / 308, 97.5, 0, y, 0, 63 / 172)
+  } else if (y <= project(0, -1308097032103 / 22284221960, 16244591055417 / 136888792040, 174725120112297 / 3363553175840, 3217647605174163 / 578531146244480, 63 / 86) + 1e-9) {
+    secondIntX = solve(0, -1308097032103 / 22284221960, 16244591055417 / 136888792040, 174725120112297 / 3363553175840, 3217647605174163 / 578531146244480, y, 63 / 172, 63 / 86)
+  }
+
+  return {
+    secondDerivative: { x: undefined, y },
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
+  }
 }
 
 /**
- * @description The phase layout createStrokeChain should produce, each phase with its own grid, so the grid includes all piece boundaries
+ * Two consecutive parabolas
+ * Peaks of the shape at t = 63/344 s and t = 189/344 s
+ * Shared datapoint at t = 63/172 s, where the shape is zero
  */
-function strokeChainPhases (drive, numberOfStrokes, finalPhase) {
-  const phases = [recoveryPhase]
+export function camel (): curveSimulator {
+}
+
+camel.projectX = function projectXcamel (x: Readonly<number>): curveFunctionResult {
+  let secondDerivY: number = 0
+  let firstDerivY: number = 0
+  let y: number = 0
+  let firstIntY: number = 0
+  let secondIntY: number = 0
+  if (x <= 63 / 172) {
+    secondDerivY = project(0, 0, 0, 0, -2522161556084 / 453458005, x)
+    firstDerivY = project(0, 0, 0, -2522161556084 / 453458005, 2241735648039 / 2228422196, x)
+    y = project(0, 0, -1261080778042 / 453458005, 2241735648039 / 2228422196, -1755 / 154, x)
+    firstIntY = project(0, -1261080778042 / 1360374015, 2241735648039 / 4456844392, -1755 / 154, 97.5, x)
+    secondIntY = project(-630540389021 / 2720748030, 747245216013 / 4456844392, -1755 / 308, 97.5, 0, x)
+  } else {
+    secondDerivY = project(0, 0, 0, 0, -2522161556084 / 453458005, x)
+    firstDerivY = project(0, 0, 0, -2522161556084 / 453458005, 33908132244951 / 11142110980, x)
+    y = project(0, 0, -1261080778042 / 453458005, 33908132244951 / 11142110980, -51853770958851 / 68444396020, x)
+    firstIntY = project(0, -1261080778042 / 1360374015, 33908132244951 / 22284221960, -51853770958851 / 68444396020, 787610378240709 / 3363553175840, x)
+    secondIntY = project(-630540389021 / 2720748030, 11302710748317 / 22284221960, -51853770958851 / 136888792040, 787610378240709 / 3363553175840, -16.68526038431002, x)
+  }
+
+  return {
+    secondDerivative: { x, y: secondDerivY },
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
+  }
+}
+
+camel.solveY = function solveYcamel (y: Readonly<number>): curveFunctionResult {
+  if (y === undefined || isNaN(y) || y < 0) { return undefined }
+
+  let firstIntX: number | null = solveEarliest(0, -1261080778042 / 1360374015, 2241735648039 / 4456844392, -1755 / 154, 97.5, y, 0, 63 / 172)
+  if (firstIntX === null) {
+    firstIntX = solveEarliest(0, -1261080778042 / 1360374015, 33908132244951 / 22284221960, -51853770958851 / 68444396020, 787610378240709 / 3363553175840, y, 63 / 172, 63 / 86)
+  }
+
+  // A position beyond the end of the drive has no solution, the margin leaves the rounding errors at the end to solve()
+  let secondIntX: number | null = null
+  if (y <= project(-630540389021 / 2720748030, 747245216013 / 4456844392, -1755 / 308, 97.5, 0, 63 / 172)) {
+    secondIntX = solve(-630540389021 / 2720748030, 747245216013 / 4456844392, -1755 / 308, 97.5, 0, y, 0, 63 / 172)
+  } else if (y <= project(-630540389021 / 2720748030, 11302710748317 / 22284221960, -51853770958851 / 136888792040, 787610378240709 / 3363553175840, -16.68526038431002, 63 / 86) + 1e-9) {
+    secondIntX = solve(-630540389021 / 2720748030, 11302710748317 / 22284221960, -51853770958851 / 136888792040, 787610378240709 / 3363553175840, -16.68526038431002, y, 63 / 172, 63 / 86)
+  }
+
+  return {
+    secondDerivative: { x: undefined, y },
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
+  }
+}
+
+/**
+ * Two partially overlapping parabolas, the mirror image in time of dromedaryRight
+ * Main peak of the shape at t = 0.2839 s, followed by a dent and a second peak at t = 0.5494 s
+ * Shared datapoint at t = 315/688 s
+ */
+export function dromedaryLeft (): curveSimulator {
+}
+
+dromedaryLeft.projectX = function projectXdromedaryLeft (x: Readonly<number>): curveFunctionResult {
+  let secondDerivY: number = 0
+  let firstDerivY: number = 0
+  let y: number = 0
+  let firstIntY: number = 0
+  let secondIntY: number = 0
+  if (x <= 315 / 688) {
+    secondDerivY = project(0, 0, 0, 0, -322836679178752 / 146466935615, x)
+    firstDerivY = project(0, 0, 0, -322836679178752 / 146466935615, 613.0278571525263, x)
+    y = project(0, 0, -161418339589376 / 146466935615, 613.0278571525263, -1755 / 154, x)
+    firstIntY = project(0, -161418339589376 / 439400806845, 306.51392857626314, -1755 / 154, 97.5, x)
+    secondIntY = project(-40354584897344 / 439400806845, 3677045145144477 / 35989018465400, -1755 / 308, 97.5, 0, x)
+  } else {
+    secondDerivY = project(0, 0, 0, 0, -645673358357504 / 146466935615, x)
+    firstDerivY = project(0, 0, 0, -645673358357504 / 146466935615, 1734206317528239 / 719780369308, x)
+    y = project(0, 0, -322836679178752 / 146466935615, 1734206317528239 / 719780369308, -86537826808389 / 143555453990, x)
+    firstIntY = project(0, -322836679178752 / 439400806845, 1734206317528239 / 1439560738616, -86537826808389 / 143555453990, 215.26190949897318, x)
+    secondIntY = project(-80709169794688 / 439400806845, 578068772509413 / 1439560738616, -86537826808389 / 287110907980, 215.26190949897318, -16.627146087305842, x)
+  }
+
+  return {
+    secondDerivative: { x, y: secondDerivY },
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
+  }
+}
+
+dromedaryLeft.solveY = function solveYdromedaryLeft (y: Readonly<number>): curveFunctionResult {
+  if (y === undefined || isNaN(y) || y < 0) { return undefined }
+
+  let firstIntX: number | null = solveEarliest(0, -161418339589376 / 439400806845, 306.51392857626314, -1755 / 154, 97.5, y, 0, 315 / 688)
+  if (firstIntX === null) {
+    firstIntX = solveEarliest(0, -322836679178752 / 439400806845, 1734206317528239 / 1439560738616, -86537826808389 / 143555453990, 215.26190949897318, y, 315 / 688, 63 / 86)
+  }
+
+  // A position beyond the end of the drive has no solution, the margin leaves the rounding errors at the end to solve()
+  let secondIntX: number | null = null
+  if (y <= project(-40354584897344 / 439400806845, 3677045145144477 / 35989018465400, -1755 / 308, 97.5, 0, 315 / 688)) {
+    secondIntX = solve(-40354584897344 / 439400806845, 3677045145144477 / 35989018465400, -1755 / 308, 97.5, 0, y, 0, 315 / 688)
+  } else if (y <= project(-80709169794688 / 439400806845, 578068772509413 / 1439560738616, -86537826808389 / 287110907980, 215.26190949897318, -16.627146087305842, 63 / 86) + 1e-9) {
+    secondIntX = solve(-80709169794688 / 439400806845, 578068772509413 / 1439560738616, -86537826808389 / 287110907980, 215.26190949897318, -16.627146087305842, y, 315 / 688, 63 / 86)
+  }
+
+  return {
+    secondDerivative: { x: undefined, y },
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
+  }
+}
+
+/**
+ * Two partially overlapping parabolas. dromedaryLeft is its mirror image in time, so a change here needs the mirrored change there
+ * First peak of the shape at t = 0.1831 s, followed by a dent and the main peak at t = 0.4487 s
+ * Shared datapoint at t = 189/688 s
+ */
+export function dromedaryRight (): curveSimulator {
+}
+
+dromedaryRight.projectX = function projectXdromedaryRight (x: Readonly<number>): curveFunctionResult {
+  let secondDerivY: number = 0
+  let firstDerivY: number = 0
+  let y: number = 0
+  let firstIntY: number = 0
+  let secondIntY: number = 0
+  if (x <= 189 / 688) {
+    secondDerivY = project(0, 0, 0, 0, -645673358357504 / 146466935615, x)
+    firstDerivY = project(0, 0, 0, -645673358357504 / 146466935615, 259997396583969 / 327172895140, x)
+    y = project(0, 0, -322836679178752 / 146466935615, 259997396583969 / 327172895140, -1755 / 154, x)
+    firstIntY = project(0, -322836679178752 / 439400806845, 259997396583969 / 654345790280, -1755 / 154, 97.5, x)
+    secondIntY = project(-80709169794688 / 439400806845, 86665798861323 / 654345790280, -1755 / 308, 97.5, 0, x)
+  } else {
+    secondDerivY = project(0, 0, 0, 0, -322836679178752 / 146466935615, x)
+    firstDerivY = project(0, 0, 0, -322836679178752 / 146466935615, 358542412016391 / 367234882300, x)
+    y = project(0, 0, -161418339589376 / 146466935615, 358542412016391 / 367234882300, -7984472651922069 / 55268849786150, x)
+    firstIntY = project(0, -161418339589376 / 439400806845, 358542412016391 / 734469764600, -7984472651922069 / 55268849786150, 119.5856467395679, x)
+    secondIntY = project(-40354584897344 / 439400806845, 119514137338797 / 734469764600, -7984472651922069 / 110537699572300, 119.5856467395679, -2.1967204267578437, x)
+  }
+
+  return {
+    secondDerivative: { x, y: secondDerivY },
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
+  }
+}
+
+dromedaryRight.solveY = function solveYdromedaryRight (y: Readonly<number>): curveFunctionResult {
+  if (y === undefined || isNaN(y) || y < 0) { return undefined }
+
+  let firstIntX: number | null = solveEarliest(0, -322836679178752 / 439400806845, 259997396583969 / 654345790280, -1755 / 154, 97.5, y, 0, 189 / 688)
+  if (firstIntX === null) {
+    firstIntX = solveEarliest(0, -161418339589376 / 439400806845, 358542412016391 / 734469764600, -7984472651922069 / 55268849786150, 119.5856467395679, y, 189 / 688, 63 / 86)
+  }
+
+  // A position beyond the end of the drive has no solution, the margin leaves the rounding errors at the end to solve()
+  let secondIntX: number | null = null
+  if (y <= project(-80709169794688 / 439400806845, 86665798861323 / 654345790280, -1755 / 308, 97.5, 0, 189 / 688)) {
+    secondIntX = solve(-80709169794688 / 439400806845, 86665798861323 / 654345790280, -1755 / 308, 97.5, 0, y, 0, 189 / 688)
+  } else if (y <= project(-40354584897344 / 439400806845, 119514137338797 / 734469764600, -7984472651922069 / 110537699572300, 119.5856467395679, -2.1967204267578437, 63 / 86) + 1e-9) {
+    secondIntX = solve(-40354584897344 / 439400806845, 119514137338797 / 734469764600, -7984472651922069 / 110537699572300, 119.5856467395679, -2.1967204267578437, y, 189 / 688, 63 / 86)
+  }
+
+  return {
+    secondDerivative: { x: undefined, y },
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
+  }
+}
+
+/**
+ * Three parabolas stacked on top of each other (essentially extending the camel)
+ * Peak of the shape at t = 63/172 s
+ * - Shared datapoint between curve 1 and 2 at t = 189/860 s, just after curve 1 peaks
+ * - Shared datapoint between curve 2 and 3 at t = 441/860 s, just before curve 3 peaks
+ */
+export function alps (): curveSimulator {
+}
+
+alps.projectX = function projectXalps (x: Readonly<number>): curveFunctionResult {
+  let secondDerivY: number = 0
+  let firstDerivY: number = 0
+  let y: number = 0
+  let firstIntY: number = 0
+  let secondIntY: number = 0
+  if (x <= 189 / 860) {
+    secondDerivY = project(0, 0, 0, 0, -37832423341260 / 10248150913, x)
+    firstDerivY = project(0, 0, 0, -37832423341260 / 10248150913, 835291015051671 / 1259058540740, x)
+    y = project(0, 0, -18916211670630 / 10248150913, 835291015051671 / 1259058540740, -1755 / 154, x)
+    firstIntY = project(0, -6305403890210 / 10248150913, 835291015051671 / 2518117081480, -1755 / 154, 97.5, x)
+    secondIntY = project(-3152701945105 / 20496301826, 278430338350557 / 2518117081480, -1755 / 308, 97.5, 0, x)
+  } else if (x <= 441 / 860) {
+    secondDerivY = project(0, 0, 0, 0, -167093203090565 / 40992603652, x)
+    firstDerivY = project(0, 0, 0, -167093203090565 / 40992603652, 573495392197593 / 387402627920, x)
+    y = project(0, 0, -167093203090565 / 81985207304, 573495392197593 / 387402627920, -8991267900167745 / 49498987201664, x)
+    firstIntY = project(0, -167093203090565 / 245955621912, 573495392197593 / 774805255840, -8991267900167745 / 49498987201664, 115.86749744581283, x)
+    secondIntY = project(-167093203090565 / 983822487648, 191165130732531 / 774805255840, -8991267900167745 / 98997974403328, 115.86749744581283, -1.3330674018327338, x)
+  } else {
+    secondDerivY = project(0, 0, 0, 0, -37832423341260 / 10248150913, x)
+    firstDerivY = project(0, 0, 0, -37832423341260 / 10248150913, 230704551400761 / 114459867340, x)
+    y = project(0, 0, -18916211670630 / 10248150913, 230704551400761 / 114459867340, -783734560188705 / 1546843350052, x)
+    firstIntY = project(0, -6305403890210 / 10248150913, 230704551400761 / 228919734680, -783734560188705 / 1546843350052, 203.5225366968181, x)
+    secondIntY = project(-3152701945105 / 20496301826, 76901517133587 / 228919734680, -783734560188705 / 3093686700104, 203.5225366968181, -16.68526038431002, x)
+  }
+
+  return {
+    secondDerivative: { x, y: secondDerivY },
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
+  }
+}
+
+alps.solveY = function solveYalps (y: Readonly<number>): curveFunctionResult {
+  if (y === undefined || isNaN(y) || y < 0) { return undefined }
+
+  let firstIntX: number | null = solveEarliest(0, -6305403890210 / 10248150913, 835291015051671 / 2518117081480, -1755 / 154, 97.5, y, 0, 189 / 860)
+  if (firstIntX === null) {
+    firstIntX = solveEarliest(0, -167093203090565 / 245955621912, 573495392197593 / 774805255840, -8991267900167745 / 49498987201664, 115.86749744581283, y, 189 / 860, 441 / 860)
+  }
+  if (firstIntX === null) {
+    firstIntX = solveEarliest(0, -6305403890210 / 10248150913, 230704551400761 / 228919734680, -783734560188705 / 1546843350052, 203.5225366968181, y, 441 / 860, 63 / 86)
+  }
+
+  // A position beyond the end of the drive has no solution, the margin leaves the rounding errors at the end to solve()
+  let secondIntX: number | null = null
+  if (y <= project(-3152701945105 / 20496301826, 278430338350557 / 2518117081480, -1755 / 308, 97.5, 0, 189 / 860)) {
+    secondIntX = solve(-3152701945105 / 20496301826, 278430338350557 / 2518117081480, -1755 / 308, 97.5, 0, y, 0, 189 / 860)
+  } else if (y <= project(-167093203090565 / 983822487648, 191165130732531 / 774805255840, -8991267900167745 / 98997974403328, 115.86749744581283, -1.3330674018327338, 441 / 860)) {
+    secondIntX = solve(-167093203090565 / 983822487648, 191165130732531 / 774805255840, -8991267900167745 / 98997974403328, 115.86749744581283, -1.3330674018327338, y, 189 / 860, 441 / 860)
+  } else if (y <= project(-3152701945105 / 20496301826, 76901517133587 / 228919734680, -783734560188705 / 3093686700104, 203.5225366968181, -16.68526038431002, 63 / 86) + 1e-9) {
+    secondIntX = solve(-3152701945105 / 20496301826, 76901517133587 / 228919734680, -783734560188705 / 3093686700104, 203.5225366968181, -16.68526038431002, y, 441 / 860, 63 / 86)
+  }
+
+  return {
+    secondDerivative: { x: undefined, y },
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
+  }
+}
+
+/**
+ * A half parabola, followed by a straight line
+ * Peak of the shape and shared datapoint at t = 63/172 s
+ */
+export function artificialStroke (): curveSimulator {
+}
+
+artificialStroke.projectX = function projectXartificialStroke (x: Readonly<number>): curveFunctionResult {
+  let secondDerivY: number = 0
+  let firstDerivY: number = 0
+  let y: number = 0
+  let firstIntY: number = 0
+  let secondIntY: number = 0
+  if (x <= 63 / 172) {
+    secondDerivY = project(0, 0, 0, 0, -5044323112168 / 3174206035, x)
+    firstDerivY = project(0, 0, 0, -5044323112168 / 3174206035, 44411566674231 / 77994776860, x)
+    y = project(0, 0, -2522161556084 / 3174206035, 44411566674231 / 77994776860, -1755 / 154, x)
+    firstIntY = project(0, -2522161556084 / 9522618105, 44411566674231 / 155989553720, -1755 / 154, 97.5, x)
+    secondIntY = project(-630540389021 / 9522618105, 14803855558077 / 155989553720, -1755 / 308, 97.5, 0, x)
+  } else {
+    secondDerivY = project(0, 0, 0, 0, 0, x)
+    firstDerivY = project(0, 0, 0, 0, -23686795340037 / 77994776860, x)
+    y = project(0, 0, 0, -23686795340037 / 77994776860, 24171886721088 / 119777693035, x)
+    firstIntY = project(0, 0, -23686795340037 / 155989553720, 24171886721088 / 119777693035, 305903693970057 / 4708974446176, x)
+    secondIntY = project(0, -7895598446679 / 155989553720, 12085943360544 / 119777693035, 305903693970057 / 4708974446176, 4136975492366781 / 1157062292488960, x)
+  }
+
+  return {
+    secondDerivative: { x, y: secondDerivY },
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
+  }
+}
+
+artificialStroke.solveY = function solveYartificialStroke (y: Readonly<number>): curveFunctionResult {
+  if (y === undefined || isNaN(y) || y < 0) { return undefined }
+
+  let firstIntX: number | null = solveEarliest(0, -2522161556084 / 9522618105, 44411566674231 / 155989553720, -1755 / 154, 97.5, y, 0, 63 / 172)
+  if (firstIntX === null) {
+    firstIntX = solveEarliest(0, 0, -23686795340037 / 155989553720, 24171886721088 / 119777693035, 305903693970057 / 4708974446176, y, 63 / 172, 63 / 86)
+  }
+
+  // A position beyond the end of the drive has no solution, the margin leaves the rounding errors at the end to solve()
+  let secondIntX: number | null = null
+  if (y <= project(-630540389021 / 9522618105, 14803855558077 / 155989553720, -1755 / 308, 97.5, 0, 63 / 172)) {
+    secondIntX = solve(-630540389021 / 9522618105, 14803855558077 / 155989553720, -1755 / 308, 97.5, 0, y, 0, 63 / 172)
+  } else if (y <= project(0, -7895598446679 / 155989553720, 12085943360544 / 119777693035, 305903693970057 / 4708974446176, 4136975492366781 / 1157062292488960, 63 / 86) + 1e-9) {
+    secondIntX = solve(0, -7895598446679 / 155989553720, 12085943360544 / 119777693035, 305903693970057 / 4708974446176, 4136975492366781 / 1157062292488960, y, 63 / 172, 63 / 86)
+  }
+
+  return {
+    secondDerivative: { x: undefined, y },
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
+  }
+}
+
+/**
+ * Regression model based on sample of the clean simulator
+ * Domain: 0 to 63/86 seconds
+ */
+export function cleanSimulatorDrive (): curveSimulator {
+}
+
+cleanSimulatorDrive.projectX = function projectXcleanSimulator (x: Readonly<number>): curveFunctionResult {
+  const secondDerivY: number = project(0, 0, 0, 0, -630540389021 / 453458005, x)
+  const firstDerivY: number = project(0, 0, 0, -630540389021 / 453458005, 2766907369503 / 5571055490, x)
+  const y: number = project(0, 0, -630540389021 / 906916010, 2766907369503 / 5571055490, -1755 / 154, x)
+  const firstIntY: number = project(0, -630540389021 / 2720748030, 2766907369503 / 11142110980, -1755 / 154, 97.5, x)
+  const secondIntY: number = project(-630540389021 / 10882992120, 922302456501 / 11142110980, -1755 / 308, 97.5, 0, x)
+
+  return {
+    secondDerivative: { x, y: secondDerivY },
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
+  }
+}
+
+cleanSimulatorDrive.solveY = function solveYcleanSimulator (y: Readonly<number>): curveFunctionResult {
+  if (y === undefined || isNaN(y) || y < 0) { return undefined }
+
+  const firstIntX: number | null = solveEarliest(0, -630540389021 / 2720748030, 2766907369503 / 11142110980, -1755 / 154, 97.5, y, 0, 63 / 86)
+
+  // A position beyond the end of the drive has no solution, the margin leaves the rounding errors at the end to solve()
+  let secondIntX: number | null = null
+  if (y <= project(-630540389021 / 10882992120, 922302456501 / 11142110980, -1755 / 308, 97.5, 0, 63 / 86) + 1e-9) {
+    secondIntX = solve(-630540389021 / 10882992120, 922302456501 / 11142110980, -1755 / 308, 97.5, 0, y, 0, 63 / 86)
+  }
+
+  return {
+    secondDerivative: { x: undefined, y },
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
+  }
+}
+/**
+ * The recovery: the flywheel spins down under air drag alone, from the velocity at the finish (971157/7396 rad/s) to the one at the catch (97.5 rad/s)
+ * The acceleration is -(drag factor / inertia) * velocity^2, with drag factor / inertia = 6/5005 for the theoretical model, so the velocity is
+ * (971157/7396) / (1 + 264861/1682590 * t), where 264861/1682590 = 6/5005 * 971157/7396, and the position is its logarithmic integral.
+ * Both integrals therefore have a closed-form inverse
+ * Domain: 0 to 64827/29429 seconds (about 2.2028 s)
+ */
+export function cleanSimulatorRecovery (): curveSimulator {
+}
+
+cleanSimulatorRecovery.projectX = function projectXcleanSimulatorRecovery (x: Readonly<number>): curveFunctionResult {
+  const firstIntY: number = (971157 / 7396) / (1 + 264861 / 1682590 * x)
+  const y: number = -6 / 5005 * firstIntY * firstIntY
+  const firstDerivY: number = -12 / 5005 * firstIntY * y
+  const secondDerivY: number = -12 / 5005 * (y * y + firstIntY * firstDerivY)
+  const secondIntY: number = 5005 / 6 * Math.log(1 + 264861 / 1682590 * x)
+
+  return {
+    secondDerivative: { x, y: secondDerivY },
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
+  }
+}
+
+cleanSimulatorRecovery.solveY = function solveYcleanSimulatorRecovery (y: Readonly<number>): curveFunctionResult {
+  return solveSpinDown(y, cleanSimulatorRecovery.duration)
+}
+
+cleanSimulatorRecovery.duration = 64827 / 29429
+
+/**
+ * A recovery after which the rower stops rowing: the spin-down of the recovery, continued past the catch that never comes.
+ * Air drag alone never stops the flywheel, it only slows it down ever further, so the dwell ends after 30 s, well beyond the pause criteria of the Theoretical_Model
+ */
+export function cleanSimulatorDwell (): curveSimulator {
+}
+
+cleanSimulatorDwell.projectX = cleanSimulatorRecovery.projectX
+
+cleanSimulatorDwell.solveY = function solveYcleanSimulatorDwell (y: Readonly<number>): curveFunctionResult {
+  return solveSpinDown(y, cleanSimulatorDwell.duration)
+}
+
+cleanSimulatorDwell.duration = 30
+
+/**
+ * A recovery, followed by numberOfStrokes times a drive and a recovery: recovery-(drive-recovery)^n
+ * Every curve starts at x = 0 with a second integral of 0, so x and the second integral of each phase are offset to continue where the previous
+ * phase ended. The other levels already match at the joins, as all drives start and end at the velocity and drag deceleration of the recovery
+ * The recovery after the last drive is finalRecovery: cleanSimulatorRecovery, or cleanSimulatorDwell to end the chain in a long spin-down
+ */
+export function createStrokeChain (drive: curveSimulator, numberOfStrokes: number, finalRecovery: curveSimulator & { readonly duration: number } = cleanSimulatorRecovery): curveChain {
+  const driveDuration = 63 / 86
+  const phaseCurves: curveSimulator[] = [cleanSimulatorRecovery]
+  const phaseDurations: number[] = [cleanSimulatorRecovery.duration]
   for (let stroke = 0; stroke < numberOfStrokes; stroke++) {
-    phases.push({ curve: drive, duration: driveDuration, grid: driveGrid })
-    phases.push(stroke < numberOfStrokes - 1 ? recoveryPhase : finalPhase)
+    phaseCurves.push(drive)
+    phaseDurations.push(driveDuration)
+    if (stroke < numberOfStrokes - 1) {
+      phaseCurves.push(cleanSimulatorRecovery)
+      phaseDurations.push(cleanSimulatorRecovery.duration)
+    } else {
+      phaseCurves.push(finalRecovery)
+      phaseDurations.push(finalRecovery.duration)
+    }
   }
-  return phases
-}
 
-function uniformGrid (duration, steps) {
-  const grid = []
-  for (let step = 0; step <= steps; step++) {
-    grid.push(duration * step / steps)
+  // One entry more than there are phases, so the last entry holds the end of the chain
+  const phaseStarts: number[] = [0]
+  const positionOffsets: number[] = [0]
+  for (let phase = 0; phase < phaseCurves.length; phase++) {
+    phaseStarts.push(phaseStarts[phase] + phaseDurations[phase])
+    positionOffsets.push(positionOffsets[phase] + phaseCurves[phase].projectX(phaseDurations[phase]).secondIntegral.y)
   }
-  return grid
+
+  function projectX (x: Readonly<number>): curveFunctionResult {
+    // A join belongs to the earlier phase, like a piece boundary belongs to the earlier piece within the curves
+    let phase = 0
+    while (phase < phaseCurves.length - 1 && x > phaseStarts[phase + 1]) {
+      phase++
+    }
+    const phaseResult = phaseCurves[phase].projectX(x - phaseStarts[phase])
+
+    return {
+      secondDerivative: { x, y: phaseResult.secondDerivative.y },
+      firstDerivative: { x, y: phaseResult.firstDerivative.y },
+      plain: { x, y: phaseResult.plain.y },
+      firstIntegral: { x, y: phaseResult.firstIntegral.y },
+      secondIntegral: { x, y: phaseResult.secondIntegral.y + positionOffsets[phase] }
+    }
+  }
+
+  function solveY (y: Readonly<number>): curveFunctionResult {
+    if (y === undefined || isNaN(y) || y < 0) { return undefined }
+
+    // The velocity rises and falls along the chain, and the drives dip below the velocity at the catch and peak above the one at the finish,
+    // so a velocity occurs in many phases. Like solve(), the earliest solution is returned, so the phases are asked in order
+    let firstIntX: number | null = null
+    let velocityPhase = 0
+    while (firstIntX === null && velocityPhase < phaseCurves.length) {
+      const phaseX = phaseCurves[velocityPhase].solveY(y).firstIntegral.x
+      if (Number.isFinite(phaseX)) { firstIntX = phaseStarts[velocityPhase] + phaseX }
+      velocityPhase++
+    }
+
+    // The second integral increases along the whole chain, as the velocity stays positive
+    let secondIntX: number | null = null
+    let positionPhase = 0
+    while (positionPhase < phaseCurves.length - 1 && y > positionOffsets[positionPhase + 1]) {
+      positionPhase++
+    }
+    const phaseX = phaseCurves[positionPhase].solveY(y - positionOffsets[positionPhase]).secondIntegral.x
+    if (Number.isFinite(phaseX)) { secondIntX = phaseStarts[positionPhase] + phaseX }
+
+    return {
+      secondDerivative: { x: undefined, y },
+      firstDerivative: { x: undefined, y },
+      plain: { x: undefined, y },
+      firstIntegral: { x: firstIntX, y },
+      secondIntegral: { x: secondIntX, y }
+    }
+  }
+
+  return {
+    projectX,
+    solveY,
+    duration: phaseStarts[phaseCurves.length]
+  }
 }
 
 /**
- * @description The times at which one phase of a chain ends and the next one begins
+ * @description The impulses a flywheel sensor produces along the chain: one each time a magnet passes, so at equal steps in angular position.
+ * currentDt holds the time between impulses as the engine is fed with it, including the noise. The other series hold the truth at each impulse,
+ * as the noise only disturbs the measured timing, not the flywheel itself
  */
-function chainJoins (phases) {
-  const joins = []
-  let joinTime = 0
-  for (let index = 0; index < phases.length - 1; index++) {
-    joinTime += phases[index].duration
-    joins.push(joinTime)
+export function createImpulseStream (chain: Readonly<curveChain>, impulsesPerRevolution: Readonly<number>, noise: Readonly<fuzzingFunction>): impulseStream {
+  const angleBetweenImpulses = 2 * Math.PI / impulsesPerRevolution
+  const endPosition = chain.projectX(chain.duration).secondIntegral.y
+  const currentDt: number[] = []
+  const cleanCurrentDt: number[] = []
+  const time: number[] = []
+  const angularPosition: number[] = []
+  const angularVelocity: number[] = []
+  const angularAcceleration: number[] = []
+
+  let impulse = 1
+  let previousTime = 0
+  while (impulse * angleBetweenImpulses <= endPosition) {
+    const position = impulse * angleBetweenImpulses
+    const impulseTime = chain.solveY(position).secondIntegral.x
+    const flywheelState = chain.projectX(impulseTime)
+    const cleanDt = impulseTime - previousTime
+    // The datapoint numbering of the noise starts at 0 with the first currentDt, like in the earlier testers
+    currentDt.push(noise.currentDt(impulse - 1, cleanDt))
+    cleanCurrentDt.push(cleanDt)
+    time.push(impulseTime)
+    angularPosition.push(position)
+    angularVelocity.push(flywheelState.firstIntegral.y)
+    angularAcceleration.push(flywheelState.plain.y)
+    previousTime = impulseTime
+    impulse++
   }
-  return joins
+
+  return {
+    currentDt,
+    cleanCurrentDt,
+    time,
+    angularPosition,
+    angularVelocity,
+    angularAcceleration
+  }
+}
+
+
+export function fuzzing (): fuzzingFunctions {
+}
+
+fuzzing.noNoise = function noFuzzing (): fuzzingFunction {
+}
+
+fuzzing.randomNoise = function randomFuzzing (): fuzzingFunction {
+}
+
+fuzzing.systematicNoise = function systematicFuzzing (): fuzzingFunction {
+}
+
+fuzzing.systematicPlusRandomNoise = function systematicPlusRandomFuzzing (): fuzzingFunction {
 }
 
 /**
- * @description The grid points of all phases, each on its own grid, so the joins and all piece boundaries are included
+ * None Fuzzing function, adding no noise at all
  */
-function chainGrid (phases) {
-  const grid = []
-  let phaseStart = 0
-  for (let phase = 0; phase < phases.length; phase++) {
-    for (let step = (phase === 0 ? 0 : 1); step < phases[phase].grid.length; step++) {
-      grid.push(phaseStart + phases[phase].grid[step])
+fuzzing.noNoise.X = function noneXFuzzing (datapointnumber: Readonly<number>, previousTupple: Readonly<cartesianCoordinates>, inputTupple: Readonly<cartesianCoordinates>): cartesianCoordinates {
+  return {
+    x: inputTupple.x,
+    y: inputTupple.y
+  }
+}
+
+fuzzing.noNoise.Y = function noneYFuzzing (datapointnumber: Readonly<number>, previousTupple: Readonly<cartesianCoordinates>, inputTupple: Readonly<cartesianCoordinates>): cartesianCoordinates {
+  return {
+    x: inputTupple.x,
+    y: inputTupple.y
+  }
+}
+
+fuzzing.noNoise.currentDt = function noneCurrentDtFuzzing (datapointnumber: Readonly<number>, inputValue: Readonly<number>): number {
+  return inputValue
+}
+
+/**
+ * Fuzzing function, adding the random noise of randomNoise.currentDt to the x coordinates (typically time)
+ */
+fuzzing.randomNoise.X = function randomXFuzzing (datapointnumber: Readonly<number>, previousTupple: Readonly<cartesianCoordinates>, inputTupple: Readonly<cartesianCoordinates>): cartesianCoordinates {
+  const cleanDeltaX = inputTupple.x - previousTupple.x
+  const noisyDeltaX = fuzzing.randomNoise.currentDt(datapointnumber, cleanDeltaX)
+  const noisyX = (inputTupple.x - cleanDeltaX) + noisyDeltaX
+
+  return {
+    x: noisyX,
+    y: inputTupple.y
+  }
+}
+
+/**
+ * Fuzzing function, adding the random noise of randomNoise.currentDt to the y coordinates (typically distance)
+ */
+fuzzing.randomNoise.Y = function randomYFuzzing (datapointnumber: Readonly<number>, previousTupple: Readonly<cartesianCoordinates>, inputTupple: Readonly<cartesianCoordinates>): cartesianCoordinates {
+  const cleanDeltaY = inputTupple.y - previousTupple.y
+  const noisyDeltaY = fuzzing.randomNoise.currentDt(datapointnumber, cleanDeltaY)
+  const noisyY = (inputTupple.y - cleanDeltaY) + noisyDeltaY
+
+  return {
+    x: inputTupple.x,
+    y: noisyY
+  }
+}
+
+/**
+ * Fuzzing function, adding random noise to currentDt, with a factor between 0.9975 and 1.0025 (so +/-0.25%)
+ * On the stroke chain of the theoretical model, stroke detection still finds every stroke at this level but not at +/-0.375%, so the noise tests
+ * the regressions about as hard as the chain allows.
+ * The 499 values outnumber the impulses of the longest recovery (478, in the dwell), and as 499 is a prime they don't line up with the six magnets.
+ * So no regression, and no magnet's regressor in the cyclic error filter, sees the same noise twice
+ */
+fuzzing.randomNoise.currentDt = function randomCurrentDtFuzzing (datapointnumber: Readonly<number>, inputValue: Readonly<number>): number {
+  const maxNoiseLevel: number = 0.005
+  const noiseVector: number[] = [0.362983358, 0.902896489, 0.195344252, 0.191309386, 0.736501025, 0.574923769, 0.678981554, 0.593413437, 0.33778425, 0.614321004, 0.11326172, 0.723371145, 0.43558542, 0.011992049, 0.913996445, 0.374276223, 0.713016154, 0.856803369, 0.344422239, 0.792627396, 0.144031064, 0.000106465, 0.216884612, 0.579060805, 0.707127774, 0.62039499, 0.573938716, 0.118905112, 0.140309774, 0.890857353, 0.3045947, 0.455922878, 0.539650891, 0.696400456, 0.631535821, 0.43863799, 0.716106011, 0.057274705, 0.487315805, 0.543589339, 0.651457884, 0.478043557, 0.673418293, 0.579425411, 0.344787352, 0.637331257, 0.620442629, 0.337341089, 0.127770611, 0.873241783, 0.302428492, 0.618533511, 0.146278373, 0.992357621, 0.021143278, 0.652834146, 0.850446503, 0.96763327, 0.171495787, 0.067086148, 0.126048085, 0.392876801, 0.481635464, 0.496808532, 0.75088968, 0.640720152, 0.252829348, 0.475315871, 0.487929901, 0.878802548, 0.169031209, 0.775708512, 0.782393113, 0.054553823, 0.792227725, 0.298634223, 0.112782097, 0.75732495, 0.852059951, 0.255772567, 0.658055404, 0.687396323, 0.144175617, 0.472735884, 0.792772287, 0.78732956, 0.675745635, 0.984115497, 0.981068176, 0.895400418, 0.976099858, 0.806882916, 0.179217502, 0.644991762, 0.023241968, 0.338141824, 0.764955944, 0.243711021, 0.262124759, 0.275138547, 0.426470026, 0.90353044, 0.938974817, 0.896970947, 0.340240997, 0.193329066, 0.563078515, 0.144400878, 0.596341162, 0.025370292, 0.542794913, 0.724600256, 0.18701935, 0.134240648, 0.460929134, 0.158915534, 0.334504504, 0.131729969, 0.173066402, 0.541094597, 0.011735444, 0.769915639, 0.988328633, 0.192912171, 0.583446718, 0.585939006, 0.779331413, 0.292934888, 0.550694634, 0.967938884, 0.476899836, 0.969116934, 0.312248856, 0.577913356, 0.101094981, 0.253867678, 0.167910262, 0.045804364, 0.286601277, 0.1044386, 0.281578512, 0.552648542, 0.218595901, 0.361034531, 0.386424148, 0.732405762, 0.842441079, 0.808704801, 0.987198908, 0.567754243, 0.58135886, 0.060248792, 0.857424889, 0.262499387, 0.542997437, 0.951833958, 0.213962481, 0.415178053, 0.507222186, 0.675799333, 0.401518955, 0.739986828, 0.821932361, 0.477800077, 0.596611138, 0.284780314, 0.464645421, 0.30989232, 0.253516253, 0.888072303, 0.955062399, 0.328091806, 0.808854395, 0.107733438, 0.993440704, 0.181659007, 0.77047131, 0.832626567, 0.833690049, 0.229227539, 0.367808547, 0.853840116, 0.345695299, 0.16400746, 0.713146352, 0.442394906, 0.768502671, 0.571540503, 0.564692492, 0.863232764, 0.217365739, 0.439635916, 0.619812114, 0.216397699, 0.879572123, 0.585654277, 0.634554473, 0.203350806, 0.943951474, 0.143816024, 0.422633578, 0.050684335, 0.48181302, 0.37741383, 0.02183084, 0.854054728, 0.437990722, 0.874479279, 0.871145637, 0.505606427, 0.272539648, 0.441377645, 0.997833217, 0.411643151, 0.122925196, 0.390676246, 0.305441617, 0.603980489, 0.213242871, 0.560615381, 0.153609928, 0.21089333, 0.690975003, 0.953720141, 0.194610111, 0.100641291, 0.60591204, 0.632009685, 0.290116729, 0.590551913, 0.568390426, 0.318131446, 0.91230499, 0.54437896, 0.349025256, 0.910257482, 0.469726415, 0.714051267, 0.295239962, 0.800777428, 0.620166061, 0.007962859, 0.793733903, 0.891374105, 0.116874839, 0.188293208, 0.915864768, 0.438834594, 0.151330618, 0.16182481, 0.250647407, 0.709893748, 0.824332173, 0.192109897, 0.60181369, 0.913113564, 0.85393636, 0.994788604, 0.913538254, 0.911489152, 0.697480171, 0.563538993, 0.876142398, 0.572210875, 0.115460277, 0.327948691, 0.153553482, 0.54923141, 0.139299452, 0.825315109, 0.7208511, 0.695542967, 0.430078712, 0.412074067, 0.434737432, 0.190949259, 0.509050397, 0.445271023, 0.23874758, 0.451110664, 0.011592885, 0.788327683, 0.450971646, 0.235784065, 0.403211686, 0.565207995, 0.104522425, 0.171622123, 0.881660485, 0.605290687, 0.512090312, 0.727721795, 0.109650406, 0.810311859, 0.016374184, 0.763728552, 0.206143356, 0.963536558, 0.732606809, 0.399167088, 0.387913068, 0.233914216, 0.210369392, 0.211772001, 0.517342708, 0.82198116, 0.163599356, 0.40347689, 0.975131613, 0.509913988, 0.888632898, 0.951480166, 0.131513664, 0.337046086, 0.643099418, 0.16577609, 0.246023454, 0.019607566, 0.623464031, 0.321465172, 0.307226942, 0.61148815, 0.741163954, 0.112635461, 0.473526876, 0.925129062, 0.939129901, 0.030456753, 0.889562674, 0.290524184, 0.520496171, 0.555204239, 0.977662717, 0.096725945, 0.979387019, 0.126780461, 0.493523117, 0.133897992, 0.852611427, 0.099952158, 0.762811296, 0.987920219, 0.675942886, 0.895246997, 0.574440469, 0.849404277, 0.422585122, 0.487018364, 0.546978605, 0.297818913, 0.02472992, 0.548144233, 0.355996259, 0.270671193, 0.786298045, 0.35812899, 0.511702748, 0.182157366, 0.389952029, 0.47478908, 0.57854487, 0.660909541, 0.78342235, 0.865012961, 0.75926641, 0.999938234, 0.154622874, 0.703816772, 0.15288216, 0.75633998, 0.099600376, 0.233844154, 0.582015996, 0.080653281, 0.548189228, 0.396649695, 0.664863246, 0.05856963, 0.300956493, 0.012131355, 0.802148089, 0.750684935, 0.94708412, 0.47977264, 0.130820026, 0.381591425, 0.245257873, 0.665917046, 0.711129515, 0.12615641, 0.995254146, 0.942656107, 0.101916589, 0.397394595, 0.422042486, 0.638626301, 0.129075715, 0.645983161, 0.885347595, 0.509255817, 0.874556018, 0.583386403, 0.011298746, 0.569124664, 0.024376479, 0.423951366, 0.616999239, 0.575525044, 0.545933193, 0.979043458, 0.565616942, 0.323012973, 0.534762592, 0.043817802, 0.393969137, 0.845722646, 0.489899212, 0.286032188, 0.889386689, 0.209146068, 0.538551292, 0.60716498, 0.656054355, 0.019702997, 0.474883179, 0.982596489, 0.970388545, 0.136192472, 0.169831933, 0.03126392, 0.229637227, 0.561259414, 0.14993438, 0.068687666, 0.773877968, 0.157252344, 0.923758517, 0.777083311, 0.169621373, 0.337942974, 0.763470067, 0.367290223, 0.591099267, 0.080469347, 0.556993872, 0.883495685, 0.525152198, 0.356135351, 0.696015105, 0.153455705, 0.385748113, 0.150201061, 0.571910053, 0.648511056, 0.632025819, 0.089318041, 0.81276269, 0.427789958, 0.894352604, 0.449802529, 0.910595232, 0.286881506, 0.646545711, 0.7237956, 0.224490669, 0.15192837, 0.251676733, 0.519461003, 0.725441304, 0.374274076, 0.984851999, 0.97859797, 0.479073035, 0.03918642, 0.005963825, 0.37846729, 0.246395228, 0.957242165, 0.829719246, 0.470586054, 0.904086778, 0.201369806, 0.627218761, 0.690191072, 0.330055145, 0.964504601, 0.297846927, 0.381248698, 0.623035978, 0.979777324, 0.968594817, 0.323222931, 0.674474347, 0.26769985, 0.283650676, 0.006381271, 0.248899356, 0.955370322, 0.481465202]
+  const noise = (1 - (maxNoiseLevel / 2)) + (maxNoiseLevel * noiseVector[datapointnumber % noiseVector.length])
+
+  return (inputValue * noise)
+}
+
+fuzzing.systematicNoise.X = function systematicXFuzzing (datapointnumber: Readonly<number>, previousTupple: Readonly<cartesianCoordinates>, inputTupple: Readonly<cartesianCoordinates>): cartesianCoordinates {
+  const cleanDeltaX = inputTupple.x - previousTupple.x
+  const noisyDeltaX = fuzzing.systematicNoise.currentDt(datapointnumber, cleanDeltaX)
+  const noisyX = (inputTupple.x - cleanDeltaX) + noisyDeltaX
+
+  return {
+    x: noisyX,
+    y: inputTupple.y
+  }
+}
+
+fuzzing.systematicNoise.Y = function systematicYFuzzing (datapointnumber: Readonly<number>, previousTupple: Readonly<cartesianCoordinates>, inputTupple: Readonly<cartesianCoordinates>): cartesianCoordinates {
+  const cleanDeltaY = inputTupple.y - previousTupple.y
+  const noisyDeltaY = fuzzing.systematicNoise.currentDt(datapointnumber, cleanDeltaY)
+  const noisyY = (inputTupple.y - cleanDeltaY) + noisyDeltaY
+
+  return {
+    x: inputTupple.x,
+    y: noisyY
+  }
+}
+
+/**
+ * Fuzzing function, adding the systematic error of six unevenly placed magnets
+ * A misplaced magnet lengthens one interval at the expense of the next, but together the six intervals still make up exactly one rotation.
+ * So the deviations add up to zero, and the noise doesn't change the time of a rotation
+ */
+fuzzing.systematicNoise.currentDt = function systematicCurrentDtFuzzing (datapointnumber: Readonly<number>, inputValue: Readonly<number>): number {
+  let result
+  switch (datapointnumber % 6) {
+    case 0:
+      result = 1.0125 * inputValue
+      break
+    case 1:
+      result = 1.025 * inputValue
+      break
+    case 2:
+      result = 1.0125 * inputValue
+      break
+    case 3:
+      result = 0.9875 * inputValue
+      break
+    case 4:
+      result = 0.975 * inputValue
+      break
+    case 5:
+      result = 0.9875 * inputValue
+      break
+    // No default
+  }
+  return result
+}
+
+/**
+ *  randomPlusSystematic Fuzzing function, adding both Random and systematic noise to the datapoints
+ */
+fuzzing.systematicPlusRandomNoise.X = function randomPlusSystematicXFuzzing (datapointnumber: Readonly<number>, previousTupple: Readonly<cartesianCoordinates>, inputTupple: Readonly<cartesianCoordinates>): cartesianCoordinates {
+  return fuzzing.randomNoise.X(datapointnumber, previousTupple, fuzzing.systematicNoise.X(datapointnumber, previousTupple, inputTupple))
+}
+
+fuzzing.systematicPlusRandomNoise.Y = function randomPlusSystematicYFuzzing (datapointnumber: Readonly<number>, previousTupple: Readonly<cartesianCoordinates>, inputTupple: Readonly<cartesianCoordinates>): cartesianCoordinates {
+  return fuzzing.randomNoise.Y(datapointnumber, previousTupple, fuzzing.systematicNoise.Y(datapointnumber, previousTupple, inputTupple))
+}
+
+fuzzing.systematicPlusRandomNoise.currentDt = function randomPlusSystematicCurrentDtFuzzing (datapointnumber: Readonly<number>, inputValue: Readonly<number>): number {
+  return fuzzing.randomNoise.currentDt(datapointnumber, fuzzing.systematicNoise.currentDt(datapointnumber, inputValue))
+}
+
+/**
+ * @description projects x in a * x^4 + b * x^3 + c * x^2 + d * x + e = y
+ */
+function project (a: Readonly<number>, b: Readonly<number>, c: Readonly<number>, d: Readonly<number>, e: Readonly<number>, x: Readonly<number>): number | null {
+  if (a === undefined || b === undefined || c === undefined || d === undefined || e === undefined || x === undefined) { return [] }
+  const result = (a * Math.pow(x, 4)) + (b * Math.pow(x, 3)) + (c * Math.pow(x, 2)) + (d * x) + e
+  return result
+}
+
+/**
+ * @description Solver for the general case a * x^4 + b * x^3 + c * x^2 + d * x + e = y
+ * @returns the real solution closest to zero, within the domain
+ */
+function solve (a: Readonly<number>, b: Readonly<number>, c: Readonly<number>, d: Readonly<number>, e: Readonly<number>, y: Readonly<number>, xMin: Readonly<number>, xMax: Readonly<number>): number | null {
+  if (a === undefined || b === undefined || c === undefined || d === undefined || e === undefined || y === undefined) { return null }
+
+  // The bracketed search is used for all degrees: the closed-form solutions lose double roots (where the slope is zero),
+  // and place roots at piece boundaries and domain edges just outside the domain
+  const roots: number[] = solveQuartic(a, b, c, d, e, y, xMin, xMax)
+
+  let closestRoot: number | null = null
+  for (let index = 0; index < roots.length; index++) {
+    if (roots[index] >= xMin && roots[index] <= xMax && (closestRoot === null || Math.abs(roots[index]) < Math.abs(closestRoot))) {
+      closestRoot = roots[index]
     }
-    phaseStart += phases[phase].duration
   }
-  return grid
+  return closestRoot
 }
 
-function checkChainPlain (name, chain, phases) {
-  // The derivatives of the plain curve are not checked at the joins, as they jump there: the slope of the plain curve differs between drive and recovery
-  // The value at each join must be the end value of the phase that should end there, so a chain that is laid out differently fails
-  const joins = chainJoins(phases)
-  for (let index = 0; index < joins.length; index++) {
-    const before = chain.projectX(joins[index] - chainJoinDelta)
-    const after = chain.projectX(joins[index] + chainJoinDelta)
-    expect(after.plain.y, `${name}: plain at join ${index + 1}`).toBeCloseTo(before.plain.y, 5)
-    expect(chain.projectX(joins[index]).plain.y, `${name}: plain value at join ${index + 1}`).toBeCloseTo(phases[index].curve.projectX(phases[index].duration).plain.y, 9)
-  }
-}
-
-function checkChainFirstIntegral (name, chain, phases) {
-  const joins = chainJoins(phases)
-  for (let index = 0; index < joins.length; index++) {
-    const before = chain.projectX(joins[index] - chainJoinDelta)
-    const after = chain.projectX(joins[index] + chainJoinDelta)
-    expect(after.firstIntegral.y, `${name}: firstIntegral at join ${index + 1}`).toBeCloseTo(before.firstIntegral.y, 5)
-    expect(chain.projectX(joins[index]).firstIntegral.y, `${name}: firstIntegral value at join ${index + 1}`).toBeCloseTo(phases[index].curve.projectX(phases[index].duration).firstIntegral.y, 9)
-  }
-
-  const grid = chainGrid(phases)
-  for (let index = 0; index < grid.length; index++) {
-    const before = chain.projectX(grid[index] - chainDelta)
-    const current = chain.projectX(grid[index])
-    const after = chain.projectX(grid[index] + chainDelta)
-    expect((after.firstIntegral.y - before.firstIntegral.y) / (2 * chainDelta), `${name}: first derivative of firstIntegral at ${grid[index]}`).toBeCloseTo(current.plain.y, 3)
-  }
-}
-
-function checkChainSecondIntegral (name, chain, phases) {
-  const joins = chainJoins(phases)
-  let expectedPosition = 0
-  for (let index = 0; index < joins.length; index++) {
-    const before = chain.projectX(joins[index] - chainJoinDelta)
-    const after = chain.projectX(joins[index] + chainJoinDelta)
-    expectedPosition += phases[index].curve.projectX(phases[index].duration).secondIntegral.y
-    expect(after.secondIntegral.y, `${name}: secondIntegral at join ${index + 1}`).toBeCloseTo(before.secondIntegral.y, 5)
-    expect(chain.projectX(joins[index]).secondIntegral.y, `${name}: secondIntegral value at join ${index + 1}`).toBeCloseTo(expectedPosition, 9)
-  }
-
-  const grid = chainGrid(phases)
-  for (let index = 0; index < grid.length; index++) {
-    const before = chain.projectX(grid[index] - chainDelta)
-    const current = chain.projectX(grid[index])
-    const after = chain.projectX(grid[index] + chainDelta)
-    const positionBefore = chain.projectX(grid[index] - chainPositionDelta).secondIntegral.y
-    const positionAfter = chain.projectX(grid[index] + chainPositionDelta).secondIntegral.y
-    expect((after.secondIntegral.y - before.secondIntegral.y) / (2 * chainDelta), `${name}: first derivative of secondIntegral at ${grid[index]}`).toBeCloseTo(current.firstIntegral.y, 3)
-    expect((positionAfter - 2 * current.secondIntegral.y + positionBefore) / (chainPositionDelta * chainPositionDelta), `${name}: second derivative of secondIntegral at ${grid[index]}`).toBeCloseTo(current.plain.y, 1)
-  }
-}
-
-function checkChainRoundTrip (name, chain, phases) {
-  // Every 5th grid point keeps the run time acceptable, and still includes all joins between strokes, as all grid sizes are multiples of 5
-  const grid = chainGrid(phases)
-  const driveRange = velocityRange(phases[1].curve)
-  for (let index = 0; index < grid.length; index += 5) {
-    const point = chain.projectX(grid[index])
-    expect(chain.solveY(point.secondIntegral.y).secondIntegral.x, `${name}: secondIntegral round-trip at ${grid[index]}`).toBeCloseTo(grid[index], 6)
-    // The velocities between those at the catch and at the finish first occur in the first recovery, the dips and peaks of the drives in the first drive.
-    // Lower velocities only occur during the dwell
-    const velocityX = chain.solveY(point.firstIntegral.y).firstIntegral.x
-    let latestOccurrence = grid[index]
-    if (point.firstIntegral.y >= 97.5 && point.firstIntegral.y <= 971157 / 7396) {
-      latestOccurrence = recoveryDuration
-    } else if (point.firstIntegral.y >= driveRange.lowest && point.firstIntegral.y <= driveRange.highest) {
-      latestOccurrence = recoveryDuration + driveDuration
+/**
+ * @description Solver for a first integral (a cubic, so a is 0) whose slope changes sign within the domain: the velocity dips after the catch and peaks
+ * before the finish, so a velocity can occur more than once. The domain is split where the slope is zero, so each part is monotone and holds at most one solution
+ * @returns the earliest solution within the domain
+ */
+function solveEarliest (a: Readonly<number>, b: Readonly<number>, c: Readonly<number>, d: Readonly<number>, e: Readonly<number>, y: Readonly<number>, xMin: Readonly<number>, xMax: Readonly<number>): number | null {
+  const bounds: number[] = [xMin]
+  const turningPoints = quadraticRoots(3 * b, 2 * c, d)
+  for (let index = 0; index < turningPoints.length; index++) {
+    if (turningPoints[index] > xMin && turningPoints[index] < xMax) {
+      bounds.push(turningPoints[index])
     }
-    expect(velocityX, `${name}: earliest firstIntegral occurrence for ${grid[index]}`).toBeLessThanOrEqual(latestOccurrence + 1e-9)
-    expect(chain.projectX(velocityX).firstIntegral.y, `${name}: firstIntegral at the returned x for ${grid[index]}`).toBeCloseTo(point.firstIntegral.y, 6)
   }
+  bounds.push(xMax)
+
+  // Values at the ends of a part carry rounding errors, so they are accepted within a small margin
+  const margin = 1e-9
+  for (let part = 0; part < bounds.length - 1; part++) {
+    const startValue = project(a, b, c, d, e, bounds[part])
+    const endValue = project(a, b, c, d, e, bounds[part + 1])
+    if (y >= Math.min(startValue, endValue) - margin && y <= Math.max(startValue, endValue) + margin) {
+      const root = solve(a, b, c, d, e, y, bounds[part], bounds[part + 1])
+      if (root !== null) { return root }
+    }
+  }
+  return null
+}
+
+/**
+ * @description The real roots of quadratic * x^2 + linear * x + constant = 0, in ascending order
+ */
+function quadraticRoots (quadratic: Readonly<number>, linear: Readonly<number>, constant: Readonly<number>): number[] {
+  if (quadratic === 0) {
+    if (linear === 0) { return [] }
+    return [-constant / linear]
+  }
+  const discriminant = linear * linear - 4 * quadratic * constant
+  if (discriminant < 0) { return [] }
+  const firstRoot = (-linear - Math.sqrt(discriminant)) / (2 * quadratic)
+  const secondRoot = (-linear + Math.sqrt(discriminant)) / (2 * quadratic)
+  return [Math.min(firstRoot, secondRoot), Math.max(firstRoot, secondRoot)]
+}
+
+/**
+ * @description The inverse of the spin-down under air drag of cleanSimulatorRecovery and cleanSimulatorDwell, within the domain of each
+ */
+function solveSpinDown (y: Readonly<number>, duration: Readonly<number>): curveFunctionResult {
+  if (y === undefined || isNaN(y) || y < 0) { return undefined }
+
+  // Values at the ends of the domain carry rounding errors, so they are accepted within a small margin
+  const margin = 1e-9
+  let firstIntX: number | null = (1 / y - 7396 / 971157) * 5005 / 6
+  if (firstIntX < -margin || firstIntX > duration + margin) {
+    firstIntX = null
+  } else {
+    firstIntX = Math.min(Math.max(firstIntX, 0), duration)
+  }
+
+  let secondIntX: number | null = (Math.exp(6 / 5005 * y) - 1) * 1682590 / 264861
+  if (secondIntX < -margin || secondIntX > duration + margin) {
+    secondIntX = null
+  } else {
+    secondIntX = Math.min(Math.max(secondIntX, 0), duration)
+  }
+
+  return {
+    secondDerivative: { x: undefined, y },
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
+  }
+}
+
+/**
+ * @description Solves the quartic function ax^4 + bx^3 + cx^2 + dx + e = y based on Ferrari's method
+ * @see {@link https://en.wikipedia.org/wiki/Quartic_equation#Ferrari's_solution#Ferrari's_formula|the description on Wikipedia}
+ * @param {float} a - the cubic coefficient a in ax^4 + bx^3 + cx^2 + dx + e = y
+ * @param {float} b - the cubic coefficient a in ax^4 + bx^3 + cx^2 + dx + e = y
+ * @param {float} c - the quadratic coefficient b in ax^4 + bx^3 + cx^2 + dx + e = y
+ * @param {float} d - the linear coefficient c in ax^4 + bx^3 + cx^2 + dx + e = y
+ * @param {float} e - the constant d in ax^4 + bx^3 + cx^2 + dx + e = y
+ * @param {float} y - y value to project back onto the fitted function
+ * @returns {float[]} array of x values satisfying ax^2 + bx + c = y
+ *
+ * @description Solves the quartic function a*x^4 + b*x^3 + c*x^2 + d*x + e = y
+ * on the domain [xMin, xMax], returning all real roots in that interval.
+ * For monotone cases (like the parabola second integral), it uses a single
+ * global bisection on [xMin, xMax]. For more complex shapes, it falls back
+ * to sign scanning + local bisection.
+ */
+function solveQuartic (
+  a: Readonly<number>,
+  b: Readonly<number>,
+  c: Readonly<number>,
+  d: Readonly<number>,
+  e: Readonly<number>,
+  y: Readonly<number>,
+  xMin: Readonly<number>,
+  xMax: Readonly<number>,
+  samples: number = 2000
+): number[] {
+  if (a === undefined || b === undefined || c === undefined || d === undefined || e === undefined || y === undefined) { return [] }
+
+  const EPS = 1e-12
+
+  const f = (x: number): number =>
+    (a * x ** 4) + (b * x ** 3) + (c * x ** 2) + (d * x) + e - y
+
+  const df = (x: number): number =>
+    (4 * a * x ** 3) + (3 * b * x ** 2) + (2 * c * x) + d
+
+  const roots: number[] = []
+
+  let fMin = f(xMin)
+  let fMax = f(xMax)
+
+  // Exact zeros at the boundaries
+  if (Math.abs(fMin) < EPS) roots.push(xMin)
+  if (Math.abs(fMax) < EPS && xMax !== xMin) roots.push(xMax)
+
+  // --- 1. Monotone-friendly path: global sign change on [xMin, xMax] ---
+  if (fMin * fMax < 0) {
+    let lo = xMin
+    let hi = xMax
+    let flo = fMin
+    let fhi = fMax
+
+    // Bisection on the whole interval
+    for (let it = 0; it < 80; it++) {
+      const mid = 0.5 * (lo + hi)
+      const fmid = f(mid)
+
+      if (Math.abs(fmid) < EPS) {
+        lo = hi = mid
+        break
+      }
+
+      if (flo * fmid <= 0) {
+        hi = mid
+        fhi = fmid
+      } else {
+        lo = mid
+        flo = fmid
+      }
+    }
+
+    let root = 0.5 * (lo + hi)
+
+    // Newton polish, clamped to [xMin, xMax]
+    for (let it = 0; it < 20; it++) {
+      const fx = f(root)
+      const dfx = df(root)
+      if (Math.abs(dfx) < EPS) break
+      const stepN = fx / dfx
+      // A step outside the domain would make solve() discard a valid root
+      if (root - stepN < xMin || root - stepN > xMax) break
+      root -= stepN
+      if (Math.abs(stepN) <= 1e-12 * (1 + Math.abs(root))) break
+    }
+
+    if (root >= xMin - 1e-9 && root <= xMax + 1e-9) {
+      roots.push(root)
+    }
+
+    // In all your second-integral cases there is at most one root in [xMin, xMax],
+    // so we can return here. For safety, we still deduplicate below.
+  } else {
+    // --- 2. Fallback: sign scanning for non-monotone shapes ---
+    let xPrev = xMin
+    let fPrev = fMin
+    const step = (xMax - xMin) / samples
+
+    for (let i = 1; i <= samples; i++) {
+      const xCur = (i === samples) ? xMax : xMin + i * step
+      const fCur = f(xCur)
+
+      if (Math.abs(fCur) < EPS) {
+        roots.push(xCur)
+        xPrev = xCur
+        fPrev = fCur
+        continue
+      }
+
+      if (fPrev * fCur < 0) {
+        let lo = xPrev
+        let hi = xCur
+        let flo = fPrev
+        let fhi = fCur
+
+        for (let it = 0; it < 60; it++) {
+          const mid = 0.5 * (lo + hi)
+          const fmid = f(mid)
+
+          if (Math.abs(fmid) < EPS) {
+            lo = hi = mid
+            flo = fhi = fmid
+            break
+          }
+
+          if (flo * fmid <= 0) {
+            hi = mid
+            fhi = fmid
+          } else {
+            lo = mid
+            flo = fmid
+          }
+        }
+
+        let root = 0.5 * (lo + hi)
+
+        for (let it = 0; it < 20; it++) {
+          const fx = f(root)
+          const dfx = df(root)
+          if (Math.abs(dfx) < EPS) break
+          const stepN = fx / dfx
+          if (root - stepN < xMin || root - stepN > xMax) break
+          root -= stepN
+          if (Math.abs(stepN) <= 1e-12 * (1 + Math.abs(root))) break
+        }
+
+        if (root >= xMin - 1e-9 && root <= xMax + 1e-9) {
+          roots.push(root)
+        }
+      }
+
+      xPrev = xCur
+      fPrev = fCur
+    }
+  }
+
+  // Deduplicate & sort
+  roots.sort((u, v) => u - v)
+  const uniq: number[] = []
+  for (const r of roots) {
+    if (uniq.length === 0 || Math.abs(r - uniq[uniq.length - 1]) > 1e-7) {
+      uniq.push(r)
+    }
+  }
+
+  return uniq
 }
