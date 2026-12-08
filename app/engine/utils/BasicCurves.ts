@@ -1043,12 +1043,7 @@ function solveQuartic (
 
       if (Math.abs(residualAtSample) < nearZero) {
         roots.push(sampleX)
-        previousSampleX = sampleX
-        residualAtPreviousSample = residualAtSample
-        continue
-      }
-
-      if (residualAtPreviousSample * residualAtSample < 0) {
+      } else if (residualAtPreviousSample * residualAtSample < 0) {
         let lowerBound = previousSampleX
         let upperBound = sampleX
         let residualAtLowerBound = residualAtPreviousSample
