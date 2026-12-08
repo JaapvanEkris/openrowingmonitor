@@ -79,10 +79,10 @@ parabola.projectX = function projectXparabola (x: Readonly<number>): curveFuncti
 
   return {
     secondDerivative: { x, y: secondDerivY },
-    firstDerivative:  { x, y: firstDerivY },
-    plain:            { x, y },
-    firstIntegral:    { x, y: firstIntY },
-    secondIntegral:   { x, y: secondIntY }
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
   }
 }
 
@@ -99,10 +99,10 @@ parabola.solveY = function solveYparabola (y: Readonly<number>): curveFunctionRe
 
   return {
     secondDerivative: { x: undefined, y },
-    firstDerivative:  { x: undefined, y },
-    plain:            { x: undefined, y },
-    firstIntegral:    { x: firstIntX, y },
-    secondIntegral:   { x: secondIntX, y }
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
   }
 }
 
@@ -135,10 +135,10 @@ pyramid.projectX = function projectXpyramid (x: Readonly<number>): curveFunction
 
   return {
     secondDerivative: { x, y: secondDerivY },
-    firstDerivative:  { x, y: firstDerivY },
-    plain:            { x, y },
-    firstIntegral:    { x, y: firstIntY },
-    secondIntegral:   { x, y: secondIntY }
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
   }
 }
 
@@ -160,10 +160,10 @@ pyramid.solveY = function solveYpyramid (y: Readonly<number>): curveFunctionResu
 
   return {
     secondDerivative: { x: undefined, y },
-    firstDerivative:  { x: undefined, y },
-    plain:            { x: undefined, y },
-    firstIntegral:    { x: firstIntX, y },
-    secondIntegral:   { x: secondIntX, y }
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
   }
 }
 
@@ -197,10 +197,10 @@ camel.projectX = function projectXcamel (x: Readonly<number>): curveFunctionResu
 
   return {
     secondDerivative: { x, y: secondDerivY },
-    firstDerivative:  { x, y: firstDerivY },
-    plain:            { x, y },
-    firstIntegral:    { x, y: firstIntY },
-    secondIntegral:   { x, y: secondIntY }
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
   }
 }
 
@@ -222,10 +222,10 @@ camel.solveY = function solveYcamel (y: Readonly<number>): curveFunctionResult {
 
   return {
     secondDerivative: { x: undefined, y },
-    firstDerivative:  { x: undefined, y },
-    plain:            { x: undefined, y },
-    firstIntegral:    { x: firstIntX, y },
-    secondIntegral:   { x: secondIntX, y }
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
   }
 }
 
@@ -259,10 +259,10 @@ dromedaryLeft.projectX = function projectXdromedaryLeft (x: Readonly<number>): c
 
   return {
     secondDerivative: { x, y: secondDerivY },
-    firstDerivative:  { x, y: firstDerivY },
-    plain:            { x, y },
-    firstIntegral:    { x, y: firstIntY },
-    secondIntegral:   { x, y: secondIntY }
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
   }
 }
 
@@ -284,10 +284,10 @@ dromedaryLeft.solveY = function solveYdromedaryLeft (y: Readonly<number>): curve
 
   return {
     secondDerivative: { x: undefined, y },
-    firstDerivative:  { x: undefined, y },
-    plain:            { x: undefined, y },
-    firstIntegral:    { x: firstIntX, y },
-    secondIntegral:   { x: secondIntX, y }
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
   }
 }
 
@@ -321,10 +321,10 @@ dromedaryRight.projectX = function projectXdromedaryRight (x: Readonly<number>):
 
   return {
     secondDerivative: { x, y: secondDerivY },
-    firstDerivative:  { x, y: firstDerivY },
-    plain:            { x, y },
-    firstIntegral:    { x, y: firstIntY },
-    secondIntegral:   { x, y: secondIntY }
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
   }
 }
 
@@ -346,10 +346,10 @@ dromedaryRight.solveY = function solveYdromedaryRight (y: Readonly<number>): cur
 
   return {
     secondDerivative: { x: undefined, y },
-    firstDerivative:  { x: undefined, y },
-    plain:            { x: undefined, y },
-    firstIntegral:    { x: firstIntX, y },
-    secondIntegral:   { x: secondIntX, y }
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
   }
 }
 
@@ -390,10 +390,10 @@ alps.projectX = function projectXalps (x: Readonly<number>): curveFunctionResult
 
   return {
     secondDerivative: { x, y: secondDerivY },
-    firstDerivative:  { x, y: firstDerivY },
-    plain:            { x, y },
-    firstIntegral:    { x, y: firstIntY },
-    secondIntegral:   { x, y: secondIntY }
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
   }
 }
 
@@ -420,10 +420,10 @@ alps.solveY = function solveYalps (y: Readonly<number>): curveFunctionResult {
 
   return {
     secondDerivative: { x: undefined, y },
-    firstDerivative:  { x: undefined, y },
-    plain:            { x: undefined, y },
-    firstIntegral:    { x: firstIntX, y },
-    secondIntegral:   { x: secondIntX, y }
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
   }
 }
 
@@ -456,10 +456,10 @@ artificialStroke.projectX = function projectXartificialStroke (x: Readonly<numbe
 
   return {
     secondDerivative: { x, y: secondDerivY },
-    firstDerivative:  { x, y: firstDerivY },
-    plain:            { x, y },
-    firstIntegral:    { x, y: firstIntY },
-    secondIntegral:   { x, y: secondIntY }
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
   }
 }
 
@@ -481,10 +481,10 @@ artificialStroke.solveY = function solveYartificialStroke (y: Readonly<number>):
 
   return {
     secondDerivative: { x: undefined, y },
-    firstDerivative:  { x: undefined, y },
-    plain:            { x: undefined, y },
-    firstIntegral:    { x: firstIntX, y },
-    secondIntegral:   { x: secondIntX, y }
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
   }
 }
 
@@ -504,10 +504,10 @@ cleanSimulatorDrive.projectX = function projectXcleanSimulator (x: Readonly<numb
 
   return {
     secondDerivative: { x, y: secondDerivY },
-    firstDerivative:  { x, y: firstDerivY },
-    plain:            { x, y },
-    firstIntegral:    { x, y: firstIntY },
-    secondIntegral:   { x, y: secondIntY }
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
   }
 }
 
@@ -524,10 +524,10 @@ cleanSimulatorDrive.solveY = function solveYcleanSimulator (y: Readonly<number>)
 
   return {
     secondDerivative: { x: undefined, y },
-    firstDerivative:  { x: undefined, y },
-    plain:            { x: undefined, y },
-    firstIntegral:    { x: firstIntX, y },
-    secondIntegral:   { x: secondIntX, y }
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
   }
 }
 /**
@@ -549,10 +549,10 @@ cleanSimulatorRecovery.projectX = function projectXcleanSimulatorRecovery (x: Re
 
   return {
     secondDerivative: { x, y: secondDerivY },
-    firstDerivative:  { x, y: firstDerivY },
-    plain:            { x, y },
-    firstIntegral:    { x, y: firstIntY },
-    secondIntegral:   { x, y: secondIntY }
+    firstDerivative: { x, y: firstDerivY },
+    plain: { x, y },
+    firstIntegral: { x, y: firstIntY },
+    secondIntegral: { x, y: secondIntY }
   }
 }
 
@@ -617,10 +617,10 @@ export function createStrokeChain (drive: curveSimulator, numberOfStrokes: numbe
 
     return {
       secondDerivative: { x, y: phaseResult.secondDerivative.y },
-      firstDerivative:  { x, y: phaseResult.firstDerivative.y },
-      plain:            { x, y: phaseResult.plain.y },
-      firstIntegral:    { x, y: phaseResult.firstIntegral.y },
-      secondIntegral:   { x, y: phaseResult.secondIntegral.y + positionOffsets[phase] }
+      firstDerivative: { x, y: phaseResult.firstDerivative.y },
+      plain: { x, y: phaseResult.plain.y },
+      firstIntegral: { x, y: phaseResult.firstIntegral.y },
+      secondIntegral: { x, y: phaseResult.secondIntegral.y + positionOffsets[phase] }
     }
   }
 
@@ -648,10 +648,10 @@ export function createStrokeChain (drive: curveSimulator, numberOfStrokes: numbe
 
     return {
       secondDerivative: { x: undefined, y },
-      firstDerivative:  { x: undefined, y },
-      plain:            { x: undefined, y },
-      firstIntegral:    { x: firstIntX, y },
-      secondIntegral:   { x: secondIntX, y }
+      firstDerivative: { x: undefined, y },
+      plain: { x: undefined, y },
+      firstIntegral: { x: firstIntX, y },
+      secondIntegral: { x: secondIntX, y }
     }
   }
 
@@ -949,10 +949,10 @@ function solveSpinDown (y: Readonly<number>, duration: Readonly<number>): curveF
 
   return {
     secondDerivative: { x: undefined, y },
-    firstDerivative:  { x: undefined, y },
-    plain:            { x: undefined, y },
-    firstIntegral:    { x: firstIntX, y },
-    secondIntegral:   { x: secondIntX, y }
+    firstDerivative: { x: undefined, y },
+    plain: { x: undefined, y },
+    firstIntegral: { x: firstIntX, y },
+    secondIntegral: { x: secondIntX, y }
   }
 }
 
