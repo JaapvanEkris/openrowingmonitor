@@ -3694,14 +3694,13 @@ describe('Edge cases of the Flywheel', () => {
     testAngularVelocity(flywheel, 127.78476162399338) // Theoretical value: 127.70701843860945, error: 0.061%
     testAngularAcceleration(flywheel, 0.14536944870834742) // Theoretical value: 0
   }, 60000)
+})
 
 /**
- * Edge case Tests to be added
+ * @ToDo Edge case Tests to be added
  * - Not maintianing state and above maxmumspeed
  * - Maintaining state and above pause time
  */
-
-})
 
 /**
  * @todo Test behaviour after reset
