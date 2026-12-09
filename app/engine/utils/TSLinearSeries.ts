@@ -33,7 +33,7 @@ const log = loglevel.getLogger('RowingEngine')
 // ---------------------------------------------------------------------------
 
 export interface TSLinearSeries {
-  push: (x: Readonly<number>, y: Readonly<number>, w?: Readonly<number>): void
+  push(x: Readonly<number>, y: Readonly<number>, w?: Readonly<number>): void
   readonly X: Series
   readonly Y: Series
   readonly weight: Series
