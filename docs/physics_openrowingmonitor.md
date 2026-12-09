@@ -106,7 +106,7 @@ Additionally, small mechanical deviations, vibrations in the chassis (due to tin
 
 ### Determining the "Time since start" of the flywheel
 
-This is determined by summing the **time between impulses**, after the cyclic error correction has removed the systematic errors from each value (see the [mathematical foundations of OpenRowingMonitor](./Mathematical_Foundations.md#filtering-on-systematic-noise-on-currentdt)). Random noise has little to no impact on this metric, as on average it cancels out. To prevent its corrections from making the time drift, the cyclic error correction keeps their average neutral. With systematic errors present, this still leaves a small deviation in the time, which is of second order in the size of these errors.
+This is determined by summing the **time between impulses**, after the cyclic error correction has removed the systematic errors from each value (see the [mathematical foundations of OpenRowingMonitor](./Mathematical_Foundations.md#filtering-on-systematic-noise-on-currentdt)). Random noise has little to no impact on this metric, as on average it cancels out. The cyclic error correction is designed not to make the time drift: once it has learned the systematic errors, its corrections cancel out over a rotation. In `engine/Flywheel.test.ts`, the time since start after 200 strokes (589.14 s) deviates -1.21 ms from the true time with random noise (Totals_02), and -0.56 ms with systematic noise (Totals_03). On data that doesn't carry the learned errors, the correction adds a small amount of time (see [the open issues of the mathematical foundations](./Mathematical_Foundations.md#time-neutrality-on-data-without-the-learned-cyclic-error)).
 
 ### Determining the "Angular Position" of the flywheel
 
@@ -222,7 +222,7 @@ $$ &tau; = I \* &alpha; + k \* &omega;^2 $$
 
 Here, &tau; is the torque the rower applies to the flywheel (through the handle, chain and sprocket). The net torque on the flywheel, I \* &alpha; = &tau; - k \* &omega;<sup>2</sup>, determines whether the flywheel accelerates or decelerates. In an unpowered recovery, &tau; is zero, and the drag is the only torque left (I \* &alpha; = - k \* &omega;<sup>2</sup>).
 
-As &alpha; and &omega; have been derived in a robust manner, and there are no alternative more robust approaches to determining instant &tau; that allows for handle force curves, we consider this the best attainable result. Testing shows that the results are quite usable.
+As &alpha; and &omega; have been derived in a robust manner, and there are no alternative more robust approaches to determining instant &tau; that allows for handle force curves, we consider this the best attainable result. How closely the resulting force follows known force curves is measured in [the accuracy of the handle force curve](#accuracy-of-the-handle-force-curve).
 
 ## Detecting the stroke phase
 
@@ -313,6 +313,20 @@ We do this by setting a minimum force on the handle, *minimumForceBeforeStroke*,
 #### A note about detection accuracy
 
 OpenRowingMonitor only will get impulses at discrete points in time. As OpenRowingMonitor doesn't measure torque on the flywheel directly, it can't determine where the flywheel exactly accelerates/decelerates as there is no continuous measurement. OpenRowingMonitor can only detect a change in the times across several impulses, but it can't detect the exact time of torque change. In essence, at best we only can conclude that the torque has changed somewhere near a specific impulse, but we can't be certain about where the acceleration exactly has taken place and we can only estimate how big the force must have been.
+
+Both conditions of `isPowered()` are evaluated over the flank, so both can be met before the drive actually starts: the slope of *currentDt* over the flank drops below the *minimumRecoverySlope* as soon as the flank contains enough of the drive, and the regression spreads the rising torque over the impulses before the catch (see [the accuracy of the handle force curve](#accuracy-of-the-handle-force-curve)). In the same way, the end of the drive is detected late. The curve fidelity tests of `engine/Rower.test.ts` measure this on the third drive of seven known drive shapes, which in truth lasts 0.733 s:
+
+| | Clean data | Random and systematic noise |
+| --- | --- | --- |
+| Start of the drive | 3 to 5 impulses (24 to 46 ms) early | 6 to 7 impulses (57 to 68 ms) early |
+| End of the drive | 7 to 27 ms late | 1 ms early to 27 ms late |
+| Drive duration | +4.7 to +9.8 % | +8.0 to +12.8 % |
+| Drive length | +4.4 to +9.4 % | +6.7 to +12.0 % |
+| Recovery duration | -1.4 to -3.1 % | -2.9 to -4.1 % |
+| Cycle velocity | within 0.03 % | within 0.06 % |
+| Cycle power | within 0.08 % | within 0.16 % |
+
+The metrics of the drive and the recovery thus depend on this detection, while the metrics of the whole cycle hardly do.
 
 ## Relevant linear metrics
 
@@ -443,6 +457,32 @@ $$ F_{Handle} = {&tau; \over r} $$
 
 Where r is the radius of the sprocket in meters.
 
+#### Accuracy of the handle force curve
+
+The curve fidelity tests of `engine/Rower.test.ts` compare the handle force curve with the exact force of seven drive shapes of `engine/utils/BasicCurves.ts` (pyramid, parabola, dromedary left, dromedary right, camel, alps, and the artificial stroke: a half parabola followed by a straight line; the eighth drive of that file, `cleanSimulatorDrive`, has the same shape as the parabola), on the `Theoretical_Model` profile (flywheel inertia 0.1001 kg \* m<sup>2</sup>, drag factor 120, 6 impulses per rotation, a *flankLength* of 12 and a sprocket radius of 1.415 cm). They record the third drive of a stroke chain, which in truth has 80 to 82 impulses in 0.733 s. CurveFidelity_01 to CurveFidelity_07 use clean data. RandomAndSystematic_CurveFidelity_01 to RandomAndSystematic_CurveFidelity_07 add random noise (uniformly distributed, &plusmn;0.25 % of *currentDt*) and systematic noise (magnet errors of &plusmn;1.25 % and &plusmn;2.5 %), while the cyclic error correction is still learning. The curves are placed in time by the start of the drive that `engine/Rower.ts` reports, which also is the placement that fits the truth best.
+
+<img src="img/physics/handleforce_truth_vs_output.svg" alt="Six panels, one per drive shape, comparing the true handle force with the output of Rower.ts on clean data and with random and systematic noise" width="700">
+<span class="caption">Handle force of the third drive for seven shapes of BasicCurves.ts: the truth, and the output of Rower.ts on clean data and with random and systematic noise</span>
+
+| Shape | RMS error (% of the true peak), clean / noisy | Error of the peak force, clean / noisy | Dip in the force, true / clean / noisy |
+| --- | --- | --- | --- |
+| Pyramid | 1.6 / 1.8 | -7.3 / -7.9 % | |
+| Parabola | 1.3 / 1.4 | -0.8 / -1.8 % | |
+| Dromedary left | 2.6 / 2.6 | -1.5 / -1.2 % | 404 / 458 / 458 N |
+| Dromedary right | 2.9 / 3.2 | -1.3 / -0.5 % | 390 / 457 / 460 N |
+| Camel | 5.6 / 5.6 | -2.9 / -3.5 % | 30 / 183 / 175 N |
+| Alps | 2.5 / 3.1 | -2.2 / -3.1 % | notches of 15 and 14 N / none / none |
+| Artificial stroke | 1.4 / 1.6 | -2.6 / -3.4 % | |
+
+The RMS error is taken over the impulses of the true drive. This shows:
+
+* The force curve is a smoothed version of the true force: peaks are lower, dips are shallower, and the small notches of the alps disappear. This is the smoothing of the angular acceleration &alpha; by the regression over a flank (see [the mathematical foundations](./Mathematical_Foundations.md#measured-accuracy-against-known-curves)), as the angular velocity &omega; follows the truth within 0.03 to 0.06 % RMS;
+* The curve contains 4 to 8 (clean) and 5 to 10 (noisy) impulses more than the true drive, as the drive is detected early and ends late (see [the note about detection accuracy](#a-note-about-detection-accuracy)). Outside the true drive, where the true force is 0, the curve reaches 35 to 99 N (4 to 15 % of the true peak);
+* The work of the drive deviates -0.06 to +0.31 % (clean) and -0.43 to +0.25 % (noisy) from the truth: the smoothing moves force in time, but hardly changes the energy. The average force of the curve is 4.6 to 8.9 % (clean) and 5.7 to 11.5 % (noisy) lower than the truth, which almost entirely is the effect of the extra impulses: it is the average over 84 to 90 impulses of a drive with 80 or 82;
+* The handle velocity follows the truth within 0.03 to 0.06 % RMS, and the handle power has the errors of the force (RMS 1.2 to 5.2 % of the true peak).
+
+This evidence is strong for the size of the smoothing, as the truth is exact. It covers a single machine profile and *flankLength*, and synthetic shapes with sharp kinks and narrow dips, so it doesn't show the error on recorded data.
+
 ### Handle Power
 
 From theory [[13]](#13), we know that the handle Power is
@@ -464,6 +504,14 @@ $$ \overline{P} = k \* \overline{\omega}^3 $$
 OpenRowingMonitor uses the latter simplified version. As shown by academic research [[15]](#15), this is sufficiently reliable and accurate provided that &omega; doesn't vary much across subsequent strokes. When there is a significant acceleration or deceleration of the flywheel across subsequent strokes (at the start, during acceleration in sprints or due to stroke-by-stroke variation), the reported/calculated power starts to deviate from the externally applied power. Additionally, even in perfectly steady rowing, the simplified formula reports less than the average power dissipated by the drag, as the latter is proportional to the average of &omega;<sup>3</sup> across the stroke, which is larger than $\overline{\omega}$<sup>3</sup> as &omega; varies within the stroke ([[1]](#1), section 10). This deviation depends on how much &omega; varies within the stroke, which for example increases at a lower stroke rate [[1]](#1). The work, and the calories derived from it, are calculated from the torque &tau; (the sum of &tau; \* &Delta;&theta; during the drive), so they represent the energy actually delivered to the flywheel. Consequently, in steady rowing the work per unit of time is larger than the reported power, by the same deviation.
 
 Currently, this is an accepted issue, as the simplified formula has the huge benefit of being much more robust against errors in both the *currentDt*/&omega; measurement and the stroke detection algorithm. As Concept 2 seems to have taken a shortcut in a thoroughly matured product [[15]](#15), we are not inclined to change this quickly. Especially as the robustness of both the &omega; calculation and stroke phase detection varies across types of rowing machines, it is an improvement that should be handled with extreme caution.
+
+### Smoothing of the force curve and the length of the drive
+
+The regression of &omega; and &alpha; over a flank smooths the force curve, and makes the drive start early and end late (see [the accuracy of the handle force curve](#accuracy-of-the-handle-force-curve) and [the note about detection accuracy](#a-note-about-detection-accuracy)). On the known drive shapes of the tests, this lengthens the drive by 4.7 to 12.8 %, shortens the recovery by 1.4 to 4.1 %, and lowers the average handle force by about the same share as the drive is lengthened, while the work of the drive and the metrics of the whole cycle are hardly affected. The dips of the force curve are reported up to 23 % of the true peak force too high.
+
+Noise makes this worse. On clean data the drive starts 3 to 5 impulses early and lasts 4.7 to 9.8 % too long; with random and systematic noise this is 6 to 7 impulses and 8.0 to 12.8 %. The part on clean data is caused by the smoothing itself. This matches practical experience: a less noisy machine gives more accurate curves and a better stroke detection, and allows sharper thresholds. A higher *minimumForceBeforeStroke*, for example, reduces the early start on a less noisy machine, but on a noisy machine it would also cut off the real start of the drive.
+
+A shorter *flankLength* would reduce the smoothing, but the *flankLength* is a balance between robustness against noise and responsiveness, and is bound by the systematic errors of the magnets (see [the mathematical foundations](./Mathematical_Foundations.md#measured-accuracy-against-known-curves)). A narrower Gaussian kernel for combining the estimates of the moving regressor has been tested as well, but it made the results less stable. The figures of that test weren't kept, so this evidence is qualitative.
 
 ## References
 
