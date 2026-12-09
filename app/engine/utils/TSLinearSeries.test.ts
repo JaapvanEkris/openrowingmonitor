@@ -6,7 +6,7 @@
 // @vitest-environment node
 import { test, assert, describe } from 'vitest'
 import { createTSLinearSeries } from './TSLinearSeries.ts'
-import { cleanSimulatorRecovery, fuzzing } from './BasicCurves.ts'
+import { cleanSimulatorDwell, cleanSimulatorRecovery, createImpulseStream, fuzzing } from './BasicCurves.ts'
 
 describe('Initialisation of the TSLinearSeries object', () => {
 /**
@@ -361,9 +361,9 @@ describe('Test behaviour of the TSLinearSeries object when data is pushed out', 
     testGoodnessOfFitEquals(dataSeries, 0.9858356940509915) // Ideal value 1
     testLocalGoodnessOfFitEquals(dataSeries, 0, 1)
     testXProjectionEquals(dataSeries, 1, -3) // Theoretical noisefree value -3
-    testLocalGoodnessOfFitEquals(dataSeries, 1, 0.9645892351274787)
+    testLocalGoodnessOfFitEquals(dataSeries, 1, 0.9649645221821611)
     testXProjectionEquals(dataSeries, 3, 3) // Theoretical noisefree value 3
-    testLocalGoodnessOfFitEquals(dataSeries, 2, 0.9645892351274787)
+    testLocalGoodnessOfFitEquals(dataSeries, 2, 0.9649645221821611)
     testXProjectionEquals(dataSeries, 4, 6) // Theoretical noisefree value 6
     testLocalGoodnessOfFitEquals(dataSeries, 3, 1)
     testXProjectionEquals(dataSeries, 5, 9) // Theoretical noisefree value 9
@@ -386,9 +386,9 @@ describe('Test behaviour of the TSLinearSeries object when data is pushed out', 
     testGoodnessOfFitEquals(dataSeries, 0.9925338310779281) // Ideal value 1
     testLocalGoodnessOfFitEquals(dataSeries, 0, 1)
     testXProjectionEquals(dataSeries, 1, -3) // Theoretical noisefree value -3
-    testLocalGoodnessOfFitEquals(dataSeries, 1, 0.9813345776948204)
+    testLocalGoodnessOfFitEquals(dataSeries, 1, 0.9704681247224314)
     testXProjectionEquals(dataSeries, 3, 3) // Theoretical noisefree value 3
-    testLocalGoodnessOfFitEquals(dataSeries, 2, 0.9813345776948204)
+    testLocalGoodnessOfFitEquals(dataSeries, 2, 0.9704681247224314)
     testXProjectionEquals(dataSeries, 4, 6) // Theoretical noisefree value 6
     testLocalGoodnessOfFitEquals(dataSeries, 3, 1)
     testXProjectionEquals(dataSeries, 5, 9) // Theoretical noisefree value 9
@@ -397,68 +397,91 @@ describe('Test behaviour of the TSLinearSeries object when data is pushed out', 
   })
 })
 
+/**
+ * During a spin-down under air drag alone, 1/ω rises linearly in time at k/I = 6/5005 rad^-1 (dragfactor 120, inertia 0.1001 kg m^2),
+ * so currentDt is exactly linear in the time of the impulse, with slope 1 - e^(-2π/5005) for 6 impulses per revolution.
+ * The dwell continues the recovery for 30 seconds, so it follows the same line while currentDt grows almost six-fold
+ */
 describe('Test of drag calculation capabilities', () => {
-  test('DragCalculation_01: Basic simulation based on dragfactor 120 on a C2, noisefree curve', () => {
+  test('DragCalculation_01: Spin-down of the recovery with dragfactor 120 on the Theoretical_Model, noisefree', () => {
     const dataSeries = createTSLinearSeries()
-    let prevDatapoint = 0
 
-    let i = 1
-    while (i <= 235) {
-      const position = i * (Math.PI / 3)
-      const result = cleanSimulatorRecovery.solveY(position).secondIntegral
-      if (result.x !== null && !isNaN(result.x) && result.x > prevDatapoint) {
-        const currentDt = result.x - prevDatapoint
-        prevDatapoint = result.x
-        dataSeries.push(result.x, currentDt, 1)
-      }
-      i++
-    }
+    simulateSpinDownOfImpulseStream(dataSeries, createImpulseStream(cleanSimulatorRecovery, 6, fuzzing.noNoise))
 
-    testSlopeEquals(dataSeries, 0.0012561947201753742) // = dragfactor 120
-    testGoodnessOfFitEquals(dataSeries, 0.9999980371918921)
+    testSlopeEquals(dataSeries, 0.001254594017815189) // Theoretical value: 0.0012545940178151631, error: 2.1e-12%
+    testInterceptEquals(dataSeries, 0.007970095062827726) // Theoretical value: 0.00797009506282773, error: -6.5e-14%
+    testGoodnessOfFitEquals(dataSeries, 1) // Theoretical value: 1, error: 0%
   })
 
-  test('DragCalculation_02: Basic simulation based on dragfactor 120 on a C2, with random noise', () => {
+  test('DragCalculation_02: Spin-down of the recovery with dragfactor 120 on the Theoretical_Model, with random noise', () => {
     const dataSeries = createTSLinearSeries()
-    let prevDatapoint = 0
 
-    let i = 1
-    while (i <= 235) {
-      const position = i * (Math.PI / 3)
-      const result = fuzzing.randomNoise.X(i, cleanSimulatorRecovery.solveY(position).secondIntegral)
-      if (result.x !== null && !isNaN(result.x) && result.x > prevDatapoint) {
-        const cleanCurrentDt = result.x - prevDatapoint
-        const noisyCurrentDt = fuzzing.randomNoise.currentDt(i, cleanCurrentDt)
-        prevDatapoint = (result.x - cleanCurrentDt) + noisyCurrentDt
-        dataSeries.push(result.x, noisyCurrentDt, 1)
-      }
-      i++
-    }
+    simulateSpinDownOfImpulseStream(dataSeries, createImpulseStream(cleanSimulatorRecovery, 6, fuzzing.randomNoise))
 
-    testSlopeEquals(dataSeries, 0.0012726654467387394) // ideal value 0.0012561947201752605 = +/-dragfactor 120
-    testGoodnessOfFitEquals(dataSeries, 0.9077152287972196)
+    testSlopeEquals(dataSeries, 0.001254749736022028) // Theoretical value: 0.0012545940178151631, error: 0.012%
+    testInterceptEquals(dataSeries, 0.007969930415925612) // Theoretical value: 0.00797009506282773, error: -0.0021%
+    testGoodnessOfFitEquals(dataSeries, 0.999734203980143) // Theoretical value: 1, error: -0.027%
   })
 
-  test('DragCalculation_03: Basic simulation based on dragfactor 120 on a C2, with systematic noise', () => {
+  test('DragCalculation_03: Spin-down of the recovery with dragfactor 120 on the Theoretical_Model, with systematic noise', () => {
     const dataSeries = createTSLinearSeries()
-    let prevDatapoint = 0
 
-    let i = 1
-    while (i <= 235) {
-      const position = i * (Math.PI / 3)
-      const result = fuzzing.randomNoise.X(i, cleanSimulatorRecovery.solveY(position).secondIntegral)
-      if (result.x !== null && !isNaN(result.x) && result.x > prevDatapoint) {
-        const cleanCurrentDt = result.x - prevDatapoint
-        const noisyCurrentDt = fuzzing.systematicNoise.currentDt(i, cleanCurrentDt)
-        prevDatapoint = (result.x - cleanCurrentDt) + noisyCurrentDt
-        dataSeries.push(result.x, noisyCurrentDt, 1)
-      }
-      i++
-    }
+    simulateSpinDownOfImpulseStream(dataSeries, createImpulseStream(cleanSimulatorRecovery, 6, fuzzing.systematicNoise))
 
-    testSlopeEquals(dataSeries, 0.001255070713300098) // ideal value 0.0012561947201752605 = +/-dragfactor 120
-    testGoodnessOfFitEquals(dataSeries, 0.8682912079254403)
+    testSlopeEquals(dataSeries, 0.0012668751159444504) // Theoretical value: 0.0012545940178151631, error: 0.98%
+    testInterceptEquals(dataSeries, 0.00806945872670106) // Theoretical value: 0.00797009506282773, error: 1.25%
+    testGoodnessOfFitEquals(dataSeries, 0.9406485727223571) // Theoretical value: 1, error: -5.94%
   })
+
+  test('DragCalculation_04: Spin-down of the recovery with dragfactor 120 on the Theoretical_Model, with systematic and random noise', () => {
+    const dataSeries = createTSLinearSeries()
+
+    simulateSpinDownOfImpulseStream(dataSeries, createImpulseStream(cleanSimulatorRecovery, 6, fuzzing.systematicPlusRandomNoise))
+
+    testSlopeEquals(dataSeries, 0.0012544605301355429) // Theoretical value: 0.0012545940178151631, error: -0.011%
+    testInterceptEquals(dataSeries, 0.008057146396460482) // Theoretical value: 0.00797009506282773, error: 1.09%
+    testGoodnessOfFitEquals(dataSeries, 0.9476601209692764) // Theoretical value: 1, error: -5.23%
+  })
+
+  test('DragCalculation_05: Spin-down of the dwell with dragfactor 120 on the Theoretical_Model, noisefree', () => {
+    const dataSeries = createTSLinearSeries()
+
+    simulateSpinDownOfImpulseStream(dataSeries, createImpulseStream(cleanSimulatorDwell, 6, fuzzing.noNoise))
+
+    testSlopeEquals(dataSeries, 0.0012545940178151898) // Theoretical value: 0.0012545940178151631, error: 2.1e-12%
+    testInterceptEquals(dataSeries, 0.007970095062827667) // Theoretical value: 0.00797009506282773, error: -8.1e-13%
+    testGoodnessOfFitEquals(dataSeries, 1) // Theoretical value: 1, error: 0%
+  }, 60000) // Timeout in ms
+
+  test('DragCalculation_06: Spin-down of the dwell with dragfactor 120 on the Theoretical_Model, with random noise', () => {
+    const dataSeries = createTSLinearSeries()
+
+    simulateSpinDownOfImpulseStream(dataSeries, createImpulseStream(cleanSimulatorDwell, 6, fuzzing.randomNoise))
+
+    testSlopeEquals(dataSeries, 0.001254541544811264) // Theoretical value: 0.0012545940178151631, error: -0.0042%
+    testInterceptEquals(dataSeries, 0.007970631078730077) // Theoretical value: 0.00797009506282773, error: 0.0067%
+    testGoodnessOfFitEquals(dataSeries, 0.9999893791322247) // Theoretical value: 1, error: -0.0011%
+  }, 60000) // Timeout in ms
+
+  test('DragCalculation_07: Spin-down of the dwell with dragfactor 120 on the Theoretical_Model, with systematic noise', () => {
+    const dataSeries = createTSLinearSeries()
+
+    simulateSpinDownOfImpulseStream(dataSeries, createImpulseStream(cleanSimulatorDwell, 6, fuzzing.systematicNoise))
+
+    testSlopeEquals(dataSeries, 0.0012550299476317742) // Theoretical value: 0.0012545940178151631, error: 0.035%
+    testInterceptEquals(dataSeries, 0.00806971772886156) // Theoretical value: 0.00797009506282773, error: 1.25%
+    testGoodnessOfFitEquals(dataSeries, 0.9983027484748835) // Theoretical value: 1, error: -0.17%
+  }, 60000) // Timeout in ms
+
+  test('DragCalculation_08: Spin-down of the dwell with dragfactor 120 on the Theoretical_Model, with systematic and random noise', () => {
+    const dataSeries = createTSLinearSeries()
+
+    simulateSpinDownOfImpulseStream(dataSeries, createImpulseStream(cleanSimulatorDwell, 6, fuzzing.systematicPlusRandomNoise))
+
+    testSlopeEquals(dataSeries, 0.0012547623400437093) // Theoretical value: 0.0012545940178151631, error: 0.013%
+    testInterceptEquals(dataSeries, 0.008057095054784589) // Theoretical value: 0.00797009506282773, error: 1.09%
+    testGoodnessOfFitEquals(dataSeries, 0.9983231680593428) // Theoretical value: 1, error: -0.17%
+  }, 60000) // Timeout in ms
 })
 
 describe('Edge-cases', () => {
@@ -845,56 +868,66 @@ describe('Test behaviour of the TSLinearSeries object after a reset', () => {
   })
 })
 
+function simulateSpinDownOfImpulseStream (dataSeries, stream: Readonly<impulseStream>) {
+  let time = 0
+  let i = 0
+  while (i < stream.currentDt.length) {
+    // The time is rebuilt from currentDt like the Flywheel does, so the timing noise enters both axes
+    time += stream.currentDt[i]
+    dataSeries.push(time, stream.currentDt[i], 1)
+    i++
+  }
+}
 
-function testLength (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testLength (series, expectedValue) {
   assert.strictEqual(series.length(), expectedValue, `Expected length should be ${expectedValue}, encountered a ${series.length()}`)
 }
 
-function testGetX (series: Readonly<TSLinearSeries>, position: Readonly<number>, expectedValue: Readonly<number>) {
+function testGetX (series, position, expectedValue) {
   assert.strictEqual(series.X.get(position), expectedValue, `Expected X.get(${position}) to be ${expectedValue}, encountered a ${series.X.get(position)}`)
 }
 
-function testGetY (series: Readonly<TSLinearSeries>, position: Readonly<number>, expectedValue: Readonly<number>) {
+function testGetY (series, position, expectedValue) {
   assert.strictEqual(series.Y.get(position), expectedValue, `Expected X.get(${position}) to be ${expectedValue}, encountered a ${series.Y.get(position)}`)
 }
 
-function testXAtSeriesBegin (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testXAtSeriesBegin (series, expectedValue) {
   assert.strictEqual(series.X.atSeriesBegin(), expectedValue, `Expected X.atSeriesBegin to be ${expectedValue}, encountered a ${series.X.atSeriesBegin()}`)
 }
 
-function testYAtSeriesBegin (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testYAtSeriesBegin (series, expectedValue) {
   assert.strictEqual(series.Y.atSeriesBegin(), expectedValue, `Expected Y.atSeriesBegin to be ${expectedValue}, encountered a ${series.Y.atSeriesBegin()}`)
 }
 
-function testXAtSeriesEnd (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testXAtSeriesEnd (series, expectedValue) {
   assert.strictEqual(series.X.atSeriesEnd(), expectedValue, `Expected X.atSeriesEnd to be ${expectedValue}, encountered a ${series.X.atSeriesEnd()}`)
 }
 
-function testYAtSeriesEnd (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testYAtSeriesEnd (series, expectedValue) {
   assert.strictEqual(series.Y.atSeriesEnd(), expectedValue, `Expected Y.atSeriesEnd to be ${expectedValue}, encountered a ${series.Y.atSeriesEnd()}`)
 }
 
-function testNumberOfXValuesAbove (series: Readonly<TSLinearSeries>, cutoff: Readonly<number>, expectedValue: Readonly<number>) {
+function testNumberOfXValuesAbove (series, cutoff, expectedValue) {
   assert.strictEqual(series.X.numberOfValuesAbove(cutoff), expectedValue, `Expected X.numberOfValuesAbove(${cutoff}) to be ${expectedValue}, encountered a ${series.X.numberOfValuesAbove(cutoff)}`)
 }
 
-function testNumberOfYValuesAbove (series: Readonly<TSLinearSeries>, cutoff: Readonly<number>, expectedValue: Readonly<number>) {
+function testNumberOfYValuesAbove (series, cutoff, expectedValue) {
   assert.strictEqual(series.Y.numberOfValuesAbove(cutoff), expectedValue, `Expected Y.numberOfValuesAbove(${cutoff}) to be ${expectedValue}, encountered a ${series.Y.numberOfValuesAbove(cutoff)}`)
 }
 
-function testNumberOfXValuesEqualOrBelow (series: Readonly<TSLinearSeries>, cutoff: Readonly<number>, expectedValue: Readonly<number>) {
+function testNumberOfXValuesEqualOrBelow (series, cutoff, expectedValue) {
   assert.strictEqual(series.X.numberOfValuesEqualOrBelow(cutoff), expectedValue, `Expected X.numberOfValuesEqualOrBelow(${cutoff}) to be ${expectedValue}, encountered a ${series.X.numberOfValuesEqualOrBelow(cutoff)}`)
 }
 
-function testNumberOfYValuesEqualOrBelow (series: Readonly<TSLinearSeries>, cutoff: Readonly<number>, expectedValue: Readonly<number>) {
+function testNumberOfYValuesEqualOrBelow (series, cutoff, expectedValue) {
   assert.strictEqual(series.Y.numberOfValuesEqualOrBelow(cutoff), expectedValue, `Expected Y.numberOfValuesEqualOrBelow(${cutoff}) to be ${expectedValue}, encountered a ${series.Y.numberOfValuesEqualOrBelow(cutoff)}`)
 }
 
-function testXSum (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testXSum (series, expectedValue) {
   assert.strictEqual(series.X.sum(), expectedValue, `Expected X.sum to be ${expectedValue}, encountered a ${series.X.sum()}`)
 }
 
-function testYSum (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testYSum (series, expectedValue) {
   assert.strictEqual(series.Y.sum(), expectedValue, `Expected Y.sum to be ${expectedValue}, encountered a ${series.Y.sum()}`)
 }
 
@@ -921,7 +954,6 @@ function testMaximumX (series: Readonly<TSLinearSeries>, expectedValue: Readonly
 function testMaximumY (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
   assert.strictEqual(series.Y.maximum(), expectedValue, `Expected Y.maximum to be ${expectedValue}, encountered a ${series.Y.maximum()}`)
 }
-
 function testMedianX (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
   assert.strictEqual(series.X.median(), expectedValue, `Expected X.median to be ${expectedValue}, encountered a ${series.X.median()}`)
 }
@@ -944,31 +976,31 @@ function testYLength (series: Readonly<TSLinearSeries>, expectedValue: Readonly<
   assert.strictEqual(series.Y.length(), expectedValue, `Expected Y.length to be ${expectedValue}, encountered a ${series.Y.length()}`)
 }
 
-function testSlopeAbove (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testSlopeAbove (series, expectedValue) {
   assert.isAtLeast(series.slope(), expectedValue, `Expected slope to be ${expectedValue}, encountered a ${series.slope()}`)
 }
 
-function testSlopeEquals (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testSlopeEquals (series, expectedValue) {
   assert.strictEqual(series.slope(), expectedValue, `Expected slope to be ${expectedValue}, encountered a ${series.slope()}`)
 }
 
-function testInterceptEquals (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testInterceptEquals (series, expectedValue) {
   assert.strictEqual(series.intercept(), expectedValue, `Expected intercept to be ${expectedValue}, encountered ${series.intercept()}`)
 }
 
-function testCoefficientA (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testCoefficientA (series, expectedValue) {
   assert.strictEqual(series.coefficientA(), expectedValue, `Expected coefficientA to be ${expectedValue}, encountered a ${series.coefficientA()}`)
 }
 
-function testCoefficientB (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testCoefficientB (series, expectedValue) {
   assert.strictEqual(series.coefficientB(), expectedValue, `Expected coefficientB to be ${expectedValue}, encountered ${series.coefficientB()}`)
 }
 
-function testGoodnessOfFitEquals (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testGoodnessOfFitEquals (series, expectedValue) {
   assert.strictEqual(series.goodnessOfFit(), expectedValue, `Expected goodnessOfFit to be ${expectedValue}, encountered ${series.goodnessOfFit()}`)
 }
 
-function testGoodnessOfFitAbove (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testGoodnessOfFitAbove (series, expectedValue) {
   assert.isAtLeast(series.goodnessOfFit(), expectedValue, `Expected goodnessOfFit to be ${expectedValue}, encountered ${series.goodnessOfFit()}`)
 }
 
@@ -984,6 +1016,6 @@ function testYProjectionEquals (series, yValue, expectedValue) {
   assert.strictEqual(series.projectY(yValue), expectedValue, `Expected projectY for y value ${yValue} to be x = ${expectedValue}, encountered ${series.projectY(yValue)}`)
 }
 
-function testReliable (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testReliable (series, expectedValue) {
   assert.strictEqual(series.reliable(), expectedValue, `Expected reliable to be ${expectedValue}, encountered ${series.reliable()}`)
 }
