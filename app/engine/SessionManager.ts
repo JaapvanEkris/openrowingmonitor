@@ -7,51 +7,120 @@
  */
 /* eslint-disable max-lines -- This handles quite a complex state machine with three levels of workout segments, not much we can do about it */
 import { EventEmitter } from 'events'
-import { createRowingStatistics } from './RowingStatistics.js'
-import { createWorkoutSegment } from './utils/workoutSegment.js'
+import { createRowingStatistics } from './RowingStatistics.ts'
+import { createWorkoutSegment } from './utils/workoutSegment.ts'
 
 import loglevel from 'loglevel'
 const log = loglevel.getLogger('RowingEngine')
 
-export function createSessionManager (config) {
+// ---------------------------------------------------------------------------
+// Domain types
+// ---------------------------------------------------------------------------
+
+export type SessionState = 'WaitingForStart' | 'Rowing' | 'Paused' | 'Stopped'
+
+export type StrokeState = 'WaitingForDrive' | 'Stopped' | 'Drive' | 'Recovery'
+
+export type IntervalType = 'justrow' | 'rest' | 'time' | 'distance'
+
+export type IntervalSetting = {
+  readonly type: IntervalType
+  readonly duration?: number
+  readonly distance?: number
+}
+
+export interface ExtendedMetrics extends RowingMetrics {
+  timestamp: Date
+  sessionState: SessionState
+  pauseCountdownTime: number
+  workout: SegmentMetrics
+  interval: SegmentMetrics
+  split: SegmentMetrics
+}
+
+// ---------------------------------------------------------------------------
+// Interfaces for injected collaborators
+// ---------------------------------------------------------------------------
+
+export type RowerSettings = {
+  readonly maximumStrokeTimeBeforePause: number
+}
+
+export type Config = {
+  readonly rowerSettings: RowerSettings
+}
+
+// ---------------------------------------------------------------------------
+// Command types
+// ---------------------------------------------------------------------------
+
+export type CommandName =
+  'updateIntervalSettings' |
+  'start' |
+  'startOrResume' |
+  'pause' |
+  'stop' |
+  'reset' |
+  'switchBlePeripheralMode' |
+  'switchAntPeripheralMode' |
+  'switchHrmMode' |
+  'refreshPeripheralConfig' |
+  'upload' |
+  'shutdown'
+
+// ---------------------------------------------------------------------------
+// Public interface of the session manager
+// ---------------------------------------------------------------------------
+
+export type SessionManager = EventEmitter & {
+  handleCommand(commandName: Readonly<CommandName>, data: unknown): void
+  handleRotationImpulse(currentDt: Readonly<number>): void
+  getMetrics(): Metrics
+}
+
+// ---------------------------------------------------------------------------
+// Implementation
+// ---------------------------------------------------------------------------
+
+export function createSessionManager (config: Config): SessionManager {
   const emitter = new EventEmitter()
-  const rowingStatistics = createRowingStatistics(config)
-  const session = createWorkoutSegment(config)
-  const interval = createWorkoutSegment(config)
-  const split = createWorkoutSegment(config)
-  let metrics = {}
-  let lastBroadcastedMetrics = {}
-  let pauseTimer
+  const rowingStatistics: RowingStatistics = createRowingStatistics(config)
+  const session: WorkoutSegment = createWorkoutSegment(config)
+  const interval: WorkoutSegment = createWorkoutSegment(config)
+  const split: WorkoutSegment = createWorkoutSegment(config)
+  let metrics: Metrics
+  let lastBroadcastedMetrics: Metrics
+  let pauseTimer: ReturnType<typeof setTimeout> | undefined
   let pauseCountdownTimer = 0
-  let watchdogTimer
-  const watchdogTimout = 1000 * config.rowerSettings.maximumStrokeTimeBeforePause // Pause timeout in miliseconds
-  let sessionState = 'WaitingForStart'
-  let intervalSettings = []
+  let watchdogTimer: ReturnType<typeof setTimeout> | undefined
+  const watchdogTimout: number = 1000 * config.rowerSettings.maximumStrokeTimeBeforePause
+  let sessionState: SessionState = 'WaitingForStart'
+  let intervalSettings: IntervalSetting[] = []
   let currentIntervalNumber = -1
   let splitNumber = -1
   let isUnplannedPause = false
-  let splitRemainder = null
+  let splitRemainder: IntervalSetting | null = null
 
   metrics = refreshMetrics()
   setIntervalParameters([{ type: 'justrow' }])
   emitMetrics(metrics)
-  lastBroadcastedMetrics = { ...metrics }
+  lastBroadcastedMetrics = copyDatapoint(metrics)
 
   /**
    * This function handles all incomming commands. As all commands are broadasted to all managers, we need to filter here what is relevant
    * for the RowingEngine and what is not
    *
-   * @param {Command} Name of the command to be executed by the commandhandler
-   * @param {unknown} data for executing the command
+   * @param commandName - Name of the command to be executed by the commandhandler
+   * @param data - Data for executing the command
    *
    * @see {@link https://github.com/JaapvanEkris/openrowingmonitor/blob/main/docs/Architecture.md#command-flow|The command flow documentation}
    */
-  function handleCommand (commandName, data) {
+  function handleCommand (commandName: Readonly<CommandName>, data: unknown): void {
     resetMetricsSessionContext(lastBroadcastedMetrics)
     switch (commandName) {
       case ('updateIntervalSettings'):
         if (sessionState !== 'Rowing') {
-          setIntervalParameters(data)
+          setIntervalParameters(data as IntervalSetting[])
         } else {
           log.debug(`SessionManager, time: ${metrics.totalMovingTime}, rejected new interval settings as session was already in progress`)
         }
@@ -60,6 +129,7 @@ export function createSessionManager (config) {
       case ('start'):
         if (sessionState !== 'Rowing') {
           clearTimeout(pauseTimer)
+          pauseCountdownTimer = 0
           StartOrResumeTraining()
           sessionState = 'WaitingForStart'
           emitMetrics(lastBroadcastedMetrics)
@@ -68,6 +138,7 @@ export function createSessionManager (config) {
       case ('startOrResume'):
         if (sessionState !== 'Rowing' && sessionState !== 'WaitingForStart') {
           clearTimeout(pauseTimer)
+          pauseCountdownTimer = 0
           StartOrResumeTraining()
           sessionState = 'Paused'
           emitMetrics(lastBroadcastedMetrics)
@@ -75,18 +146,15 @@ export function createSessionManager (config) {
         break
       case ('pause'):
         if (sessionState === 'Rowing') {
-          pauseTraining(lastBroadcastedMetrics)
-          lastBroadcastedMetrics = refreshMetrics() // as the pause button is forced, we need to fetch the zero'ed metrics
-          lastBroadcastedMetrics.metricsContext.isPauseStart = true
-          sessionState = 'Paused'
-          isUnplannedPause = true
-          emitMetrics(lastBroadcastedMetrics)
+          pauseTraining()
+          lastBroadcastedMetrics = refreshMetrics()
+          startUnplannedPause(lastBroadcastedMetrics)
         }
         break
       case ('stop'):
         if (sessionState === 'Rowing') {
           clearTimeout(pauseTimer)
-          stopTraining(lastBroadcastedMetrics)
+          stopTraining()
           lastBroadcastedMetrics.metricsContext.isSessionStop = true
           sessionState = 'Stopped'
           emitMetrics(lastBroadcastedMetrics)
@@ -99,8 +167,8 @@ export function createSessionManager (config) {
           lastBroadcastedMetrics.metricsContext.isSessionStop = true
           emitMetrics(lastBroadcastedMetrics)
         }
-        resetTraining(lastBroadcastedMetrics)
-        lastBroadcastedMetrics = refreshMetrics() // as the engine is reset, we need to fetch the zero'ed metrics
+        resetTraining()
+        lastBroadcastedMetrics = refreshMetrics()
         sessionState = 'WaitingForStart'
         emitMetrics(lastBroadcastedMetrics)
         break
@@ -116,7 +184,7 @@ export function createSessionManager (config) {
         break
       case 'shutdown':
         clearTimeout(pauseTimer)
-        stopTraining(lastBroadcastedMetrics)
+        stopTraining()
         if (sessionState === 'Rowing') {
           lastBroadcastedMetrics.metricsContext.isSessionStop = true
           sessionState = 'Stopped'
@@ -128,77 +196,26 @@ export function createSessionManager (config) {
     }
   }
 
-  function refreshMetrics () {
-    const baseMetrics = rowingStatistics.getMetrics()
-    resetMetricsSessionContext(baseMetrics)
-    baseMetrics.timestamp = new Date()
-    return baseMetrics
-  }
-
-  function StartOrResumeTraining () {
-    rowingStatistics.allowStartOrResumeTraining()
-  }
-
-  function stopTraining (baseMetrics) {
-    clearTimeout(watchdogTimer)
-    session.push(baseMetrics)
-    interval.push(baseMetrics)
-    split.push(baseMetrics)
-    rowingStatistics.stopTraining()
-  }
-
-  // clear the metrics in case the user pauses rowing
-  function pauseTraining (baseMetrics) {
-    clearTimeout(watchdogTimer)
-    session.push(baseMetrics)
-    interval.push(baseMetrics)
-    split.push(baseMetrics)
-    rowingStatistics.pauseTraining()
-  }
-
-  function resetTraining (baseMetrics) {
-    stopTraining(baseMetrics)
-    rowingStatistics.resetTraining()
-    rowingStatistics.allowStartOrResumeTraining()
-    intervalSettings = null
-    intervalSettings = []
-    currentIntervalNumber = -1
-    pauseCountdownTimer = 0
-    splitNumber = -1
-    metrics = refreshMetrics()
-    lastBroadcastedMetrics = { ...metrics }
-    sessionState = 'WaitingForStart'
-    session.reset()
-    interval.reset()
-    split.reset()
-    setIntervalParameters([{ type: 'justrow' }])
-    isUnplannedPause = false
-    splitRemainder = null
-    emitMetrics(metrics)
-  }
-
   /**
    * This function processes the currentDt and guards the session, interval and split boundaries
    *
-   * @param {float} time between two impulses in seconds
+   * @param currentDt - Time between two impulses in seconds
    *
    * @see {@link https://github.com/JaapvanEkris/openrowingmonitor/blob/main/docs/Architecture.md#session-interval-and-split-boundaries-in-sessionmanagerjs|The session, interval and split setup}
    * @see {@link https://github.com/JaapvanEkris/openrowingmonitor/blob/main/docs/Architecture.md#sessionstates-in-sessionmanagerjs|The states maintained}
    * @see {@link https://github.com/JaapvanEkris/openrowingmonitor/blob/main/docs/Architecture.md#rowing-metrics-flow|the flags set}
    */
   /* eslint-disable max-statements, complexity -- This handles quite a complex state machine with three levels of workout segments, not much we can do about it */
-  function handleRotationImpulse (currentDt) {
-    let temporaryDatapoint
+  function handleRotationImpulse (currentDt: Readonly<number>): void {
+    let temporaryDatapoint: ExtendedMetrics
 
-    // Clear the watchdog as we got a currentDt, we'll set it at the end again
     clearTimeout(watchdogTimer)
 
-    // Provide the rower with new data
     metrics = rowingStatistics.handleRotationImpulse(currentDt)
     resetMetricsSessionContext(metrics)
-    if (sessionState === 'Rowing' && split.getStartTimestamp() !== undefined && split.movingTimeSinceStart(metrics) >= 0) {
-      // If we are moving, timestamps should be based on movingTime as it is more accurate and consistent for the consumers
-      metrics.timestamp = new Date(split.getStartTimestamp().getTime() + (split.movingTimeSinceStart(metrics) * 1000))
+    const splitStartTimestamp: Date | undefined = split.getStartTimestamp()
+    if (sessionState === 'Rowing' && splitStartTimestamp !== undefined && split.movingTimeSinceStart(metrics) >= 0) {
+      metrics.timestamp = new Date(splitStartTimestamp.getTime() + (split.movingTimeSinceStart(metrics) * 1000))
     } else {
       metrics.timestamp = new Date()
     }
@@ -209,7 +226,6 @@ export function createSessionManager (config) {
       split.push(metrics)
     }
 
-    // This is the core of the finite state machine that defines all session state transitions
     switch (true) {
       case (sessionState === 'WaitingForStart' && metrics.metricsContext.isMoving === true):
         StartOrResumeTraining()
@@ -223,11 +239,9 @@ export function createSessionManager (config) {
         emitMetrics(metrics)
         break
       case (sessionState === 'WaitingForStart'):
-        // We can't change into the "Rowing" state since we are waiting for a drive phase that didn't come
         emitMetrics(metrics)
         break
       case (sessionState === 'Paused' && metrics.metricsContext.isMoving === true && isUnplannedPause):
-        // It was a spontanuous pause
         StartOrResumeTraining()
         sessionState = 'Rowing'
         metrics.metricsContext.isPauseEnd = true
@@ -236,7 +250,6 @@ export function createSessionManager (config) {
         activateNextSplitParameters(metrics)
         break
       case (sessionState === 'Paused' && metrics.metricsContext.isMoving === true):
-        // We are leaving a planned rest interval
         StartOrResumeTraining()
         sessionState = 'Rowing'
         metrics.metricsContext.isPauseEnd = true
@@ -245,41 +258,26 @@ export function createSessionManager (config) {
         activateNextIntervalParameters(metrics)
         break
       case (sessionState === 'Paused'):
-        // We are in a paused state, and didn't see a drive, so nothing to do here
         emitMetrics(metrics)
         break
       case (sessionState !== 'Stopped' && metrics.strokeState === 'Stopped'):
-        // We do not need to refetch the metrics as RowingStatistics will already have zero-ed the metrics when strokeState = 'Stopped'
-        // This is intended behaviour, as the rower/flywheel indicate the rower has stopped somehow
-        stopTraining(metrics)
+        stopTraining()
         sessionState = 'Stopped'
         metrics.metricsContext.isSessionStop = true
         emitMetrics(metrics)
         break
       case (sessionState === 'Stopped'):
-        // We are in a stopped state, and will remain there
         sessionState = 'Stopped'
         emitMetrics(metrics)
         break
       case (sessionState === 'Rowing' && metrics.strokeState === 'WaitingForDrive'):
-        // This is an unplanned pause
-        // We do not need to refetch the metrics as RowingStatistics will already have zero-ed the metrics when strokeState = 'WaitingForDrive'
-        pauseTraining(metrics)
-        sessionState = 'Paused'
-        isUnplannedPause = true
-        splitRemainder = split.remainder(metrics)
-        metrics.metricsContext.isPauseStart = true
-        metrics.metricsContext.isSplitEnd = true
-        emitMetrics(metrics)
-        addUnplannedRestSplit(metrics)
+        pauseTraining()
+        startUnplannedPause(metrics)
         break
       case (sessionState === 'Rowing' && metrics.metricsContext.isMoving && interval.isEndReached(metrics) && isNextIntervalActive()):
-        // The next interval is an active one, so we just keep on going
-        // As we typically overshoot our interval target, we project the intermediate value
         temporaryDatapoint = interval.interpolateEnd(lastBroadcastedMetrics, metrics)
         sessionState = 'Rowing'
         if (temporaryDatapoint.modified) {
-          // The intermediate datapoint is actually different
           temporaryDatapoint.metricsContext.isIntervalEnd = true
           temporaryDatapoint.metricsContext.isSplitEnd = true
           emitMetrics(temporaryDatapoint)
@@ -293,13 +291,10 @@ export function createSessionManager (config) {
         }
         break
       case (sessionState === 'Rowing' && metrics.metricsContext.isMoving && interval.isEndReached(metrics) && isNextIntervalAvailable()):
-        // There is a next interval, but it is a rest interval, so we forcefully stop the session
-        // As we typically overshoot our interval target, we project the intermediate value
         sessionState = 'Paused'
         isUnplannedPause = false
         temporaryDatapoint = interval.interpolateEnd(lastBroadcastedMetrics, metrics)
         if (temporaryDatapoint.modified) {
-          // The intermediate datapoint is actually different
           temporaryDatapoint.metricsContext.isIntervalEnd = true
           temporaryDatapoint.metricsContext.isSplitEnd = true
           temporaryDatapoint.metricsContext.isPauseStart = true
@@ -314,20 +309,17 @@ export function createSessionManager (config) {
         }
 
         if (interval.timeToEnd(metrics) > 0) {
-          // If a minimal pause timer has been set, we need to make sure the user obeys that
           pauseCountdownTimer = interval.timeToEnd(temporaryDatapoint)
-          stopTraining(temporaryDatapoint)
+          stopTraining()
           pauseTimer = setTimeout(onPauseTimer, 100)
         } else {
-          // No minimal pause time has been set, so we pause the engine. In this state automatically activates the session again upon the next drive
           pauseCountdownTimer = 0
-          pauseTraining(temporaryDatapoint)
+          pauseTraining()
         }
-        metrics = refreshMetrics() // Here we want to switch to a zero-ed message as the flywheel has stopped
+        metrics = refreshMetrics()
         break
       case (sessionState === 'Rowing' && metrics.metricsContext.isMoving && interval.isEndReached(metrics)):
-        // Here we do NOT want zero the metrics, as we want to keep the metrics we had when we crossed the finishline
-        stopTraining(metrics)
+        stopTraining()
         sessionState = 'Stopped'
         temporaryDatapoint = interval.interpolateEnd(lastBroadcastedMetrics, metrics)
         if (temporaryDatapoint.modified) {
@@ -363,12 +355,54 @@ export function createSessionManager (config) {
     if (sessionState === 'Rowing' && metrics.metricsContext.isMoving) {
       watchdogTimer = setTimeout(onWatchdogTimeout, watchdogTimout)
     }
-    lastBroadcastedMetrics = { ...metrics }
+    lastBroadcastedMetrics = copyDatapoint(metrics)
   }
   /* eslint-enable max-statements, complexity */
 
-  // Basic metricContext structure
-  function resetMetricsSessionContext (metricsToReset) {
+  function refreshMetrics (): Metrics {
+    const baseMetrics = rowingStatistics.getMetrics()
+    resetMetricsSessionContext(baseMetrics)
+    baseMetrics.timestamp = new Date()
+    return baseMetrics
+  }
+
+  function StartOrResumeTraining (): void {
+    rowingStatistics.allowStartOrResumeTraining()
+  }
+
+  function stopTraining (): void {
+    clearTimeout(watchdogTimer)
+    // No segment push here: the summaries take the boundary from the datapoint they are given, a push would only add the last stroke again
+    rowingStatistics.stopTraining()
+  }
+
+  function pauseTraining (): void {
+    clearTimeout(watchdogTimer)
+    // No segment push here: the summaries take the boundary from the datapoint they are given, a push would only add the last stroke again
+    rowingStatistics.pauseTraining()
+  }
+
+  function resetTraining (): void {
+    stopTraining()
+    rowingStatistics.resetTraining()
+    rowingStatistics.allowStartOrResumeTraining()
+    intervalSettings = []
+    currentIntervalNumber = -1
+    pauseCountdownTimer = 0
+    splitNumber = -1
+    metrics = refreshMetrics()
+    lastBroadcastedMetrics = copyDatapoint(metrics)
+    sessionState = 'WaitingForStart'
+    session.reset()
+    interval.reset()
+    split.reset()
+    setIntervalParameters([{ type: 'justrow' }])
+    isUnplannedPause = false
+    splitRemainder = null
+    emitMetrics(metrics)
+  }
+
+  function resetMetricsSessionContext (metricsToReset: Metrics): void {
     metricsToReset.metricsContext.isSessionStart = false
     metricsToReset.metricsContext.isIntervalEnd = false
     metricsToReset.metricsContext.isSplitEnd = false
@@ -377,9 +411,8 @@ export function createSessionManager (config) {
     metricsToReset.metricsContext.isSessionStop = false
   }
 
-  function setIntervalParameters (intervalParameters) {
-    intervalSettings = null
-    intervalSettings = intervalParameters
+  function setIntervalParameters (intervalParameters: Readonly<IntervalSetting[]>): void {
+    intervalSettings = copyIntervalSettings(intervalParameters)
     currentIntervalNumber = -1
     splitNumber = -1
     splitRemainder = null
@@ -388,44 +421,52 @@ export function createSessionManager (config) {
       metrics = refreshMetrics()
 
       session.setStart(metrics)
-      session.summarize(intervalParameters)
+      session.summarize(intervalSettings)
 
       activateNextIntervalParameters(metrics)
       emitMetrics(metrics)
     } else {
-      // intervalParameters were empty, lets log this odd situation
       log.error('SessionManager: Recieved workout plan containing no intervals')
     }
   }
 
-  function isNextIntervalAvailable () {
-    // This function tests whether there is a next interval available
-    if (currentIntervalNumber > -1 && intervalSettings.length > 0 && intervalSettings.length > (currentIntervalNumber + 1)) {
-      return true
-    } else {
-      return false
+  /**
+   * @description Copies a workout plan on receipt, so later changes by the sender can't alter the plan in use
+   * @returns the copied plan, or an empty plan when the received plan isn't an array
+   */
+  function copyIntervalSettings (intervalParameters: Readonly<IntervalSetting[]>): IntervalSetting[] {
+    const copiedSettings: IntervalSetting[] = []
+    if (!Array.isArray(intervalParameters)) { return copiedSettings }
+    let i: number = 0
+    while (i < intervalParameters.length) {
+      if (intervalParameters[i].split !== undefined && intervalParameters[i].split !== null) {
+        copiedSettings.push({ ...intervalParameters[i], split: { ...intervalParameters[i].split } })
+      } else {
+        copiedSettings.push({ ...intervalParameters[i] })
+      }
+      i++
     }
+    return copiedSettings
   }
 
-  function isNextIntervalActive () {
-    // This function tests whether there is a next interval available
-    if (currentIntervalNumber > -1 && intervalSettings.length > 0 && intervalSettings.length > (currentIntervalNumber + 1)) {
-      return (intervalSettings[currentIntervalNumber + 1].type !== 'rest')
-    } else {
-      return false
-    }
+  function isNextIntervalAvailable (): boolean {
+    return currentIntervalNumber > -1 && intervalSettings.length > 0 && intervalSettings.length > (currentIntervalNumber + 1)
   }
 
-  function activateNextIntervalParameters (baseMetrics) {
+  function isNextIntervalActive (): boolean {
+    if (currentIntervalNumber > -1 && intervalSettings.length > 0 && intervalSettings.length > (currentIntervalNumber + 1)) {
+      return intervalSettings[currentIntervalNumber + 1].type !== 'rest'
+    }
+    return false
+  }
+
+  function activateNextIntervalParameters (baseMetrics: Readonly<Metrics>): void {
     if (intervalSettings.length > 0 && intervalSettings.length > (currentIntervalNumber + 1)) {
-      // This function sets the interval parameters in absolute distances/times
-      // Thus the interval target always is a projected "finishline" from the current position
       currentIntervalNumber++
       log.info(`Activating interval settings for interval ${currentIntervalNumber + 1} of ${intervalSettings.length}`)
       interval.setStart(baseMetrics)
-      interval.setEnd(intervalSettings[currentIntervalNumber])
+      interval.setEnd(intervalSettings[currentIntervalNumber], currentIntervalNumber)
 
-      // As the interval has changed, we need to reset the split metrics
       splitRemainder = null
       activateNextSplitParameters(baseMetrics)
     } else {
@@ -433,35 +474,46 @@ export function createSessionManager (config) {
     }
   }
 
-  function activateNextSplitParameters (baseMetrics) {
+  function activateNextSplitParameters (baseMetrics: Readonly<Metrics>): void {
     splitNumber++
     log.debug(`Activating split settings for split ${splitNumber + 1}`)
     split.setStart(baseMetrics)
     if (splitRemainder !== null && sessionState === 'Rowing') {
-      // We have a part of the split still have to complete
-      split.setEnd(splitRemainder)
+      split.setEnd(splitRemainder, splitNumber)
       splitRemainder = null
     } else {
-      split.setEnd(interval.getSplit())
+      split.setEnd(interval.getSplit(), splitNumber)
     }
   }
 
-  function addUnplannedRestSplit (baseMetrics) {
+  /**
+   * @description Every unplanned pause must leave the session in the same state, whatever triggered it, as the resume continues the
+   * interrupted split with its remainder
+   */
+  function startUnplannedPause (pauseStartMetrics: Metrics): void {
+    sessionState = 'Paused'
+    isUnplannedPause = true
+    splitRemainder = split.remainder(pauseStartMetrics)
+    pauseStartMetrics.metricsContext.isPauseStart = true
+    pauseStartMetrics.metricsContext.isSplitEnd = true
+    emitMetrics(pauseStartMetrics)
+    addUnplannedRestSplit(pauseStartMetrics)
+  }
+
+  function addUnplannedRestSplit (baseMetrics: Readonly<Metrics>): void {
     splitNumber++
     log.info(`Adding unplanned rest split, split number ${splitNumber + 1}`)
     split.setStart(baseMetrics)
-    split.setEnd({ type: 'rest' })
+    split.setEnd({ type: 'rest' }, splitNumber)
   }
 
-  function onPauseTimer () {
+  function onPauseTimer (): void {
     pauseCountdownTimer = pauseCountdownTimer - 0.1
     if (pauseCountdownTimer > 0) {
-      // The countdowntimer still has some time left on it
       pauseTimer = setTimeout(onPauseTimer, 100)
       lastBroadcastedMetrics.timestamp = new Date()
     } else {
-      // The timer has run out
-      pauseTraining(lastBroadcastedMetrics)
+      pauseTraining()
       sessionState = 'Paused'
       lastBroadcastedMetrics = refreshMetrics()
       pauseCountdownTimer = 0
@@ -470,43 +522,49 @@ export function createSessionManager (config) {
     emitMetrics(lastBroadcastedMetrics)
   }
 
-  function emitMetrics (metricsToEmit) {
-    enrichMetrics(metricsToEmit)
-    emitter.emit('metricsUpdate', metricsToEmit)
+  /**
+   * @description Sends a datapoint. Each send is a new object that is never changed afterwards, so recorders and peripherals
+   * can safely keep it, even when the same metrics are sent again (e.g. by a command or the pause countdown)
+   */
+  function emitMetrics (metricsToEmit: Readonly<Metrics>): void {
+    const datapoint: Metrics = copyDatapoint(metricsToEmit)
+    enrichMetrics(datapoint)
+    emitter.emit('metricsUpdate', datapoint)
   }
 
-  function enrichMetrics (metricsToEnrich) {
+  /**
+   * @description Creates an independent copy of a datapoint. Only the top level and the metricsContext are copied, as these are the
+   * only parts that are ever changed after creation: all other objects in a datapoint (curves, segment summaries, timestamps) are
+   * replaced, never changed in place
+   */
+  function copyDatapoint (source: Readonly<Metrics>): Metrics {
+    return { ...source, metricsContext: { ...source.metricsContext } }
+  }
+
+  function enrichMetrics (metricsToEnrich: Readonly<Metrics>): void {
     metricsToEnrich.sessionState = sessionState
     metricsToEnrich.pauseCountdownTime = Math.max(pauseCountdownTimer, 0) // Time left on the countdown timer
-    metricsToEnrich.metricsContext.isUnplannedPause = isUnplannedPause // Indication for the PM5 emulator to distinguish between planned and unplanned pauses
+    metricsToEnrich.metricsContext.isUnplannedPause = isUnplannedPause // Indication for the PM5 emulator and fit-recorder to distinguish between planned and unplanned pauses
     metricsToEnrich.workout = session.metrics(metricsToEnrich)
     metricsToEnrich.interval = interval.metrics(metricsToEnrich)
-    metricsToEnrich.interval.workoutStepNumber = Math.max(currentIntervalNumber, 0) // Interval number, to keep in sync with the workout plan
     metricsToEnrich.split = split.metrics(metricsToEnrich)
-    metricsToEnrich.split.number = splitNumber
   }
 
-  function onWatchdogTimeout () {
-    pauseTraining(lastBroadcastedMetrics)
+  function onWatchdogTimeout (): void {
+    pauseTraining()
     metrics = refreshMetrics()
+    // The flywheel stopped at the last impulse, not when the watchdog noticed it, so the pause has to start there
+    metrics.timestamp = new Date(lastBroadcastedMetrics.timestamp.getTime())
     log.error(`Time: ${metrics.totalMovingTime}, Forced a session pause due to unexpeted flywheel stop, exceeding the maximumStrokeTimeBeforePause (i.e. ${watchdogTimout / 1000} seconds) without new datapoints`)
-    sessionState = 'Paused'
-    isUnplannedPause = true
-    metrics.metricsContext.isPauseStart = true
-    metrics.metricsContext.isSplitEnd = true
-    session.push(metrics)
-    interval.push(metrics)
-    split.push(metrics)
-    emitMetrics(metrics)
-    activateNextSplitParameters(metrics)
-    lastBroadcastedMetrics = { ...metrics }
+    startUnplannedPause(metrics)
+    lastBroadcastedMetrics = copyDatapoint(metrics)
   }
 
   /**
    * @returns all metrics in the session manager
-   * @remark FOR TESTING PURPOSSES ONLY!
+   * @remark FOR TESTING PURPOSES ONLY!
    */
-  function getMetrics () {
+  function getMetrics (): Metrics {
     clearTimeout(watchdogTimer)
     enrichMetrics(metrics)
     return metrics
