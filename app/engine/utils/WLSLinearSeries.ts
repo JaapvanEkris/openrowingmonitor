@@ -20,6 +20,9 @@
  *
  * For weighted least squares:
  * https://en.wikipedia.org/wiki/Weighted_least_squares
+ *
+ * The variances treat a weight as the inverse of a datapoint's relative variance: residualVariance() is the variance of a datapoint with weight 1.
+ * So scaling all weights by the same factor changes the residual variance, but not the variances of the slope and of a projection
  */
 import { createSeries } from './Series.ts'
 
@@ -39,7 +42,11 @@ export interface WLSLinearSeries {
   intercept(): number | undefined
   length(): number | undefined
   goodnessOfFit(): number | undefined
+  residualVariance(): number | undefined
+  slopeVariance(): number | undefined
+  varianceOfY(): number | undefined
   projectX(x: Readonly<number>): number | undefined
+  projectXVariance(x: Readonly<number>): number
   projectY(y: Readonly<number>): number | undefined
   reliable(): boolean
   reset(): void
@@ -65,6 +72,8 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
   let _slope: number = 0
   let _intercept: number = 0
   let _goodnessOfFit: number = 0
+  let _sse: number = 0
+  let _sst: number = 0
 
   /**
    * @param {float} x - the x value of the datapoint
@@ -94,21 +103,21 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
 
       // Calculate weighted R^2
       const weighedAverageY: number = WY.sum() / weight.sum()
-      const sse: number = WYY.sum() - (2 * _intercept * WY.sum()) - (2 * _slope * WXY.sum()) +
+      _sse = WYY.sum() - (2 * _intercept * WY.sum()) - (2 * _slope * WXY.sum()) +
         (_intercept * _intercept * weight.sum()) + (2 * _slope * _intercept * WX.sum()) +
         (_slope * _slope * WXX.sum())
-      const sst: number = WYY.sum() - (weighedAverageY * weighedAverageY * weight.sum())
+      _sst = WYY.sum() - (weighedAverageY * weighedAverageY * weight.sum())
 
       switch (true) {
-        case (sse === 0):
+        case (_sse === 0):
           _goodnessOfFit = 1
           break
-        case (sse > sst):
+        case (_sse > _sst):
           // This is a pretty bad fit as the error is bigger than just using the line for the average y as intercept
           _goodnessOfFit = 0.01
           break
-        case (sst !== 0):
-          _goodnessOfFit = 1 - (sse / sst)
+        case (_sst !== 0):
+          _goodnessOfFit = 1 - (_sse / _sst)
           break
         default:
           // When SST = 0, R2 isn't defined
@@ -118,6 +127,8 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
       _slope = 0
       _intercept = 0
       _goodnessOfFit = 0
+      _sse = 0
+      _sst = 0
     }
   }
 
@@ -162,12 +173,60 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
   }
 
   /**
+   * @returns {float} the variance of a datapoint with weight 1 around the line: the weighted sum of squared errors per degree of freedom
+   */
+  function residualVariance (): number | undefined {
+    if (X.length() >= 3 && _denominator !== 0 && weight.sum() > 0) {
+      // The sums of squares aren't centred, so for a perfect fit rounding can leave a tiny negative remainder
+      return Math.max(_sse, 0) / (X.length() - 2)
+    } else {
+      return undefined
+    }
+  }
+
+  /**
+   * @returns {float} the variance of the slope
+   */
+  function slopeVariance (): number | undefined {
+    if (X.length() >= 3 && _denominator !== 0 && weight.sum() > 0) {
+      return (residualVariance() * weight.sum()) / _denominator
+    } else {
+      return undefined
+    }
+  }
+
+  /**
+   * @returns {float} the weighted variance of the y values
+   */
+  function varianceOfY (): number | undefined {
+    if (X.length() >= 2 && _denominator !== 0 && weight.sum() > 0) {
+      return Math.max(_sst, 0) / weight.sum()
+    } else {
+      return undefined
+    }
+  }
+
+  /**
    * @param {float} x - the x value to be projected
    * @returns {float} the resulting y value when projected via the linear function
    */
   function projectX (x: Readonly<number>): number | undefined {
     if (X.length() >= 2 && _denominator !== 0 && weight.sum() > 0) {
       return (_slope * x) + _intercept
+    } else {
+      return undefined
+    }
+  }
+
+  /**
+   * @param {float} x - the x value to be projected
+   * @returns {float} the variance of the projected y value that comes from the uncertainty of the slope and intercept, without the variance of a
+   * new datapoint itself. It grows with the distance to the weighted average of x
+   */
+  function projectXVariance (x: Readonly<number>): number | undefined {
+    if (X.length() >= 3 && _denominator !== 0 && weight.sum() > 0) {
+      const distanceToAverageX: number = x - (WX.sum() / weight.sum())
+      return residualVariance() * ((1 / weight.sum()) + ((weight.sum() * distanceToAverageX * distanceToAverageX) / _denominator))
     } else {
       return undefined
     }
@@ -208,6 +267,8 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
     _slope = 0
     _intercept = 0
     _goodnessOfFit = 0
+    _sse = 0
+    _sst = 0
   }
 
   return {
@@ -219,7 +280,11 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
     intercept,
     length,
     goodnessOfFit,
+    residualVariance,
+    slopeVariance,
+    varianceOfY,
     projectX,
+    projectXVariance,
     projectY,
     reliable,
     reset
