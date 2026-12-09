@@ -1,6 +1,6 @@
 'use strict'
 /**
- * @copyright {@link https://github.com/JaapvanEkris/openrowingmonitor|OpenRowingMonitor}
+ * @copyright [OpenRowingMonitor]{@link https://github.com/JaapvanEkris/openrowingmonitor}
  *
  * @file The TSLinearSeries is a datatype that represents a Weighted Linear Series. It allows
  * values to be retrieved (like a FiFo buffer, or Queue) but it also includes
@@ -33,14 +33,15 @@ const log = loglevel.getLogger('RowingEngine')
 // ---------------------------------------------------------------------------
 
 export interface TSLinearSeries {
-  push(x: Readonly<number>, y: Readonly<number>, w?: Readonly<number>): void
+  push: (x: Readonly<number>, y: Readonly<number>, w?: Readonly<number>): void
   readonly X: Series
   readonly Y: Series
+  readonly weight: Series
+  length(): number
   slope(): number | undefined
   intercept(): number | undefined
   coefficientA(): number | undefined
   coefficientB(): number | undefined
-  length(): number
   goodnessOfFit(): number | undefined
   localGoodnessOfFit(position: Readonly<number>): number | undefined
   projectX(x: Readonly<number>): number | undefined
@@ -65,7 +66,7 @@ export function createTSLinearSeries (maxSeriesLength: Readonly<number> = 0): TS
 
   let _A: number = 0
   let _B: number | null = 0
-  let _sst: number | null = 0
+  let _localScale: number | null = 0
   let _goodnessOfFit: number | null = 0
 
   /**
@@ -114,7 +115,7 @@ export function createTSLinearSeries (maxSeriesLength: Readonly<number> = 0): TS
 
     // Invalidate the previously calculated intercept and goodnessOfFit. We'll only calculate them if we need them
     _B = null
-    _sst = null
+    _localScale = null
     _goodnessOfFit = null
   }
 
@@ -182,10 +183,9 @@ export function createTSLinearSeries (maxSeriesLength: Readonly<number> = 0): TS
     if (X.length() < 2 || !A.reliableWeighted() || weight.sum() === 0) { return undefined }
     let i: number = 0
     let sse: number = 0
+    let sst: number = 0
     calculateIntercept()
     if (_goodnessOfFit === null) {
-      _sst = 0
-
       // Calculate weighted R^2
       const weightedAverageY: number = WY.sum() / weight.sum()
 
@@ -195,7 +195,7 @@ export function createTSLinearSeries (maxSeriesLength: Readonly<number> = 0): TS
         const weightVal: number | undefined = weight.get(i)
         if (xVal !== undefined && yVal !== undefined && weightVal !== undefined) {
           sse += weightVal * Math.pow(yVal - projectX(xVal), 2)
-          _sst += weightVal * Math.pow(yVal - weightedAverageY, 2)
+          sst += weightVal * Math.pow(yVal - weightedAverageY, 2)
         }
         i++
       }
@@ -204,16 +204,25 @@ export function createTSLinearSeries (maxSeriesLength: Readonly<number> = 0): TS
         case (sse === 0):
           _goodnessOfFit = 1
           break
-        case (sse > _sst):
+        case (sse > sst):
           // This is a pretty bad fit as the error is bigger than just using the line for the average y as intercept
           _goodnessOfFit = 0.01
           break
-        case (_sst !== 0):
-          _goodnessOfFit = 1 - (sse / _sst)
+        case (sst !== 0):
+          // The minimum of 0.01 also applies just below SSE = SST, so a worse fit never scores higher
+          _goodnessOfFit = Math.max(1 - (sse / sst), 0.01)
           break
         default:
           // When SST = 0, R2 isn't defined
           _goodnessOfFit = 0.01
+      }
+
+      // Calculated once per fit, as localGoodnessOfFit is called for many positions after each push. Scaling with the sum of the weights
+      // keeps the result independent of the overall level of the weights
+      if (sse > 0) {
+        _localScale = (weight.sum() * Math.log(_goodnessOfFit)) / sse
+      } else {
+        _localScale = 0
       }
     }
     return _goodnessOfFit
@@ -221,36 +230,21 @@ export function createTSLinearSeries (maxSeriesLength: Readonly<number> = 0): TS
 
   /**
    * @param {integer} position - The position in the series for which the Local Goodness Of Fit has to be calcuated
-   * @returns {float} the local R^2 as a local goodness of fit indicator
+   * @returns {float} the local goodness of fit, between 0.01 and 1, whose geometric mean over the series, weighted with the datapoint weights, equals the goodnessOfFit
    */
-  function localGoodnessOfFit (position: Readonly<number>): number | undefined {
-    if (_sst === null) {
-      // Force the recalculation of the _sst
+  function localGoodnessOfFit (position: Readonly<number>): number {
+    if (_localScale === null) {
+      // Force the recalculation of the _localScale
       goodnessOfFit()
     }
     if (X.length() >= 2 && A.reliableWeighted() && position < X.length()) {
       const posXVal: number | undefined = X.get(position)
       const posYVal: number | undefined = Y.get(position)
-      const posWeightVal: number | undefined = weight.get(position)
-      if (posXVal !== undefined && posYVal !== undefined && posWeightVal !== undefined) {
-        const weightedSquaredError: number = posWeightVal * Math.pow((posYVal - projectX(posXVal)), 2)
-        /* eslint-disable no-unreachable -- rather be systematic and add a break in all case statements */
-        switch (true) {
-          case (weightedSquaredError === 0):
-            return 1
-            break
-          case (weightedSquaredError > _sst):
-            // This is a pretty bad fit as the error is bigger than just using the line for the average y as intercept
-            return 0.01
-            break
-          case (_sst !== 0):
-            return Math.min(Math.max(1 - ((weightedSquaredError * X.length()) / _sst), 0), 1)
-            break
-          default:
-            // When _SST = 0, localGoodnessOfFit isn't defined
-            return 0.01
-        }
-        /* eslint-enable no-unreachable */
+      if (posXVal !== undefined && posYVal !== undefined) {
+        // The datapoint's own weight isn't applied to its error, as a datapoint with weight 0 would then score 1 whatever its distance to the line
+        const squaredError: number = Math.pow((posYVal - projectX(posXVal)), 2)
+        // The exponential stays within (0, 1] and falls monotonically without clamping; like goodnessOfFit it stays at or above 0.01, so no point gets a zero weight downstream
+        return Math.max(Math.exp(squaredError * (_localScale as number)), 0.01)
       }
     }
     return undefined
@@ -315,7 +309,12 @@ export function createTSLinearSeries (maxSeriesLength: Readonly<number> = 0): TS
         let i: number = 0
         while (i < X.length()) {
           // Please note, we recreate the B-tree for each newly added datapoint anyway, so the label i isn't relevant
-          B.push(i, (Y.get(i) - (_A * X.get(i))), weight.get(i))
+          const xVal: number | undefined = X.get(i)
+          const yVal: number | undefined = Y.get(i)
+          const weightVal: number | undefined = weight.get(i)
+          if (xVal !== undefined && yVal !== undefined && weightVal !== undefined) {
+            B.push(i, (yVal - (_A * xVal)), weightVal)
+          }
           i++
         }
         _B = B.weightedMedian() ?? 0
@@ -346,6 +345,7 @@ export function createTSLinearSeries (maxSeriesLength: Readonly<number> = 0): TS
       A.reset()
       _A = 0
       _B = 0
+      _localScale = 0
       _goodnessOfFit = 0
     }
   }
@@ -354,6 +354,7 @@ export function createTSLinearSeries (maxSeriesLength: Readonly<number> = 0): TS
     push,
     X,
     Y,
+    weight,
     slope,
     intercept,
     coefficientA,
