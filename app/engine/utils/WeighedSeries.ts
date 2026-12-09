@@ -146,6 +146,18 @@ export function createWeighedSeries (maxSeriesLength: Readonly<number> = 0, defa
   }
 
   /**
+   * Calculates the weighed average of the series
+   * @returns {float} The average weigh of the series, or undefined
+   */
+  function averageWeight (): number | undefined {
+    if (weightArray.length() > 0) {
+      return weightArray.average()
+    } else {
+      return undefined
+    }
+  }
+
+  /**
    * @returns {float} Smallest element in the series
    */
   function minimum (): number | undefined {
@@ -212,6 +224,7 @@ export function createWeighedSeries (maxSeriesLength: Readonly<number> = 0, defa
     sum,
     average,
     weighedAverage,
+    averageWeight,
     minimum,
     maximum,
     median,
