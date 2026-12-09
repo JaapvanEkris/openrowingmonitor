@@ -32,7 +32,7 @@ export function createGaussianWeightFunction (): GaussianWeight {
    * @param {float} xEnd - the maximum x value of the window
    */
   function setWindowWidth (xBegin: Readonly<number>, xEnd: Readonly<number>): void {
-    if (xBegin !== undefined && isNaN(xBegin) && xEnd !== undefined && isNaN(xEnd) && xBegin < xEnd) {
+    if (xBegin !== undefined && !isNaN(xBegin) && xEnd !== undefined && !isNaN(xEnd) && xBegin < xEnd) {
       begin = xBegin
       end = xEnd
       halfLength = (end - begin) / 2
