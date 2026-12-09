@@ -6,75 +6,271 @@
  * @see {@link https://github.com/JaapvanEkris/openrowingmonitor/blob/main/docs/Architecture.md#session-interval-and-split-boundaries-in-sessionmanagerjs|the description of the concepts used}
  */
 /* eslint-disable max-lines -- This contains a lot of checks on individual metrics, so it is long */
-import { createWLSLinearSeries } from './WLSLinearSeries.js'
-import { createInfiniteSeriesMetrics } from './InfiniteSeriesMetrics.js'
+import { createWLSLinearSeries } from './WLSLinearSeries.ts'
+import { createInfiniteSeriesMetrics } from './InfiniteSeriesMetrics.ts'
 import loglevel from 'loglevel'
+
 const log = loglevel.getLogger('RowingEngine')
+
+// ---------------------------------------------------------------------------
+// Public domain types
+// ---------------------------------------------------------------------------
+
+export type SegmentType = 'justrow' | 'distance' | 'time' | 'calories' | 'rest'
+
+export interface MetricsContext {
+  isDriveStart: boolean
+  isRecoveryStart: boolean
+  isSessionStart: boolean
+  isIntervalEnd: boolean
+  isSplitEnd: boolean
+  isPauseStart: boolean
+  isPauseEnd: boolean
+  isSessionStop: boolean
+}
+
+/**
+ * Not marked readonly: interpolateEnd spreads and mutates a shallow copy,
+ * including metricsContext fields on the same object reference.
+ */
+export interface BaseMetrics {
+  totalMovingTime: number
+  totalLinearDistance: number
+  timestamp: Date
+  totalWork: number
+  totalCalories: number
+  totalNumberOfStrokes: number
+  cyclePower?: number
+  driveAverageHandleForce?: number
+  cycleLinearVelocity?: number
+  cycleStrokeRate?: number
+  cycleDistance?: number
+  totalCaloriesPerHour?: number
+  dragFactor?: number
+  metricsContext: MetricsContext
+}
+
+/** Result of interpolateEnd — carries an extra `modified` flag. */
+export interface ProjectedMetrics extends BaseMetrics {
+  modified: boolean
+}
+
+export interface SplitSettings {
+  readonly type: SegmentType
+  readonly targetDistance?: number
+  readonly targetTime?: number
+  readonly targetCalories?: number
+}
+
+export interface IntervalSettings {
+  readonly type: SegmentType
+  readonly targetTime?: number
+  readonly targetDistance?: number
+  readonly targetCalories?: number
+  readonly split?: SplitSettings
+}
+
+export interface UserSettings {
+  readonly sex: 'male' | 'female'
+}
+
+export interface WorkoutSegmentConfig {
+  readonly numOfPhasesForAveragingScreenData: number
+  readonly userSettings: UserSettings
+}
+
+// ---------------------------------------------------------------------------
+// Metrics return types
+// ---------------------------------------------------------------------------
+
+interface RangeMetrics {
+  readonly average: number
+  readonly minimum: number
+  readonly maximum: number
+}
+
+interface DistanceSegmentMetrics {
+  readonly absoluteStart: number
+  readonly fromStart: number
+  readonly target: number | undefined
+  readonly toEnd: number | undefined
+  readonly projectedEnd: number | undefined
+}
+
+interface MovingTimeSegmentMetrics {
+  readonly absoluteStart: number
+  readonly sinceStart: number
+  readonly target: number | undefined
+  readonly toEnd: number | undefined
+  readonly projectedEnd: number | undefined
+}
+
+interface TimeSpentMetrics {
+  readonly total: number
+  readonly moving: number
+  readonly rest: number
+}
+
+interface WorkSegmentMetrics {
+  readonly absoluteStart: number
+  readonly sinceStart: number
+}
+
+interface CaloriesSegmentMetrics {
+  readonly absoluteStart: number
+  readonly sinceStart: number
+  readonly target: number | undefined
+  readonly toEnd: number | undefined
+  readonly totalSpent: number
+  readonly averagePerHour: number
+}
+
+interface CaloriesSpentMetrics {
+  readonly total: number
+  readonly moving: number
+  readonly rest: number
+}
+
+export interface SegmentMetrics {
+  readonly number: number
+  readonly type: SegmentType
+  readonly numberOfIntervals?: number
+  readonly numberOfStrokes: number
+  readonly distance: DistanceSegmentMetrics
+  readonly movingTime: MovingTimeSegmentMetrics
+  readonly timeSpent: TimeSpentMetrics
+  readonly linearVelocity: RangeMetrics
+  readonly pace: RangeMetrics
+  readonly power: RangeMetrics
+  readonly averageForce: RangeMetrics
+  readonly peakForce: RangeMetrics
+  readonly peakForcePosition: RangeMetrics
+  readonly work: WorkSegmentMetrics
+  readonly calories: CaloriesSegmentMetrics
+  readonly caloriesSpent: CaloriesSpentMetrics
+  readonly driveLength: RangeMetrics
+  readonly driveDuration: RangeMetrics
+  readonly recoveryDuration: RangeMetrics
+  readonly strokeDistance: RangeMetrics
+  readonly strokerate: RangeMetrics
+  readonly dragfactor: RangeMetrics
+}
+
+export interface RemainderMetrics {
+  readonly type: SegmentType
+  readonly targetDistance?: number
+  readonly targetTime?: number
+  readonly targetCalories?: number
+}
+
+// ---------------------------------------------------------------------------
+// Public return type of the factory
+// ---------------------------------------------------------------------------
+
+export interface WorkoutSegment {
+  setStart(baseMetrics: BaseMetrics): void
+  setStartTimestamp(timestamp: Date): void
+  getStartTimestamp(): Date | undefined
+  summarize(intervals: IntervalSettings[]): void
+  setEnd(intervalSettings: Readonly<IntervalSettings>, number: Readonly<number>): void
+  isEndReached(baseMetrics: BaseMetrics): boolean
+  interpolateEnd(prevMetrics: BaseMetrics, currMetrics: BaseMetrics): ProjectedMetrics
+  metrics(baseMetrics: BaseMetrics): SegmentMetrics
+  movingTimeSinceStart(baseMetrics: BaseMetrics): number
+  timeToEnd(baseMetrics: BaseMetrics): number | undefined
+  type(): SegmentType
+  push(baseMetrics: BaseMetrics): void
+  getSplit(): SplitSettings
+  remainder(baseMetrics: BaseMetrics): SplitSettings
+  reset(): void
+}
+
+// ---------------------------------------------------------------------------
+// Implementation
+// ---------------------------------------------------------------------------
 
 /**
  * @description This function creates a workoutsegment
  */
-export function createWorkoutSegment (config) {
-  const numOfDataPointsForAveraging = config.numOfPhasesForAveragingScreenData
-  const distanceOverTime = createWLSLinearSeries(Math.min(4, numOfDataPointsForAveraging))
-  const caloriesOverTime = createWLSLinearSeries(Math.min(4, numOfDataPointsForAveraging))
-  const _averageForce = createInfiniteSeriesMetrics()
-  const _power = createInfiniteSeriesMetrics()
-  const _linearVelocity = createInfiniteSeriesMetrics()
-  const _strokerate = createInfiniteSeriesMetrics()
-  const _strokedistance = createInfiniteSeriesMetrics()
-  const _caloriesPerHour = createInfiniteSeriesMetrics()
-  const _dragFactor = createInfiniteSeriesMetrics()
-  let _type = 'justrow'
-  let _startTimestamp
-  let _startMovingTime = 0
-  let _startLinearDistance = 0
-  let _startStrokeNumber = 0
-  let _startWork = 0
-  let _startCalories = 0
-  let _targetTime = 0
-  let _targetDistance = 0
-  let _targetCalories = 0
-  let _endMovingTime = 0
-  let _endLinearDistance = 0
-  let _endCalories = 0
-  let _totalNumberIntervals = 0
-  let _split = {
+export function createWorkoutSegment (config: WorkoutSegmentConfig): WorkoutSegment {
+  const numOfDataPointsForAveraging: number = config.numOfPhasesForAveragingScreenData
+  const distanceOverTime: WLSLinearSeries = createWLSLinearSeries(Math.min(4, numOfDataPointsForAveraging))
+  const caloriesOverTime: WLSLinearSeries = createWLSLinearSeries(Math.min(4, numOfDataPointsForAveraging))
+  const _averageForce: InfiniteSeriesMetrics = createInfiniteSeriesMetrics()
+  const _peakForce: InfiniteSeriesMetrics = createInfiniteSeriesMetrics()
+  const _peakForcePosition: InfiniteSeriesMetrics = createInfiniteSeriesMetrics()
+  const _power: InfiniteSeriesMetrics = createInfiniteSeriesMetrics()
+  const _linearVelocity: InfiniteSeriesMetrics = createInfiniteSeriesMetrics()
+  const _strokerate: InfiniteSeriesMetrics = createInfiniteSeriesMetrics()
+  const _driveLength: InfiniteSeriesMetrics = createInfiniteSeriesMetrics()
+  const _driveDuration: InfiniteSeriesMetrics = createInfiniteSeriesMetrics()
+  const _recoveryDuration: InfiniteSeriesMetrics = createInfiniteSeriesMetrics()
+  const _strokedistance: InfiniteSeriesMetrics = createInfiniteSeriesMetrics()
+  const _caloriesPerHour: InfiniteSeriesMetrics = createInfiniteSeriesMetrics()
+  const _dragFactor: InfiniteSeriesMetrics = createInfiniteSeriesMetrics()
+  let _number: number = 0
+  let _type: SegmentType = 'justrow'
+  let _startTimestamp: Date | undefined = undefined
+  let _startMovingTime: number = 0
+  let _startLinearDistance: number = 0
+  let _startStrokeNumber: number = 0
+  let _startWork: number = 0
+  let _startCalories: number = 0
+  let _targetTime: number = 0
+  let _targetDistance: number = 0
+  let _targetCalories: number = 0
+  let _endMovingTime: number = 0
+  let _endLinearDistance: number = 0
+  let _endCalories: number = 0
+  let _totalNumberIntervals: number = 0
+  let _split: Split = {
     type: 'justrow',
     targetDistance: 0,
-    targetTime: 0
+    targetTime: 0,
+    targetCalories: 0
   }
 
   /**
    * @description This function sets the starting point of a workout segment
    */
-  function setStart (baseMetrics) {
+  function setStart (baseMetrics: BaseMetrics): void {
     resetSegmentMetrics()
     _startMovingTime = (baseMetrics.totalMovingTime !== undefined && baseMetrics.totalMovingTime > 0 ? baseMetrics.totalMovingTime : 0)
     _startLinearDistance = (baseMetrics.totalLinearDistance !== undefined && baseMetrics.totalLinearDistance > 0 ? baseMetrics.totalLinearDistance : 0)
-    _startTimestamp = baseMetrics.timestamp
+    // We keep our own copy, so the start can't move when the datapoint's timestamp is changed elsewhere
+    _startTimestamp = (baseMetrics.timestamp !== undefined ? new Date(baseMetrics.timestamp.getTime()) : undefined)
     _startWork = baseMetrics.totalWork
     _startCalories = baseMetrics.totalCalories
     _startStrokeNumber = baseMetrics.totalNumberOfStrokes
   }
 
-  function setStartTimestamp (timestamp) {
-    _startTimestamp = timestamp
+  /**
+   * @description Sets the start timestamp. We keep our own copy, as the SessionManager hands the same Date to all three segments
+   */
+  function setStartTimestamp (timestamp: Date): void {
+    _startTimestamp = new Date(timestamp.getTime())
   }
 
-  function getStartTimestamp () {
-    return _startTimestamp
+  /**
+   * @returns a copy of the start timestamp, so the caller can't change the segment's start
+   */
+  function getStartTimestamp (): Date | undefined {
+    if (_startTimestamp !== undefined) {
+      return new Date(_startTimestamp.getTime())
+    } else {
+      return undefined
+    }
   }
 
   /**
    * @description This function summarizes a group of intervals into a single workout
    */
-  function summarize (intervals) {
-    let intervalNumber = 0
-    let totalDistance = 0
-    let totalTime = 0
-    let totalCalories = 0
-    let containsJustRow = false
+  function summarize (intervals: IntervalSettings[]): void {
+    let intervalNumber: number = 0
+    let totalDistance: number = 0
+    let totalTime: number = 0
+    let totalCalories: number = 0
+    let containsJustRow: boolean = false
     _totalNumberIntervals = Math.max(intervals.length, 1)
     switch (true) {
       case (intervals.length === 0):
@@ -86,17 +282,17 @@ export function createWorkoutSegment (config) {
       case (intervals.length > 1):
         while (intervalNumber < intervals.length) {
           switch (true) {
-            case (intervals[intervalNumber].type === 'rest' && intervals[intervalNumber].targetTime > 0):
+            case (intervals[intervalNumber].type === 'rest'):
               // As a rest has no impact on the (target) total moving time and distance, there is nothing to do here
               break
-            case (intervals[intervalNumber].type === 'distance' && intervals[intervalNumber].targetDistance > 0):
+            case (intervals[intervalNumber].type === 'distance' && (intervals[intervalNumber].targetDistance ?? 0) > 0):
               totalDistance = totalDistance + Number(intervals[intervalNumber].targetDistance)
               break
-            case (intervals[intervalNumber].type === 'time' && intervals[intervalNumber].targetTime > 0):
+            case (intervals[intervalNumber].type === 'time' && (intervals[intervalNumber].targetTime ?? 0) > 0):
               totalTime = totalTime + Number(intervals[intervalNumber].targetTime)
               break
-            case (intervals[intervalNumber].type === 'calories' && intervals[intervalNumber].targetCalories > 0):
-              totalCalories = totalCalories + intervals[intervalNumber].targetCalories
+            case (intervals[intervalNumber].type === 'calories' && (intervals[intervalNumber].targetCalories ?? 0) > 0):
+              totalCalories = totalCalories + (intervals[intervalNumber].targetCalories ?? 0)
               break
             case (intervals[intervalNumber].type === 'justrow'):
               containsJustRow = true
@@ -131,8 +327,9 @@ export function createWorkoutSegment (config) {
   /**
    * @description This function sets the segment parameters used
    */
-  function setEnd (intervalSettings) {
-    // Set the primairy parameters
+  function setEnd (intervalSettings: Readonly<IntervalSettings>, number: Readonly<number>): void {
+    _number = number
+    // Set the primary parameters
     switch (true) {
       case (intervalSettings.type === 'rest' && Number(intervalSettings.targetTime) > 0):
         // A target time is set for a rest interval
@@ -179,7 +376,7 @@ export function createWorkoutSegment (config) {
         log.debug(`  Workout parser, recognised ${_type} interval/split, ${_targetTime} seconds`)
         break
       case (intervalSettings.type === 'calories' && Number(intervalSettings.targetCalories) > 0):
-        // A target time is set
+        // A target calories is set
         _type = 'calories'
         _targetTime = 0
         _targetDistance = 0
@@ -211,6 +408,7 @@ export function createWorkoutSegment (config) {
     }
 
     // Set the split parameters
+    const split = intervalSettings.split
     switch (true) {
       case (intervalSettings.type === 'rest'):
         // A rest interval has no split defined
@@ -221,34 +419,34 @@ export function createWorkoutSegment (config) {
           targetCalories: 0
         }
         break
-      case (!!intervalSettings.split && intervalSettings.split !== undefined && intervalSettings.split.type === 'distance' && Number(intervalSettings.split.targetDistance) > 0):
-        // A target distance is set
+      case (!!split && split.type === 'distance' && Number(split.targetDistance) > 0):
+		// A target distance is set
         _split = {
           type: 'distance',
-          targetDistance: Number(intervalSettings.split.targetDistance),
+          targetDistance: Number(split!.targetDistance),
           targetTime: 0,
           targetCalories: 0
         }
         break
-      case (!!intervalSettings.split && intervalSettings.split !== undefined && intervalSettings.split.type === 'time' && Number(intervalSettings.split.targetTime) > 0):
-        // A target time is set
+      case (!!split && split.type === 'time' && Number(split.targetTime) > 0):
+		// A target time is set
         _split = {
           type: 'time',
           targetDistance: 0,
-          targetTime: Number(intervalSettings.split.targetTime),
+          targetTime: Number(split!.targetTime),
           targetCalories: 0
         }
         break
-      case (!!intervalSettings.split && intervalSettings.split !== undefined && intervalSettings.split.type === 'calories' && Number(intervalSettings.split.targetCalories) > 0):
-        // A target time is set
+      case (!!split && split.type === 'calories' && Number(split.targetCalories) > 0):
+		// A target time is set
         _split = {
           type: 'calories',
           targetDistance: 0,
           targetTime: 0,
-          targetCalories: Number(intervalSettings.split.targetCalories)
+          targetCalories: Number(split!.targetCalories)
         }
         break
-      case (!!intervalSettings.split && intervalSettings.split !== undefined && intervalSettings.split.type === 'justrow'):
+      case (!!split && split.type === 'justrow'):
         _split = {
           type: _type,
           targetDistance: _targetDistance,
@@ -256,7 +454,7 @@ export function createWorkoutSegment (config) {
           targetCalories: _targetCalories
         }
         break
-      case (!intervalSettings.split):
+      case (!split):
         // Split is left empty, we default to the entire interval
         _split = {
           type: _type,
@@ -266,7 +464,7 @@ export function createWorkoutSegment (config) {
         }
         break
       default:
-        log.error(`Workout parser, unknown split type '${intervalSettings.split.type}', defaulting to copying interval type`)
+        log.error(`Workout parser, unknown split type '${split!.type}', defaulting to copying interval type`)
         _split = {
           type: _type,
           targetDistance: _targetDistance,
@@ -279,49 +477,37 @@ export function createWorkoutSegment (config) {
   /**
    * @returns {string} the type of the workoutSegment
    */
-  function type () {
+  function type (): SegmentType {
     return _type
   }
 
-  /*
-   * @description This function is return the underlying split of a workoutsegment (typically an interval)
+  /**
+   * @returns {object} a copy of the underlying split of a workoutsegment (typically an interval), so the caller can't change it
    */
-  function getSplit () {
-    return _split
+  function getSplit (): SplitSettings {
+    return { ..._split }
   }
 
   /**
-   * @returns {boolean} If the boundary of the planned segment has been reached
+   * @returns {boolean} whether the boundary of the planned segment has been reached
    */
-  function isEndReached (baseMetrics) {
+  function isEndReached (baseMetrics: BaseMetrics): boolean {
     switch (_type) {
       case 'distance':
-        if (_endLinearDistance > 0 && baseMetrics.totalLinearDistance >= _endLinearDistance) {
-          return true
-        } else {
-          return false
-        }
+        return _endLinearDistance > 0 && baseMetrics.totalLinearDistance >= _endLinearDistance
       case 'time':
-        if (_endMovingTime > 0 && baseMetrics.totalMovingTime >= _endMovingTime) {
-          return true
-        } else {
-          return false
-        }
+        return _endMovingTime > 0 && baseMetrics.totalMovingTime >= _endMovingTime
       case 'calories':
-        if (_endCalories > 0 && baseMetrics.totalCalories >= _endCalories) {
-          return true
-        } else {
-          return false
-        }
+        return _endCalories > 0 && baseMetrics.totalCalories >= _endCalories
       default:
         return false
     }
   }
 
   /**
-   * @description This function returns the remaining split (used for managing unplanned pauses)
+   * @returns {object} the remaining split (used for managing unplanned pauses)
    */
-  function remainder (baseMetrics) {
+  function remainder (baseMetrics: BaseMetrics): SplitSettings {
     switch (_type) {
       case ('distance'):
         return {
@@ -347,26 +533,32 @@ export function createWorkoutSegment (config) {
   }
 
   /**
-   * @description Updates projectiondata and segment metrics
+   * @description Updates projection data and segment metrics
    */
-  function push (baseMetrics) {
+  function push (baseMetrics: BaseMetrics): void {
     distanceOverTime.push(baseMetrics.totalMovingTime, baseMetrics.totalLinearDistance, 1)
     caloriesOverTime.push(baseMetrics.totalMovingTime, baseMetrics.totalCalories, 1)
     if (!!baseMetrics.cyclePower && !isNaN(baseMetrics.cyclePower) && baseMetrics.cyclePower > 0) { _power.push(baseMetrics.cyclePower) }
     if (!!baseMetrics.driveAverageHandleForce && !isNaN(baseMetrics.driveAverageHandleForce) && baseMetrics.driveAverageHandleForce > 0) { _averageForce.push(baseMetrics.driveAverageHandleForce) }
+    if (!!baseMetrics.drivePeakHandleForce && !isNaN(baseMetrics.drivePeakHandleForce) && baseMetrics.drivePeakHandleForce > 0) { _peakForce.push(baseMetrics.drivePeakHandleForce) }
+    if (!!baseMetrics.drivePeakHandleForceNormalizedPosition && !isNaN(baseMetrics.drivePeakHandleForceNormalizedPosition) && baseMetrics.drivePeakHandleForceNormalizedPosition > 0) { _peakForcePosition.push(baseMetrics.drivePeakHandleForceNormalizedPosition) }
     if (!!baseMetrics.cycleLinearVelocity && !isNaN(baseMetrics.cycleLinearVelocity) && baseMetrics.cycleLinearVelocity > 0) { _linearVelocity.push(baseMetrics.cycleLinearVelocity) }
+    if (!!baseMetrics.driveDuration && !isNaN(baseMetrics.driveDuration) && baseMetrics.driveDuration > 0) { _driveDuration.push(baseMetrics.driveDuration) }
+    if (!!baseMetrics.driveLength && !isNaN(baseMetrics.driveLength) && baseMetrics.driveLength > 0) { _driveLength.push(baseMetrics.driveLength) }
+    if (!!baseMetrics.recoveryDuration && !isNaN(baseMetrics.recoveryDuration) && baseMetrics.recoveryDuration > 0) { _recoveryDuration.push(baseMetrics.recoveryDuration) }
     if (!!baseMetrics.cycleStrokeRate && !isNaN(baseMetrics.cycleStrokeRate) && baseMetrics.cycleStrokeRate > 0) { _strokerate.push(baseMetrics.cycleStrokeRate) }
     if (!!baseMetrics.cycleDistance && !isNaN(baseMetrics.cycleDistance) && baseMetrics.cycleDistance > 0) { _strokedistance.push(baseMetrics.cycleDistance) }
     if (!!baseMetrics.totalCaloriesPerHour && !isNaN(baseMetrics.totalCaloriesPerHour) && baseMetrics.totalCaloriesPerHour > 0) { _caloriesPerHour.push(baseMetrics.totalCaloriesPerHour) }
     if (!!baseMetrics.dragFactor && !isNaN(baseMetrics.dragFactor) && baseMetrics.dragFactor > 0) { _dragFactor.push(baseMetrics.dragFactor) }
   }
 
-  /*
-   * @description This function is used to precisely calculate the end of a workout segment after the sessionManager conlcudes it has passed the workoutSegment's boundary
+  /**
+   * @description Precisely calculates the end of a workout segment after the sessionManager
+   * concludes it has passed the workoutSegment's boundary
    */
-  function interpolateEnd (prevMetrics, currMetrics) {
-    const projectedMetrics = { ...prevMetrics }
-    projectedMetrics.modified = false
+  function interpolateEnd (prevMetrics: BaseMetrics, currMetrics: BaseMetrics): ProjectedMetrics {
+    // The metricsContext must be copied as well, as its flags are changed below and prevMetrics may already have been sent
+    const projectedMetrics: ProjectedMetrics = { ...prevMetrics, metricsContext: { ...prevMetrics.metricsContext }, modified: false }
     switch (true) {
       case (_type === 'distance' && _endLinearDistance > 0 && currMetrics.totalLinearDistance > _endLinearDistance):
         // We are in a distance based interval, and overshot the targetDistance
@@ -405,64 +597,68 @@ export function createWorkoutSegment (config) {
     return projectedMetrics
   }
 
-  /*
-   * @description This function is used to precisely calculate the end time of a workout segment based on a target distance
-   * @see {@link https://en.wikipedia.org/wiki/Linear_interpolation|the math behind interpolation}
+  /**
+   * @description Precisely calculates the end time of a workout segment based on a target distance
+   * @see {@link https://en.wikipedia.org/wiki/Linear_interpolation}
    * @returns {float} the exact time where the distance barrier was crossed
    */
-  function interpolatedTime (prevMetrics, currMetrics, targetDistance) {
-    if (prevMetrics.totalLinearDistance < targetDistance && targetDistance < currMetrics.totalLinearDistance) {
-      return (prevMetrics.totalMovingTime + ((currMetrics.totalMovingTime - prevMetrics.totalMovingTime) * ((targetDistance - prevMetrics.totalLinearDistance) / (currMetrics.totalLinearDistance - prevMetrics.totalLinearDistance))))
+  function interpolatedTime (prevMetrics: BaseMetrics, currMetrics: BaseMetrics, targetDistance: number): number {
+    const distanceDelta: number = currMetrics.totalLinearDistance - prevMetrics.totalLinearDistance
+    if (prevMetrics.totalLinearDistance < targetDistance && targetDistance < currMetrics.totalLinearDistance && distanceDelta !== 0) {
+      return (prevMetrics.totalMovingTime + ((currMetrics.totalMovingTime - prevMetrics.totalMovingTime) * ((targetDistance - prevMetrics.totalLinearDistance) / distanceDelta)))
     } else {
       return currMetrics.totalMovingTime
     }
   }
 
-  /*
-   * @description This function is used to precisely calculate the end distance of a workout segment based on a target time
-   * @see {@link https://en.wikipedia.org/wiki/Linear_interpolation|the math behind interpolation}
+  /**
+   * @description Precisely calculates the end distance of a workout segment based on a target time
+   * @see {@link https://en.wikipedia.org/wiki/Linear_interpolation}
    * @returns {float} the exact distance where the time barrier was crossed
    */
-  function interpolatedDistance (prevMetrics, currMetrics, targetTime) {
-    if (prevMetrics.totalMovingTime < targetTime && targetTime < currMetrics.totalMovingTime) {
-      return (prevMetrics.totalLinearDistance + ((currMetrics.totalLinearDistance - prevMetrics.totalLinearDistance) * ((targetTime - prevMetrics.totalMovingTime) / (currMetrics.totalMovingTime - prevMetrics.totalMovingTime))))
+  function interpolatedDistance (prevMetrics: BaseMetrics, currMetrics: BaseMetrics, targetTime: number): number {
+    const timeDelta: number = currMetrics.totalMovingTime - prevMetrics.totalMovingTime
+    if (prevMetrics.totalMovingTime < targetTime && targetTime < currMetrics.totalMovingTime && timeDelta !== 0) {
+      return (prevMetrics.totalLinearDistance + ((currMetrics.totalLinearDistance - prevMetrics.totalLinearDistance) * ((targetTime - prevMetrics.totalMovingTime) / timeDelta)))
     } else {
       return currMetrics.totalLinearDistance
     }
   }
 
-  /*
-   * @description This function is used to precisely calculate the end time of a workout segment based on a target calories
-   * @see {@link https://en.wikipedia.org/wiki/Linear_interpolation|the math behind interpolation}
-   * @returns {float} the exact time where the calories barrier was crossed
+  /**
+   * @description Precisely calculates the end time of a workout segment based on target calories
+   * @see {@link https://en.wikipedia.org/wiki/Linear_interpolation}
+   * @returns {float} the exact time where the calorie barrier was crossed
    */
-  function interpolatedTimeFromCalories (prevMetrics, currMetrics, targetCalories) {
-    if (prevMetrics.totalCalories < targetCalories && targetCalories < currMetrics.totalCalories) {
-      return (prevMetrics.totalMovingTime + ((currMetrics.totalMovingTime - prevMetrics.totalMovingTime) * ((targetCalories - prevMetrics.totalCalories) / (currMetrics.totalCalories - prevMetrics.totalCalories))))
+  function interpolatedTimeFromCalories (prevMetrics: BaseMetrics, currMetrics: BaseMetrics, targetCalories: number): number {
+    const caloriesDelta: number = currMetrics.totalCalories - prevMetrics.totalCalories
+    if (prevMetrics.totalCalories < targetCalories && targetCalories < currMetrics.totalCalories && caloriesDelta !== 0) {
+      return (prevMetrics.totalMovingTime + ((currMetrics.totalMovingTime - prevMetrics.totalMovingTime) * ((targetCalories - prevMetrics.totalCalories) / caloriesDelta)))
     } else {
       return currMetrics.totalMovingTime
     }
   }
 
-  /*
-   * @description This function is used to precisely calculate the end calories of a workout segment based on a target time
-   * @see {@link https://en.wikipedia.org/wiki/Linear_interpolation|the math behind interpolation}
+  /**
+   * @description Precisely calculates the end calories of a workout segment based on a target time
+   * @see {@link https://en.wikipedia.org/wiki/Linear_interpolation}
    * @returns {float} the exact calories where the time barrier was crossed
    */
-  function interpolatedCaloriesFromTime (prevMetrics, currMetrics, targetTime) {
-    if (prevMetrics.totalMovingTime < targetTime && targetTime < currMetrics.totalMovingTime) {
-      // See https://en.wikipedia.org/wiki/Linear_interpolation
-      return (prevMetrics.totalCalories + ((currMetrics.totalCalories - prevMetrics.totalCalories) * ((targetTime - prevMetrics.totalMovingTime) / (currMetrics.totalMovingTime - prevMetrics.totalMovingTime))))
+  function interpolatedCaloriesFromTime (prevMetrics: BaseMetrics, currMetrics: BaseMetrics, targetTime: number): number {
+    const timeDelta: number = currMetrics.totalMovingTime - prevMetrics.totalMovingTime
+    if (prevMetrics.totalMovingTime < targetTime && targetTime < currMetrics.totalMovingTime && timeDelta !== 0) {
+      return (prevMetrics.totalCalories + ((currMetrics.totalCalories - prevMetrics.totalCalories) * ((targetTime - prevMetrics.totalMovingTime) / timeDelta)))
     } else {
       return currMetrics.totalCalories
     }
   }
 
   /**
-   * @description This function returns all the workoutSegment metrics for the current workoutSegment
+   * @returns {object} all the workoutSegment metrics for the current workoutSegment
    */
-  function metrics (baseMetrics) {
+  function metrics (baseMetrics: BaseMetrics): SegmentMetrics {
     return {
+      number: _number,
       type: _type,
       ...(_totalNumberIntervals > 0 ? { numberOfIntervals: _totalNumberIntervals } : {}),
       numberOfStrokes: numberOfStrokes(baseMetrics),
@@ -505,6 +701,16 @@ export function createWorkoutSegment (config) {
         minimum: _averageForce.minimum(),
         maximum: _averageForce.maximum()
       },
+      peakForce: {
+        average: _peakForce.average(),
+        minimum: _peakForce.minimum(),
+        maximum: _peakForce.maximum()
+      },
+      peakForcePosition: {
+        average: _peakForcePosition.average(),
+        minimum: _peakForcePosition.minimum(),
+        maximum: _peakForcePosition.maximum()
+      },
       work: {
         absoluteStart: _startWork,
         sinceStart: Math.max(baseMetrics.totalWork - _startWork, 0)
@@ -521,6 +727,21 @@ export function createWorkoutSegment (config) {
         total: totalCalories(baseMetrics),
         moving: spentCalories(baseMetrics),
         rest: restCalories(baseMetrics)
+      },
+      driveDuration: {
+        average: _driveDuration.average(),
+        minimum: _driveDuration.minimum(),
+        maximum: _driveDuration.maximum()
+      },
+      driveLength: {
+        average: _driveLength.average(),
+        minimum: _driveLength.minimum(),
+        maximum: _driveLength.maximum()
+      },
+      recoveryDuration: {
+        average: _recoveryDuration.average(),
+        minimum: _recoveryDuration.minimum(),
+        maximum: _recoveryDuration.maximum()
       },
       strokeDistance: {
         average: _strokedistance.average(),
@@ -543,7 +764,7 @@ export function createWorkoutSegment (config) {
   /**
    * @returns {number} the number of strokes since the start of the segment
    */
-  function numberOfStrokes (baseMetrics) {
+  function numberOfStrokes (baseMetrics: BaseMetrics): number {
     if (!isNaN(_startStrokeNumber) && _startStrokeNumber >= 0 && !isNaN(baseMetrics.totalNumberOfStrokes) && baseMetrics.totalNumberOfStrokes > _startStrokeNumber) {
       return baseMetrics.totalNumberOfStrokes - _startStrokeNumber
     } else {
@@ -554,7 +775,7 @@ export function createWorkoutSegment (config) {
   /**
    * @returns {float} the distance from the start of the workoutsegment
    */
-  function distanceFromStart (baseMetrics) {
+  function distanceFromStart (baseMetrics: BaseMetrics): number {
     if (!isNaN(_startLinearDistance) && _startLinearDistance >= 0 && !isNaN(baseMetrics.totalLinearDistance) && baseMetrics.totalLinearDistance > _startLinearDistance) {
       return baseMetrics.totalLinearDistance - _startLinearDistance
     } else {
@@ -563,9 +784,9 @@ export function createWorkoutSegment (config) {
   }
 
   /**
-   * @returns {float} the target distance for this workoutsegment from the workout plan  (only if type === 'distance')
+   * @returns {float} the target distance from the workout plan (only if type === 'distance'), otherwise undefined
    */
-  function targetDistance () {
+  function targetDistance (): number | undefined {
     if (_type === 'distance' && _endLinearDistance > 0) {
       return _targetDistance
     } else {
@@ -574,9 +795,9 @@ export function createWorkoutSegment (config) {
   }
 
   /**
-   * @returns {float} the remaining distance to the end of the workoutsegment
+   * @returns {float} the remaining distance to the end of the workoutsegment, or undefined
    */
-  function distanceToEnd (baseMetrics) {
+  function distanceToEnd (baseMetrics: BaseMetrics): number | undefined {
     if (_type === 'distance' && _endLinearDistance > 0) {
       // We have set a distance boundary
       return _endLinearDistance - baseMetrics.totalLinearDistance
@@ -586,9 +807,9 @@ export function createWorkoutSegment (config) {
   }
 
   /**
-   * @returns {float} the projected distance at the end of the workoutsegment (if type !== 'distance')
+   * @returns {float} the projected distance at the end of the workoutsegment (if type !== 'distance'), or undefined
    */
-  function projectedEndDistance () {
+  function projectedEndDistance (): number | undefined {
     switch (true) {
       case (_type === 'distance' && _endLinearDistance > 0):
         return _targetDistance
@@ -605,7 +826,7 @@ export function createWorkoutSegment (config) {
   /**
    * @returns {float} the moving time since the start of the workoutsegment
    */
-  function movingTimeSinceStart (baseMetrics) {
+  function movingTimeSinceStart (baseMetrics: BaseMetrics): number {
     if (!isNaN(_startMovingTime) && _startMovingTime >= 0 && !isNaN(baseMetrics.totalMovingTime) && baseMetrics.totalMovingTime > _startMovingTime) {
       return Math.max(baseMetrics.totalMovingTime - _startMovingTime, 0)
     } else {
@@ -616,7 +837,7 @@ export function createWorkoutSegment (config) {
   /**
    * @returns {float} the target time for this workoutsegment from the workout plan (only if type === 'time')
    */
-  function targetTime () {
+  function targetTime (): number | undefined {
     if (_type === 'time' && _endMovingTime > 0) {
       // We have a distance boundary
       return _targetTime
@@ -626,9 +847,9 @@ export function createWorkoutSegment (config) {
   }
 
   /**
-   * @returns {float} the remaining time to the end of the workoutsegment
+   * @returns {float} the remaining time to the end of the workoutsegment, or undefined
    */
-  function timeToEnd (baseMetrics) {
+  function timeToEnd (baseMetrics: BaseMetrics): number | undefined {
     if ((_type === 'time' || _type === 'rest') && _endMovingTime > 0) {
       // We are in a time based interval
       return _endMovingTime - baseMetrics.totalMovingTime
@@ -638,9 +859,9 @@ export function createWorkoutSegment (config) {
   }
 
   /**
-   * @returns {float} the projected time to the end of the workoutsegment  (if type !== 'time')
+   * @returns {float} the projected time to the end of the workoutsegment (if type !== 'time'), or undefined
    */
-  function projectedEndTime () {
+  function projectedEndTime (): number | undefined {
     switch (true) {
       case (_type === 'distance' && _endLinearDistance > 0 && distanceOverTime.reliable()):
         // We are in a distance based interval, so we need to project
@@ -655,10 +876,10 @@ export function createWorkoutSegment (config) {
   }
 
   /**
-   * @returns {float} the total time since start of the workoutsegment
+   * @returns {float} the total elapsed time (moving + rest) since the start of the workoutsegment
    */
-  function totalTime (baseMetrics) {
-    if (!isNaN(_startTimestamp) && _startTimestamp >= 0 && !isNaN(baseMetrics.timestamp) && baseMetrics.timestamp >= _startTimestamp) {
+  function totalTime (baseMetrics: BaseMetrics): number {
+    if (_startTimestamp !== undefined && baseMetrics.timestamp >= _startTimestamp) {
       return Math.max(movingTimeSinceStart(baseMetrics), (baseMetrics.timestamp.getTime() - _startTimestamp.getTime()) / 1000)
     } else {
       return Math.max(movingTimeSinceStart(baseMetrics), 0)
@@ -666,10 +887,10 @@ export function createWorkoutSegment (config) {
   }
 
   /**
-   * @returns {float} the time spent not moving since start of the workoutsegment
+   * @returns {float} the time spent not moving since the start of the workoutsegment
    */
-  function restTime (baseMetrics) {
-    if (!isNaN(_startMovingTime) && !isNaN(_startTimestamp) && _startTimestamp >= 0 && !isNaN(baseMetrics.totalMovingTime) && !isNaN(baseMetrics.timestamp) && baseMetrics.timestamp > _startTimestamp) {
+  function restTime (baseMetrics: BaseMetrics): number {
+    if (!isNaN(_startMovingTime) && _startTimestamp !== undefined && !isNaN(baseMetrics.totalMovingTime) && baseMetrics.timestamp > _startTimestamp) {
       return (Math.max(baseMetrics.timestamp.getTime() - _startTimestamp.getTime(), 0) / 1000) - Math.max(baseMetrics.totalMovingTime - _startMovingTime, 0)
     } else {
       return 0
@@ -677,21 +898,22 @@ export function createWorkoutSegment (config) {
   }
 
   /**
-   * @returns {float} average linear velocity since the start of the workoutsgment
+   * @returns {float} average linear velocity since the start of the workoutsegment
    */
-  function averageLinearVelocity (baseMetrics) {
-    if (movingTimeSinceStart(baseMetrics) > 0) {
-      return Math.max(distanceFromStart(baseMetrics) / movingTimeSinceStart(baseMetrics), 0)
+  function averageLinearVelocity (baseMetrics: BaseMetrics): number {
+    const movingTime: number = movingTimeSinceStart(baseMetrics)
+    if (movingTime > 0) {
+      return Math.max(distanceFromStart(baseMetrics) / movingTime, 0)
     } else {
-      return (_linearVelocity.average() > 0 ? _linearVelocity.average() : 0)
+      return (_linearVelocity.average() > 0 ? _linearVelocity.average() : undefined)
     }
   }
 
   /**
-   * @param {float} linear velocity
-   * @returns {float} pace per 500 meters
+   * @param linear velocity in m/s
+   * @returns {float} pace per 500 meters in seconds, or Infinity when velocity is zero
    */
-  function linearVelocityToPace (linearVel) {
+  function linearVelocityToPace (linearVel: number): number {
     if (!isNaN(linearVel) && linearVel > 0) {
       return (500.0 / linearVel)
     } else {
@@ -702,7 +924,7 @@ export function createWorkoutSegment (config) {
   /**
    * @returns {float} the target calories for this workoutsegment from the workout plan (only if type === 'calories')
    */
-  function targetCalories () {
+  function targetCalories (): number | undefined {
     if (_type === 'calories' && _endCalories > 0) {
       return _targetCalories
     } else {
@@ -711,9 +933,9 @@ export function createWorkoutSegment (config) {
   }
 
   /**
-   * @returns {float} the calories spent moving since the start of the workoutsegment (i.e. active calories)
+   * @returns {float} the calories spent moving since the start of the workoutsegment (active calories only)
    */
-  function spentCalories (baseMetrics) {
+  function spentCalories (baseMetrics: BaseMetrics): number {
     if (!isNaN(_startCalories) && _startCalories >= 0 && !isNaN(baseMetrics.totalCalories) && baseMetrics.totalCalories > _startCalories) {
       return baseMetrics.totalCalories - _startCalories
     } else {
@@ -722,11 +944,10 @@ export function createWorkoutSegment (config) {
   }
 
   /**
-   * @returns {float} the remaining calories to the end of the workoutsegment
+   * @returns {float} the remaining calories to the end of the workoutsegment, or undefined
    */
-  function caloriesToEnd (baseMetrics) {
+  function caloriesToEnd (baseMetrics: BaseMetrics): number | undefined {
     if (_type === 'calories' && _endCalories > 0) {
-      // We are in a time based interval
       return _endCalories - baseMetrics.totalCalories
     } else {
       return undefined
@@ -736,7 +957,7 @@ export function createWorkoutSegment (config) {
   /**
    * @returns {float} the total calories since the start (active + rest) of the workoutSegment
    */
-  function totalCalories (baseMetrics) {
+  function totalCalories (baseMetrics: BaseMetrics): number {
     return spentCalories(baseMetrics) + restCalories(baseMetrics)
   }
 
@@ -744,7 +965,7 @@ export function createWorkoutSegment (config) {
    * @returns {float} the rest calories since the start of the workoutSegment
    * Based on crude Basal Metabolic Rates, see https://my.clevelandclinic.org/health/body/basal-metabolic-rate-bmr
    */
-  function restCalories (baseMetrics) {
+  function restCalories (baseMetrics: BaseMetrics): number {
     if (config.userSettings.sex === 'male') {
       return 0.0196296296296296 * restTime(baseMetrics)
     } else {
@@ -753,13 +974,19 @@ export function createWorkoutSegment (config) {
   }
 
   /**
-   * @description This internal function resets the metrics of the segment, this is called after setting a new target
+   * @description Resets the metrics of the segment; called after setting a new target
    */
-  function resetSegmentMetrics () {
+  function resetSegmentMetrics (): void {
     _linearVelocity.reset()
     _strokerate.reset()
+    _driveLength.reset()
+    _driveDuration.reset()
+    _recoveryDuration.reset()
     _strokedistance.reset()
     _caloriesPerHour.reset()
+    _averageForce.reset()
+    _peakForce.reset()
+    _peakForcePosition.reset()
     _power.reset()
     _dragFactor.reset()
     _type = 'justrow'
@@ -776,14 +1003,15 @@ export function createWorkoutSegment (config) {
     _split = {
       type: 'justrow',
       targetDistance: 0,
-      targetTime: 0
+      targetTime: 0,
+      targetCalories: 0
     }
   }
 
   /**
-   * @description This externally exposed function resets all data from a workoutsegment, including the regressor used for projections
+   * @description Resets all data from a workoutsegment, including the regressors used for projections
    */
-  function reset () {
+  function reset (): void {
     resetSegmentMetrics()
     distanceOverTime.reset()
     caloriesOverTime.reset()
