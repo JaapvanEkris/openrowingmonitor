@@ -56,10 +56,12 @@ As the synchronisation with the actual flywheel position is essential (as someho
 
 A key assumption is that these structural errors will always be present on top of the random noise, and by comparing multiple observations across time, systematic errors can be identified. In essence, the residual between the raw input and the regression corrected projection is used as a basis for future corrections. This is a form of self-calibration, which is also used for rotary encoders, where the time per angle interval is compared with a reference: a fit of the speed of a spindle decelerating by its inertia [[12]](#12), or a run at constant speed [[13]](#13). We apply this continuously during rowing, using the regression line of each recovery as the reference. Here, as the error is specific for each magnet, we need to maintain such a correction per magnet.
 
-Here, we use a weighted linear regressor to determine the relation between the raw *currentDt* value and the 'perfect values' (i.e. noise free) per individual magnet. By maintaining a function per magnet, we can calculate the error per magnet as a function of the raw value, allowing for an effective error correction of systematic placement errors in the magnet array. Here,
+Here, we use a weighted linear regressor per individual magnet to determine how that magnet distorts the true *currentDt*: it regresses the raw *currentDt* on the 'perfect value' (i.e. noise free) of the same impulse. By maintaining a function per magnet, we know the error of each magnet as a function of the true value, and the correction applies its inverse, allowing for an effective error correction of systematic placement errors in the magnet array. Here,
 
 * the *slope* of this function depicts a deviation in the magnet placement (the resulting error in *currentDt* is proportional to *currentDt* itself, and thus depends on the angular velocity),
 * the *intercept* of this function depicts speed independent faults, like magnet strength and polarity deviations.
+
+The raw value is the dependent variable, as both the error of the magnet and the timing noise are in the raw value and not in the perfect value, and least squares assumes the noise is in the dependent variable. It also makes the magnet errors cancel out in the plain average of these functions, which keeps the correction time neutral (see below).
 
 [`Flywheel.ts`](../app/engine/Flywheel.ts) both feeds and uses the [`CyclicErrorFilter.ts`](../app/engine/utils/CyclicErrorFilter.ts). Given its dynamic approach, there is a need for a source of *perfect values*. In [`Flywheel.ts`](../app/engine/Flywheel.ts) there are two potential sources for estimating the perfect value of a given *CurrentDt*:
 
@@ -69,21 +71,48 @@ Here, we use a weighted linear regressor to determine the relation between the r
 
 Practical experiments support the above argument: where feeding the algorithm using the Quadratic regression for the cyclic error correction results in a Goodness Of Fit for the recovery slope of 0.9990, feeding from the linear regression results in a Goodness Of Fit often exceeding 0.9996 on a Concept2 RowErg.
 
-A key element is the use of a weighed linear regression method (Weighted Least Squares), to prevent badly fitted drag slopes or badly fitting specific datapoints from throwing off the cyclic error correction too much. The weight of a datapoint is the product of its own weight in the drag calculation, the Goodness of Fit of the drag calculation and the local Goodness of Fit of that datapoint (see [the description of the Goodness of Fit](#goodness-of-fit)).
+A key element is the use of a weighed linear regression method (Weighted Least Squares), to prevent badly fitted drag slopes or badly fitting specific datapoints from throwing off the cyclic error correction too much. The weight of a datapoint is the product of:
+
+* its weight in the drag calculation, divided by the reliability the cyclic error correction gave that value (see [the reliability of a corrected value](#reliability-of-a-corrected-value)). The weight in the drag calculation contains that reliability, so without the division a correction that is still uncertain would slow down its own learning against the identity points described below;
+* the Goodness of Fit of the drag calculation;
+* the local Goodness of Fit of that datapoint (see [the description of the Goodness of Fit](#goodness-of-fit)).
 
 The cyclic error correction is trained as follows:
 
 * only recoveries whose drag calculation is accepted (see [the physics](./physics_openrowingmonitor.md#determining-the-drag-factor-of-the-flywheel)) are used, as the regression line of a rejected recovery isn't a reliable source of perfect values;
 
-* the first and last 10% of the datapoints of a recovery are skipped, as are the datapoints of the first flank after a reset of the cyclic error correction;
+* the first and last 10% of the datapoints of a recovery are skipped, as are the datapoints of the first flank after a reset of the cyclic error correction and the datapoints outside the range between *minimumTimeBetweenImpulses* and *maximumTimeBetweenImpulses*. Datapoints without weight are skipped as well: they add nothing to the correction, but would push a weighted datapoint out of the regressor;
 
 * during the subsequent drive, two recorded datapoints are processed per impulse, working from the outside of the recovery inwards, until the next recovery starts. This spreads the CPU-load and prevents radical changes that might disturb the force curve;
 
-* the cyclic error correction is trained towards a mix of the raw and the perfect value, (1 - *systematicErrorAgressiveness*) \* raw + *systematicErrorAgressiveness* \* perfect, where the share of the raw value can't become negative. This allows a partial correction of the systematic errors;
+* the regressor of each magnet is trained towards the perfect value itself. The *systematicErrorAgressiveness* is applied when the correction is applied (see below);
 
-* the regressor of each magnet contains *systematicErrorNumberOfDatapoints* divided by the number of magnets datapoints (at least 5). It starts with an identity function across the valid range between *minimumTimeBetweenImpulses* and *maximumTimeBetweenImpulses*, which is pushed out as the cyclic error correction is trained.
+* the regressor of each magnet contains *systematicErrorNumberOfDatapoints* divided by the number of magnets datapoints (at least 5). It starts with an identity function across the valid range between *minimumTimeBetweenImpulses* and *maximumTimeBetweenImpulses*, with a weight of 0.5 per datapoint, which is pushed out as the cyclic error correction is trained.
 
-A key issue is preventing time contraction/dilution: maintaining a correction factor per magnet will not guarantee that all corrections over all magnets across a session will not cause a drift in time (as the corrected *currentDt* is also used for calculating the moving time since start in [`Flywheel.ts`](../app/engine/Flywheel.ts)). To keep time drift under control, the [`CyclicErrorFilter.ts`](../app/engine/utils/CyclicErrorFilter.ts) will guarantee that the average of all slopes will be 1 at all times, and the average of all intercepts will be 0. This is a bit crude, but it is shown to be effective: it keeps the time neutral up to second order in the size of the systematic errors (see [the open issues](#time-neutrality-of-the-cyclic-error-correction)).
+The correction of a raw value of magnet m applies the inverse of that magnet's function, combined with the plain averages of the slopes and intercepts of all magnets:
+
+$$ perfect = (raw - intercept_m) \* {\overline{slope} \over slope_m} + \overline{intercept} $$
+
+$$ clean = raw + a \* (perfect - raw) $$
+
+Where $\overline{slope}$ and $\overline{intercept}$ are the plain averages over all magnets, and a is the *systematicErrorAgressiveness*, limited to the range from 0 to 1.5. A value below 1 corrects the systematic errors partially, a value above 1 overcorrects them. When the regressor of the magnet isn't reliable yet, or the result isn't a positive finite number, the raw value is used instead, as the clean value is added to the time since start.
+
+A key issue is preventing time contraction/dilution: maintaining a correction factor per magnet will not guarantee that all corrections over all magnets across a session will not cause a drift in time (as the corrected *currentDt* is also used for calculating the moving time since start in [`Flywheel.ts`](../app/engine/Flywheel.ts)). The placement errors of the magnets cancel out over a rotation, a property known as circle closure [[12]](#12): when raw = (1 + &epsilon;<sub>m</sub>) \* true + &delta;<sub>m</sub>, the sums of &epsilon;<sub>m</sub> and &delta;<sub>m</sub> over all magnets are 0. The drag line has an error of its own, which is common to all magnets. Each magnet's regression thus estimates its own function combined with that common error, and by circle closure the plain averages of the slopes and intercepts describe the common error alone. Inverting a magnet's function gives the value on the scale of the drag line, including its error, and the plain averages remove that error again. Once the functions are learned, the perfect value thus is the true value for every magnet, and the clean value is a mix of the raw and the true value. Its sum over a rotation deviates from the true sum by (1 - a) times the deviation of the raw sum, which circle closure keeps small, so the correction adds no drift of its own.
+
+The time neutrality tests of [`CyclicErrorFilter.test.ts`](../app/engine/utils/CyclicErrorFilter.test.ts) sum the raw and clean *currentDt* over 200 strokes of a stroke chain (589.27 s), with the random noise (uniformly distributed, &plusmn;0.25 %) and systematic noise (magnet errors of +1.25, +2.5, +1.25, -1.25, -2.5 and -1.25 %) of the test suite:
+
+| Test | Noise | a | Raw - true | Clean - true | Clean - true, last stroke |
+| --- | --- | --- | --- | --- | --- |
+| TimeNeutrality_01 | none | 1.0 | 0 ms | 0 ms | 0 ms |
+| TimeNeutrality_02 | random | 1.0 | -1.230 ms | -1.232 ms | +0.023 ms |
+| TimeNeutrality_03 | systematic | 1.0 | +0.065 ms | +0.105 ms | 0.000 ms |
+| TimeNeutrality_04 | systematic and random | 1.0 | -1.164 ms | -1.119 ms | +0.023 ms |
+| TimeNeutrality_05 | systematic | 0.975 | +0.065 ms | +0.101 ms | +0.003 ms |
+| TimeNeutrality_06 | systematic | 0.5 | +0.065 ms | -0.032 ms | +0.067 ms |
+
+The deviation of the raw time is the noise itself: the sum of the random noise, and with systematic noise part of a rotation's deviation, as the ends of the recoveries don't fall on whole rotations. In TimeNeutrality_03, the clean time deviates +0.105 ms after 10, 100 and 200 strokes alike: it arises while the correction learns, and doesn't grow after that. At an aggressiveness of 0.5, the last stroke deviates half as much as the raw last stroke (+0.134 ms), as expected for a partial correction.
+
+Normalising the regressions the other way around is not neutral. An inverse regression of the perfect value on the raw value learns the slopes 1/(1 + &epsilon;<sub>m</sub>), whose plain average is approximately 1 + mean(&epsilon;<sub>m</sub><sup>2</sup>), so forcing that average to 1 shortens the time by a \* mean(&epsilon;<sub>m</sub><sup>2</sup>): -183.4 ms over the 200 strokes of TimeNeutrality_03 (-0.031 %). Normalising its harmonic mean instead is only exact at an aggressiveness of 1, as it leaves -a \* (1 - a) \* mean(&epsilon;<sub>m</sub><sup>2</sup>). The regression of the raw value on the perfect value is neutral at any aggressiveness, but only on data that carries the learned cyclic error (see [the open issues](#time-neutrality-on-data-without-the-learned-cyclic-error)).
 
 ### Linear regression algorithm for dragfactor calculation based on *CurrentDt* and time
 
@@ -105,7 +134,7 @@ For the drag-factor calculation (and the closely related recovery slope detectio
 
 Therefore, we choose to apply the Linear Theil-Sen estimator for the calculation of the dragfactor and the closely related recovery slope.
 
-As the cyclic error correction can provide an indication (i.e. the general Goodness of Fit of the relation between raw values and perfect values, essentially representing the variance), we also include that as weight. This prevents results from badly fitting error corrections of individual magnets to pollute the drag calculation too much, stabilising its slope calculation. At first glance, this might lead to feedback loops, as the cyclic error correction is fed by the drag calculation, and the cyclic error correction will influence drag calculation. The feeding algorithm of the cyclic error correction indeed uses a goodness of fit that is both global and local, where a specific badly fitted magnet might further lose its influence (especially via the local fit) as its local fit will deviate further and further from the regression line as it loses influence. As the Goodness of Fit reported by the cyclic error correction focusses on the variance in the relation between raw and perfect values, an enduring low Goodness of Fit for a specific error correction of a magnet indicates that new updates provide a different relation between raw and perfect values each recovery. As this relation in a large part is determined by the slope of the drag calculation (as that determines the perfect value) we consider this unlikely as other magnets tend to stabilise this effect. In practice, we haven't seen this happen yet.
+As the cyclic error correction reports the reliability of each corrected value (see [the reliability of a corrected value](#reliability-of-a-corrected-value)), we also include that as weight. This prevents values whose correction is still uncertain from polluting the drag calculation too much, stabilising its slope calculation. This creates a feedback loop, as the cyclic error correction is trained on the drag calculation, and the cyclic error correction influences the drag calculation. The training therefore divides the reliability out of the weight of each datapoint, so an uncertain correction doesn't lower its own training weight. What remains is the loop through the drag line itself: the weights shape the drag line, which provides the perfect values the correction is trained on. In the recovery tests of [`CyclicErrorFilter.test.ts`](../app/engine/utils/CyclicErrorFilter.test.ts) this loop converges. With systematic noise (Recoveries_03), the error of the drag slope is +0.98, +0.013, -0.056, +0.019, +0.0070, +0.0004 and -0.00006 % in recoveries 0 to 6, and the R<sup>2</sup> of the drag calculation rises from 0.941 to within 10<sup>-11</sup> of 1.
 
 ### Linear regression algorithms applied for recovery detection based on *CurrentDt* and time
 
@@ -138,6 +167,32 @@ Fitting a quadratic curve with at least two full rotations of data (in this case
 
 Traditionally, the *Flanklength*, or the *bandwidth* in a Moving Least Squares regression, is a balance between robustness against noise and its responsiveness to details (i.e. the bias-variance trade-off). It is important to realize that unlike many other implementations, the *Flanklength* is also highly determined by the presence of systematic repeating errors in the signal: bad placement of specific magnets on the flywheel. The typical advice is to use a *Flanklength* of twice the number of magnets, as each window then contains the error of every magnet equally often, which strongly reduces the effect of the repeated patterns present in the data. It doesn't remove it completely, as such a pattern still influences the linear and quadratic terms of each fit.
 
+#### Measured accuracy against known curves
+
+The curve fidelity tests of [`Flywheel.test.ts`](../app/engine/Flywheel.test.ts) measure how closely &omega; and &alpha; follow known curves. They use seven drive shapes of [`BasicCurves.ts`](../app/engine/utils/BasicCurves.ts) (pyramid, parabola, dromedary left, dromedary right, camel, alps, and the artificial stroke: a half parabola followed by a straight line; the eighth drive of that file, `cleanSimulatorDrive`, has the same shape as the parabola) on the `Theoretical_Model` profile (flywheel inertia 0.1001 kg \* m<sup>2</sup>, drag factor 120, 6 impulses per rotation, a *flankLength* of 12), and compare the third drive of a stroke chain (80 to 82 impulses in 0.733 s) with the exact values of the shape. CurveFidelity_01 to CurveFidelity_07 use clean data. RandomAndSystematic_CurveFidelity_01 to RandomAndSystematic_CurveFidelity_07 add random noise (uniformly distributed, &plusmn;0.25 % of *currentDt*) and systematic noise (magnet errors of &plusmn;1.25 % and &plusmn;2.5 %), while the cyclic error correction is still learning.
+
+<img src="img/maths/acceleration_truth_vs_output.svg" alt="Six panels, one per drive shape, comparing the true angular acceleration with the output of Flywheel.ts on clean data and with random and systematic noise" width="700">
+<span class="caption">Angular acceleration &alpha; of the third drive for seven shapes of BasicCurves.ts: the truth, and the output of Flywheel.ts on clean data and with random and systematic noise</span>
+
+| Shape | RMS error of &alpha; (% of the true peak), clean / noisy | Error of the peak of &alpha;, clean / noisy |
+| --- | --- | --- |
+| Pyramid | 1.7 / 2.1 | -8.3 / -9.3 % |
+| Parabola | 1.0 / 1.4 | -1.0 / -1.8 % |
+| Dromedary left | 2.8 / 2.9 | -1.8 / -1.2 % |
+| Dromedary right | 3.4 / 4.0 | -1.6 / -1.3 % |
+| Camel | 6.6 / 6.6 | -4.5 / -5.4 % |
+| Alps | 2.9 / 3.7 | -2.6 / -3.7 % |
+| Artificial stroke | 1.3 / 1.8 | -2.3 / -3.1 % |
+
+The RMS error is taken over the impulses that the curve contains. Like the truth, the curve leaves out the values at its start and end that are 0 or lower, so it starts after the catch and ends before the end of the drive. The angular velocity &omega; follows the truth within 0.03 to 0.05 % RMS on clean data and 0.05 to 0.06 % with noise.
+
+This shows:
+
+* The sign of the error follows the curvature of the true &alpha;: where &alpha; is concave (the peaks), the output is lower, and where it is convex (the dips, and the kinks at the start of the drive), it is higher. The largest errors are at the dips, up to +11 % of the true peak for the dromedary left, +14 % for the dromedary right and +27 % for the camel, and the two small notches of the alps don't appear in the output at all. More than 8 impulses away from these features and from the ends of the curve, the clean output is 0.4 to 5.0 % of the true peak too low where &alpha; is concave, and within 0.5 % where &alpha; is linear (the flanks of the pyramid and the second half of the artificial stroke). This is consistent with the assumption of a constant &alpha; within a flank: the estimate for an impulse behaves as an average of &alpha; over about one flank around it;
+* Noise adds at most 0.8 percentage points to the RMS error.
+
+This evidence is strong for the size of the smoothing, as the truth is exact. It covers a single machine profile and *flankLength*, and synthetic shapes with sharp kinks and narrow dips, so it doesn't show the error on recorded data.
+
 Although the determination of angular velocity &omega; and angular acceleration &alpha; based on Quadratic Theil-Sen regression over the time versus angular distance &theta; works decently, we realize it does not respect the true dynamic nature of angular acceleration &alpha;. From a pure mathematical perspective, a higher order polynomial would be more appropriate. A cubic regressor, or even better a fourth order polynomial have shown to be better mathematical approximation of the time versus distance function for a Concept2 RowErg. We can imagine there are better suited third polynomial (cubic) approaches available that can robustly calculate &alpha; and &omega; as a function of time, based on the relation between time and &theta;. However, getting these to work in a datastream with very tight limitations on CPU-time and memory across many configurations is quite challenging.
 
 However, there are some current practical objections against using these more complex methods:
@@ -156,11 +211,57 @@ This doesn't definitively exclude the use of more complex polynomial regression 
 
 See [`/app/engine/utils/CyclicErrorFilter.ts`](../app/engine/utils/CyclicErrorFilter.ts)
 
-This is a self-calibrating correction per magnet, using Weighted Least Squares regression to determine the structural relation between the raw and 'perfect' value for *currentDt*, and map that onto new datapoints. Its training is described in [the overview of the cyclic error correction](#filtering-on-systematic-noise-on-currentdt).
+This is a self-calibrating correction per magnet, using Weighted Least Squares regression to determine the structural relation between the 'perfect' and the raw value for *currentDt*, and map its inverse onto new datapoints. Its training and correction are described in [the overview of the cyclic error correction](#filtering-on-systematic-noise-on-currentdt).
+
+#### Reliability of a corrected value
+
+The cyclic error correction reports a Goodness of Fit with each clean value, which the subsequent regressions use as the weight of that value:
+
+$$ GoF = reliability \* domainFit(raw) \* domainFit(clean) $$
+
+Here, domainFit is 1 within the range between *minimumTimeBetweenImpulses* and *maximumTimeBetweenImpulses*, and decreases linearly outside it, to its minimum of 0.001 at a distance of *minimumTimeBetweenImpulses* from that range. When no correction is applied, the Goodness of Fit is domainFit(raw)<sup>2</sup>.
+
+The reliability describes the expected error of the applied correction. The R<sup>2</sup> of a magnet's regressor isn't suitable for this: as the identity points fit perfectly, it is 1 while nothing has been learned, and it is lowest when the correction is nearly learned. It also is a single value per magnet, so it can't see a value outside the range the magnet was trained on. A measurement on the stroke chain of [`CyclicErrorFilter.test.ts`](../app/engine/utils/CyclicErrorFilter.test.ts) with systematic noise (seven strokes, a *flankLength* of 12, using a copy of the filter outside the tester) shows this:
+
+| Recovery | RMS error of the corrected *currentDt* | R<sup>2</sup> \* domain fit | Applied minus measured-only correction (RMS) |
+| --- | --- | --- | --- |
+| 0 | 1.77 % | 1.0000 | no measured datapoints yet |
+| 1 | 0.81 % | 0.9987 | 0.81 % |
+| 2 | 0.115 % | 0.9997 | 0.111 % |
+| 3 | 0.015 % | 0.9957 | 0.000 % |
+| 5 | 0.0004 % | 1.0000 | 0.000 % |
+
+The last column shows that the error while learning is the pull of the identity points still in the regressor: it is the difference between the applied correction and a correction based on the measured datapoints alone. So each magnet also maintains a second WLS regressor of the same length, which holds only the measured datapoints, and whose corrections use the same plain averages as the applied ones. The expected squared error of a clean value is:
+
+$$ E = (clean - clean_{measured})^2 + a^2 \* {Var(\hat{y}(\hat{x})) \over b^2} $$
+
+Where:
+
+* clean<sub>measured</sub> is the clean value based on the measured regressors alone;
+* b is the slope of the magnet's measured regressor, and $\hat{x}$ = (raw - intercept) / b is the perfect value where the raw value meets that regression line;
+* Var($\hat{y}$($\hat{x}$)) is the variance of the regression line at $\hat{x}$ (see [the variances of WLS](#ordinary-and-weighted-least-squares-ols-and-wls)). Divided by b<sup>2</sup>, it is the variance of the inverted value to first order. It grows with the distance to the weighted average of the trained values, so a value outside the trained range gets a larger expected error.
+
+The first term is the pull of the identity points, the second the uncertainty of the measured regression itself. The reliability expresses E in the terms of the local Goodness of Fit, relative to the weighted variance of the raw values in the measured regressor:
+
+$$ reliability = \max(1 - {E \over Var(raw)}, 0.01) $$
+
+The reliability is 1 until the measured regressor of every magnet holds at least three datapoints and a slope that differs from zero with 95 % confidence (b<sup>2</sup> > 1.96<sup>2</sup> \* Var(b)), as only then the inverse of the regression has a bounded confidence interval [[14]](#14). Without this condition, the time-grid tests of [`FilterChainIntegration.test.ts`](../app/engine/utils/FilterChainIntegration.test.ts), where the drag line hardly varies within a recovery, gave unusable inverse regressions.
+
+The calibration of the expected error has only been measured outside the testers, in the measurement above, with a prototype of the measured regressor. In the steady state with random noise, it is calibrated: it predicts 0.026 to 0.031 %, against an actual spurious correction of 0.017 to 0.026 %. While learning, it overstates the error 2 to 6 times, as the movement of the drag line between recoveries counts as noise in the measured regressor. In the feedback-loop unit test of [`CyclicErrorFilter.test.ts`](../app/engine/utils/CyclicErrorFilter.test.ts) (aggressiveness 1.0, third round), it understates the error: a predicted RMS error of 0.294 against an actual 0.408. The actual error there mostly is the bias of the drag line the correction was trained on, which E doesn't model.
+
+In the testers of the rowing engine, using the reliability instead of the R<sup>2</sup> of the magnet's regressor has the following effects:
+
+* in [`Flywheel.test.ts`](../app/engine/Flywheel.test.ts), the drag factor relearns faster after a misalignment of the magnets: at recovery 4 the error is -1.06 % instead of -1.39 % (Edge_04) and -1.17 % instead of -1.32 % (Edge_03 and Edge_05), and at recovery 3 of Edge_06 +0.85 % instead of +1.01 %. On a constant *currentDt* after strokes with systematic noise (Edge_07), &alpha; is +0.33 rad/s<sup>2</sup> instead of -0.02 rad/s<sup>2</sup> (the true value is 0);
+* in [`Rower.test.ts`](../app/engine/Rower.test.ts), averaged over the curve fidelity tests with random and systematic noise, the error of the cycle velocity is 0.040 % instead of 0.073 %, that of the cycle power 0.121 % instead of 0.219 %, and that of the drive duration 11.42 % instead of 11.74 %, but the error of the recovery duration is 3.70 % instead of 3.48 %;
+* in [`SessionManager.test.ts`](../app/engine/SessionManager.test.ts), the average handle force of the six theoretical sessions with systematic noise deviates -0.19 to -0.50 % from the clean sessions, instead of -0.19 to -0.43 %. Session time, distance, velocity and power change by at most 0.0025 %;
+* in the recorded sessions, work and handle force change by at most 0.11 %, and time, distance, velocity and power far less, except for a session that ends on a calorie target (C2_RowErg_04 in [`SessionManager.test.ts`](../app/engine/SessionManager.test.ts)), which reaches it 0.19 s earlier. As the true values of the recordings are unknown, these changes don't show an improvement or a deterioration;
+* on clean data, the reliability is 1 to within 3 \* 10<sup>-14</sup>, and the changes there are caused by [ties in the weighted median](#ties-in-the-weighted-median).
+
+These effects are small and mixed. The choice for the reliability therefore rests on its design: it estimates the error of the correction itself, it separates the prior (the identity points) from the measured data, and it sees values outside the trained range. Its theoretical shortcomings are described in [the open issues](#the-reliability-of-a-corrected-value-is-not-an-inverse-variance-weight).
 
 ### Goodness of Fit
 
-The Goodness of Fit is used throughout OpenRowingMonitor to eliminate unreliable datapoints: the cyclic error correction is trained with it, the regressions use it as the weight of each datapoint, and the moving regressor uses it to combine its estimates. We use two indicators: a global one, which all regressors provide, and a local one, which the Theil–Sen regressors provide.
+The Goodness of Fit is used throughout OpenRowingMonitor to eliminate unreliable datapoints: the cyclic error correction is trained with it, the regressions use it as the weight of each datapoint, and the moving regressor uses it to combine its estimates. We use two indicators: a global one, which all regressors provide, and a local one, which the Theil–Sen regressors provide. The cyclic error correction derives the Goodness of Fit of each corrected value from the reliability of its correction instead (see [the reliability of a corrected value](#reliability-of-a-corrected-value)), which uses the same terms: 1 for a value without expected error, and a minimum of 0.01.
 
 The global Goodness of Fit is the weighted R<sup>2</sup> of the regression, with a minimum of 0.01:
 
@@ -199,6 +300,20 @@ Ordinary Least Squares is by far the most efficient and can easily be applied to
 See [`/app/engine/utils/WLSLinearSeries.ts`](../app/engine/utils/WLSLinearSeries.ts)
 
 Ordinary Least Squares regression (see [[5]](#5) and [[6]](#6)) produces results that are generally acceptable and the O(N) performance is well-suited for near-real-time calculations. When implemented in a datastream, the addition of a new datapoint is O(1), and the calculation of a slope also is O(1). When using a minimum threshold on the R<sup>2</sup> to disregard any unreliably approximated data, it can also be used to produce reliable results. Our implementation is the [weighted variant](https://en.wikipedia.org/wiki/Weighted_least_squares), which is used by the cyclic error correction.
+
+For the [reliability of a corrected value](#reliability-of-a-corrected-value), it also provides the variances of its estimates [[6]](#6). A weight is treated as the inverse of the relative variance of a datapoint, so the residual variance s<sup>2</sup> is the variance of a datapoint with weight 1:
+
+$$ s^2 = {SSE \over n - 2} $$
+
+$$ Var(b) = {s^2 \* W \over D} $$
+
+$$ Var(\hat{y}(x)) = s^2 \* ({1 \over W} + {W \* (x - \overline{x})^2 \over D}) $$
+
+$$ Var(y) = {SST \over W} $$
+
+Where n is the number of datapoints, W = &Sigma; w<sub>i</sub> the total weight, D = W \* &Sigma; w<sub>i</sub> x<sub>i</sub><sup>2</sup> - (&Sigma; w<sub>i</sub> x<sub>i</sub>)<sup>2</sup>, $\overline{x}$ the weighted average of x, and SSE and SST the weighted sums of squares of the [Goodness of Fit](#goodness-of-fit). Var(b) is the variance of the slope, Var($\hat{y}$(x)) the variance of the regression line at x (without the variance of a new datapoint itself), and Var(y) the weighted variance of the y values. Scaling all weights by the same factor changes s<sup>2</sup>, but not Var(b) and Var($\hat{y}$(x)). The first three need at least three datapoints, Var(y) at least two.
+
+These are calculated in O(1) from the running sums the regression already maintains. As these sums aren't centred, a perfect fit can leave a tiny negative SSE, which is set to 0. Unlike the running sums of the Theil-Sen regressors (see [the open issues](#using-iteration-instead-of-running-sums-for-theil-sen-goodness-of-fit)), the x values of the cyclic error correction are values of *currentDt*, which don't grow during a session. In [`WLSLinearSeries.test.ts`](../app/engine/utils/WLSLinearSeries.test.ts), the variances deviate at most 1.6 \* 10<sup>-12</sup> (relative) from exact rational arithmetic.
 
 #### Theil–Sen estimator (Linear TS)
 
@@ -267,17 +382,32 @@ These ranges cover the last seven datapoints of these tests. The first estimates
 
 Comparison across these tables shows that using the Goodness Of Fit is needed to get more reliable results. The effect of using the Local Goodness of Fit is not that convincing based on this data, but a more detailed analysis of the data shows small improvements with the respect to the version without the Local Goodness of Fit version. So we choose the weighed averager as basis for the combination of the multiple approximations into a single one.
 
-Additionally, the weight of each estimate includes the position of the datapoint in the window, using a Gaussian kernel centred in the middle of the window, with a standard deviation of half the window width (see [`/app/engine/utils/Gaussian.ts`](../app/engine/utils/Gaussian.ts)). Thus, an estimate for a datapoint near the middle of a window gets more weight than an estimate for a datapoint near its edges, which still get 61% of that weight. Thus, the weight of an estimate is the product of the R<sup>2</sup> of the window, the local Goodness of Fit of the datapoint and its Gaussian weight.
+Additionally, the weight of each estimate includes the position of the datapoint in the window, using a Gaussian kernel centred in the middle of the window, with a standard deviation of half the window width (see [`/app/engine/utils/Gaussian.ts`](../app/engine/utils/Gaussian.ts)). Thus, an estimate for a datapoint near the middle of a window gets more weight than an estimate for a datapoint near its edges, which still get 61% of that weight. Thus, the weight of an estimate is the product of the R<sup>2</sup> of the window, the local Goodness of Fit of the datapoint and its Gaussian weight. A narrower Gaussian kernel would reduce the smoothing of &alpha; (see [the measured accuracy against known curves](#measured-accuracy-against-known-curves)), but in testing it made the results less stable. The figures of that test weren't kept, so this evidence is qualitative.
 
 Finding a better approximation algorithm that ignores outlying values while maintaining the true data responsiveness is a subject for further improvement.
 
 ## Open Issues, Known problems and Regrettable design decisions
 
-### Time neutrality of the cyclic error correction
+### Time neutrality on data without the learned cyclic error
 
-The cyclic error correction keeps the average of its slopes at 1 to prevent time drift. This keeps the time neutral to first order. However, with relative placement errors &epsilon;<sub>i</sub> of the magnets (which sum to zero over a rotation, a property known as circle closure [[12]](#12)), the correct slopes are ${1 \over 1 + &epsilon;_i}$, whose average is approximately 1 plus the average of &epsilon;<sub>i</sub><sup>2</sup>. Forcing that average to 1 thus shortens the time by approximately the average of &epsilon;<sub>i</sub><sup>2</sup>. In the systematic noise test of the Flywheel tester, this results in a time that is 0.014% short.
+The cyclic error correction is time neutral on data that carries the cyclic error it has learned (see [the filtering on systematic noise](#filtering-on-systematic-noise-on-currentdt)). On data without that error, the same corrections add time: on a constant raw *currentDt*, the perfect values are approximately the raw value times $\overline{slope}$ / slope<sub>m</sub>, whose average over the magnets is approximately 1 + mean(&epsilon;<sub>m</sub><sup>2</sup>), so the time grows by a \* mean(&epsilon;<sub>m</sub><sup>2</sup>). For the magnet errors of the systematic noise in the tests, a fully learned correction adds 0.031 %. In [`Flywheel.test.ts`](../app/engine/Flywheel.test.ts), a stroke with systematic noise followed by 8.2 s of a constant *currentDt* (Edge_07) ends with a time since start that is 1.15 ms too long, where an inverse regression normalised to an average slope of 1 ends 0.03 ms too long.
 
-Normalising the harmonic mean of the slopes to 1 instead (i.e. the average of ${1 \over slope}$) would be exact for placement errors when *systematicErrorAgressiveness* is 1. As this is a second order effect, it currently has a low priority.
+A correction with a fixed function per magnet can be time neutral either on data that carries the learned error, or on data without it, not on both. We chose the former, as data from the same magnets carries that error. This matters when the cyclic error changes, for example when a missed impulse shifts the magnets, until the correction has learned the new pattern.
+
+### The reliability of a corrected value is not an inverse-variance weight
+
+The regressions use the [reliability of a corrected value](#reliability-of-a-corrected-value) as its weight. For least squares, the consistent weight would be the inverse of the variance of that value, relative to that of a value without correction error: &sigma;<sup>2</sup> / (&sigma;<sup>2</sup> + E), where &sigma;<sup>2</sup> is the variance of the timing noise. The reliability, 1 - E / Var(raw), differs from that:
+
+* it is normalised by the spread of the raw values the magnet has been trained on, which depends on how much the speed of the flywheel varied during training, not on the noise;
+* its error model is incomplete. It treats the perfect values from the drag line as exact, while the error of the drag line is common to all magnets and changes between recoveries. It leaves out the uncertainty of the averaged slopes and intercepts, and the factor $\overline{slope}^2$ in the variance of the inverted value. And it treats the datapoints of a recovery as independent, while they share one drag line;
+* it switches from 1 to its calculated value when the last magnet passes the 95 % condition, which makes the weights jump;
+* its calibration is only shown in the steady state with random noise, and outside the testers. While learning, it overstates the error 2 to 6 times, and in the feedback-loop test of [`CyclicErrorFilter.test.ts`](../app/engine/utils/CyclicErrorFilter.test.ts) it understates it (0.294 predicted against 0.408 actual).
+
+The calibration should be measured in [`CyclicErrorFilter.test.ts`](../app/engine/utils/CyclicErrorFilter.test.ts) itself, in tests where the true *currentDt* is known and the drag line isn't biased, like Recoveries_02 and Recoveries_04.
+
+### Ties in the weighted median
+
+On perfectly clean data, all weights are equal, so the weighted median of the Theil–Sen regressors can fall exactly between two values, where it is interpolated on the cumulative weight. A difference in weight of the order of 10<sup>-13</sup>, which rounding alone can cause, then selects one of the two values instead. As a result, results on clean data depend on rounding. In [`Flywheel.test.ts`](../app/engine/Flywheel.test.ts), the total work of Totals_01 deviates -0.48 % or -0.28 % from the theory for two versions of the cyclic error correction whose weights differ by less than 3 \* 10<sup>-14</sup>. With all weights rounded to 10<sup>-9</sup>, both give the same result. With noise, the weights differ more, and the same rounding moves the curves by at most 3 \* 10<sup>-10</sup>. We keep this sensitivity in the tests, as it signals any change in the weights.
 
 ### Using iteration instead of running sums for Theil-Sen Goodness Of Fit
 
@@ -350,3 +480,5 @@ The current implementation thus relies on the iterative approach, despite the ru
 <a id="12">[12]</a> Xiaoyi Wang, Longyuan Xiao, Kunlei Zheng, Chengxiang Zhao, Mingkang Liu, Tianyang Yao, Dongjie Zhu, Gaojie Liang and Zhaoyao Shi, "Self-Calibration Method for Circular Encoders Based on Inertia and a Single Read-Head", Sensors, 24(10), 3069, 2024 <https://doi.org/10.3390/s24103069>
 
 <a id="13">[13]</a> Joannes N. M. de Jong and Barry Wolf, "Automatic encoder calibration", US patent 5,138,564, 1992 <https://patents.google.com/patent/US5138564>
+
+<a id="14">[14]</a> E. C. Fieller, "Some problems in interval estimation", Journal of the Royal Statistical Society, Series B, 16(2), pp. 175-185, 1954 <https://doi.org/10.1111/j.2517-6161.1954.tb00159.x>
