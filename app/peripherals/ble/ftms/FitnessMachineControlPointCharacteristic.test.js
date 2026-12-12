@@ -5,6 +5,7 @@
   Tests for FitnessMachineControlPointCharacteristic FTMS Control Point handling
 */
 import * as assert from 'uvu/assert'
+import NodeBleHost from 'ble-host'
 import log from 'loglevel'
 import { suite } from 'uvu'
 
@@ -185,6 +186,12 @@ test('stopOrPause with control and missing param byte returns invalidParameter',
 test('unsupported opCode returns opCodeNotSupported', () => {
   const { indicated } = callOnWrite(() => {}, Buffer.from([0x11]))
   assert.equal(indicated, expectedResponse(0x11, ResultOpCode.opCodeNotSupported))
+})
+
+test('empty write returns invalid attribute value length without indicating', () => {
+  const { indicated, callbackArg } = callOnWrite(() => {}, Buffer.alloc(0))
+  assert.is(indicated, undefined)
+  assert.equal(callbackArg, NodeBleHost.AttErrors.INVALID_ATTRIBUTE_VALUE_LENGTH)
 })
 
 test.run()

@@ -64,6 +64,13 @@ export class FitnessMachineControlPointCharacteristic {
       properties: ['write', 'indicate'],
       onWrite: (connection, _needsResponse, opCode, callback) => {
         log.debug('FTMS control is called:', opCode)
+        if (opCode.length === 0) {
+          log.warn('FTMS control point received an empty write')
+          callback(NodeBleHost.AttErrors.INVALID_ATTRIBUTE_VALUE_LENGTH)
+
+          return
+        }
+
         const response = this.#onWriteRequest(opCode)
 
         if (this.#characteristic.indicate === undefined) {
