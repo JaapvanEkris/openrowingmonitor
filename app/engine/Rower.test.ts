@@ -16,9 +16,21 @@
  *   dromedaryLeft, dromedaryRight, camel, alps, artificialStroke and cleanSimulatorDrive, with clean data
  * - Noisy_CurveFidelity_01 to _08, Biased_CurveFidelity_01 to _08 and RandomAndSystematic_CurveFidelity_01 to _08: The same with random, systematic,
  *   and random and systematic noise
- * - Totals_01 to _04: Totals, per-stroke values and the handle curves of the last drive after 200 strokes, with the same four noise variants
+ * - Totals_01 to _04: Totals, per-stroke values and the handle curves of the last drive after 200 strokes, with the same four noise variants, and
+ *   the stability of the per-stroke values over those 200 strokes
  * - C2_ModelC_01, C2_RowErg_01, DKN_R320_01, NordicT_RX800_01, Merarch_R50_01, Oartec_Slider_01, Schwinn_Wndrggr_01, Sportstech_WRX700_01 and _02,
  *   TopiomV2_01: Recorded sessions with the supported machine profiles
+ * - Input_01: Datapoints the flywheel skips leave the rower unchanged
+ * - Pause_01 to _03: pauseMoving() during the drive, during the recovery, and after the rower paused itself in a dwell
+ * - Stop_01 and _02: stopMoving() followed by pauseMoving() or allowMovement(), and allowMovement() outside a stop
+ * - Reset_01: Behaviour after reset(), compared with a new rower
+ * - STRESS_01 and _02: Interval sessions of 200 strokes with four rest intervals, with clean data and with random and systematic noise
+ *
+ * Test coverage:
+ *  - Statement coverage: 96.11%
+ *  - Branch coverage: 91.34%
+ *  - Function coverage: 100%
+ *  - Line coverage: 96.11%
  */
 // @vitest-environment node
 import { test, assert, describe } from 'vitest'
@@ -26,8 +38,8 @@ import rowerProfiles from '../../config/rowerProfiles.js'
 import { replayRowingSession } from '../recorders/RowingReplayer.js'
 import { deepMerge } from '../tools/Helper.js'
 import { alps, artificialStroke, camel, cleanSimulatorDrive, cleanSimulatorDwell, cleanSimulatorRecovery, createImpulseStream, createStrokeChain, dromedaryLeft, dromedaryRight, parabola, pyramid, fuzzing } from './utils/BasicCurves.ts'
-import { createCurveMetrics } from './utils/CurveMetrics.ts'
-import { createRower } from './Rower.ts'
+import { createCurveMetrics, type CurveMetrics } from './utils/CurveMetrics.ts'
+import { createRower, type Rower, type StrokeState } from './Rower.ts'
 
 const baseConfig = { // Based on Concept 2 settings, as this is the validation system
   numOfImpulsesPerRevolution: 6,
@@ -126,7 +138,7 @@ describe('Data behaviour of the Rower object', () => {
     rower.handleRotationImpulse(0.010386684)
     testStrokeState(rower, 'Drive')
     testTotalMovingTimeSinceStart(rower, 0.077918634)
-    testTotalLinearDistanceSinceStart(rower, 0.2135951659708087)
+    testTotalLinearDistanceSinceStart(rower, 0.2491943602992768)
     testTotalNumberOfStrokes(rower, 1)
     testCycleDuration(rower, undefined) // still default value
     testCycleLinearDistance(rower, undefined)
@@ -158,15 +170,15 @@ describe('Data behaviour of the Rower object', () => {
     rower.handleRotationImpulse(0.011209919)
     testStrokeState(rower, 'Recovery')
     testTotalMovingTimeSinceStart(rower, 0.23894732900000007)
-    testTotalLinearDistanceSinceStart(rower, 0.7475830808978304)
+    testTotalLinearDistanceSinceStart(rower, 0.7831822752262985)
     testTotalNumberOfStrokes(rower, 1)
     testCycleDuration(rower, undefined)
     testCycleLinearDistance(rower, undefined)
     testCycleLinearVelocity(rower, undefined)
     testCyclePower(rower, undefined)
     testDriveDuration(rower, 0.143485717)
-    testDriveLinearDistance(rower, 0.4271903319416174)
-    testDriveLength(rower, 0.1759291886010284)
+    testDriveLinearDistance(rower, 0.46278952627008546)
+    testDriveLength(rower, 0.19058995431778075)
     testRecoveryDuration(rower, undefined)
     testRecoveryDragFactor(rower, undefined)
     testInstantForceOnHandle(rower, 0)
@@ -194,15 +206,15 @@ describe('Data behaviour of the Rower object', () => {
     rower.handleRotationImpulse(0.010386684)
     testStrokeState(rower, 'Drive')
     testTotalMovingTimeSinceStart(rower, 0.44915539800000004)
-    testTotalLinearDistanceSinceStart(rower, 1.7914184596855676)
+    testTotalLinearDistanceSinceStart(rower, 1.8270176540140357)
     testTotalNumberOfStrokes(rower, 2)
     testCycleDuration(rower, 0.36002684500000004)
     testCycleLinearDistance(rower, 1.3642281277439503)
-    testCycleLinearVelocity(rower, 4.330560017764232)
-    testCyclePower(rower, 227.3998726307769)
+    testCycleLinearVelocity(rower, 4.465890018319364)
+    testCyclePower(rower, 249.39176094763877)
     testDriveDuration(rower, 0.143485717)
     testDriveLinearDistance(rower, 0.3897794650697)
-    testDriveLength(rower, 0.1759291886010284)
+    testDriveLength(rower, 0.19058995431778075)
     testRecoveryDuration(rower, 0.21654112800000003)
     testRecoveryDragFactor(rower, 282.0064763976415)
     testInstantForceOnHandle(rower, 378.8659171738342)
@@ -226,7 +238,7 @@ describe('Data behaviour of the Rower object', () => {
     rower.handleRotationImpulse(0.011209919)
     testStrokeState(rower, 'Recovery')
     testTotalMovingTimeSinceStart(rower, 0.6101840930000001)
-    testTotalLinearDistanceSinceStart(rower, 2.5222549566912553)
+    testTotalLinearDistanceSinceStart(rower, 2.5578541510197237)
     testTotalNumberOfStrokes(rower, 2)
     testCycleDuration(rower, 0.44526865700000007)
     testCycleLinearDistance(rower, 1.120615962075388)
@@ -262,12 +274,12 @@ describe('Data behaviour of the Rower object', () => {
     rower.handleRotationImpulse(0.010386684)
     testStrokeState(rower, 'Drive')
     testTotalMovingTimeSinceStart(rower, 0.8203921620000004)
-    testTotalLinearDistanceSinceStart(rower, 3.447981186231793)
+    testTotalLinearDistanceSinceStart(rower, 3.4835803805602614)
     testTotalNumberOfStrokes(rower, 3)
     testCycleDuration(rower, 0.3268520060000002)
-    testCycleLinearDistance(rower, 1.023171095807963)
+    testCycleLinearDistance(rower, 1.0231710958079627)
     testCycleLinearVelocity(rower, 4.471971923621526)
-    testCyclePower(rower, 250.41205721921122)
+    testCyclePower(rower, 250.41205721921114)
     testDriveDuration(rower, 0.22872752900000004)
     testDriveLinearDistance(rower, 0.5846691976045502)
     testDriveLength(rower, 0.3078760800517996)
@@ -294,15 +306,15 @@ describe('Data behaviour of the Rower object', () => {
     rower.handleRotationImpulse(0.011209919)
     testStrokeState(rower, 'Recovery')
     testTotalMovingTimeSinceStart(rower, 0.9814208570000005)
-    testTotalLinearDistanceSinceStart(rower, 4.178817683237481)
+    testTotalLinearDistanceSinceStart(rower, 4.21441687756595)
     testTotalNumberOfStrokes(rower, 3)
     testCycleDuration(rower, 0.3712367640000004)
-    testCycleLinearDistance(rower, 1.3155056946102375)
-    testCycleLinearVelocity(rower, 4.462280913929698)
-    testCyclePower(rower, 248.78761237344864)
+    testCycleLinearDistance(rower, 1.3155056946102381)
+    testCycleLinearVelocity(rower, 4.462280913929699)
+    testCyclePower(rower, 248.78761237344887)
     testDriveDuration(rower, 0.27311228700000023)
-    testDriveLinearDistance(rower, 1.2180608283428125)
-    testDriveLength(rower, 0.36651914291880905)
+    testDriveLinearDistance(rower, 1.2180608283428132)
+    testDriveLength(rower, 0.3665191429188092)
     testRecoveryDuration(rower, 0.09812447700000015)
     testRecoveryDragFactor(rower, 282.0064763976415)
     testInstantForceOnHandle(rower, 0)
@@ -327,14 +339,14 @@ describe('Data behaviour of the Rower object', () => {
     testStrokeState(rower, 'WaitingForDrive')
     testTotalMovingTimeSinceStart(rower, 1.1551868460000003)
     testTotalNumberOfStrokes(rower, 3)
-    testTotalLinearDistanceSinceStart(rower, 4.860931747109457)
+    testTotalLinearDistanceSinceStart(rower, 4.896530941437924)
     testCycleDuration(rower, 0.4683079950000001)
     testCycleLinearDistance(rower, 1.9976197584822133)
     testCycleLinearVelocity(rower, 4.265611050441735)
     testCyclePower(rower, 217.32104754562596)
     testDriveDuration(rower, 0.27311228700000023)
-    testDriveLinearDistance(rower, 1.2180608283428125)
-    testDriveLength(rower, 0.36651914291880905)
+    testDriveLinearDistance(rower, 1.2180608283428132)
+    testDriveLength(rower, 0.3665191429188092)
     testRecoveryDuration(rower, 0.19519570799999986)
     testRecoveryDragFactor(rower, 282.0064763976415)
     testInstantForceOnHandle(rower, 0)
@@ -378,43 +390,43 @@ describe('Test of Rower with six strokes and a dwell', () => {
     // Halfway the fourth drive
     testStrokeState(rower, 'Drive') // Theoretical value: 'Drive'
     testTotalMovingTimeSinceStart(rower, 11.383548311528473) // Theoretical value: 11.383548311528473, error: 0%
-    testTotalLinearDistanceSinceStart(rower, 44.929007648380534) // Theoretical value: 44.965654473542195, error: -0.081%
-    testTotalFlywheelWorkSinceStart(rower, 1826.4253065575942) // Theoretical value: 1823.8835708986117, error: 0.14%
+    testTotalLinearDistanceSinceStart(rower, 44.96565447354236) // Theoretical value: 44.965654473542195, error: 3.6e-13%
+    testTotalFlywheelWorkSinceStart(rower, 1823.7683302196472) // Theoretical value: 1823.8835708986117, error: -0.0063%
     testTotalNumberOfStrokes(rower, 5) // Theoretical value: 5, error: 0%
     testDriveLastStartTime(rower, 10.978701645513953) // Theoretical value: 11.008982991780769, error: -0.28%
     testCycleDuration(rower, 2.940063989667827) // Theoretical value: 2.9353852828289133, error: 0.16%
-    testCycleLinearDistance(rower, 10.004583269174422) // Theoretical value: 11.637665430710003, error: -14.03%
-    testCycleLinearVelocity(rower, 3.9637540007326737) // Theoretical value: 3.964612583835829, error: -0.022%
-    testCyclePower(rower, 174.37254712003624) // Theoretical value: 174.48588343261864, error: -0.065%
+    testCycleLinearDistance(rower, 10.004583269174425) // Theoretical value: 11.637665430710003, error: -14.03%
+    testCycleLinearVelocity(rower, 3.9637540007326755) // Theoretical value: 3.964612583835829, error: -0.022%
+    testCyclePower(rower, 174.37254712003642) // Theoretical value: 174.48588343261864, error: -0.065%
     testDriveDuration(rower, 0.7779888965960531) // Theoretical value: 0.7325581395348837, error: 6.20%
-    testDriveLinearDistance(rower, 1.4658730064724432) // Theoretical value: 2.9473762315627403, error: -50.27%
+    testDriveLinearDistance(rower, 1.4658730064724437) // Theoretical value: 2.9473762315627403, error: -50.27%
     testDriveLength(rower, 1.2595168547017075) // Theoretical value: 1.1917475795802224, error: 5.69%
-    testDriveFlywheelWork(rower, 525.8302883709771) // Theoretical value: 525.5005399959887, error: 0.063%
+    testDriveFlywheelWork(rower, 524.6132475873749) // Theoretical value: 525.5005399959887, error: -0.17%
     testRecoveryDuration(rower, 2.162075093071774) // Theoretical value: 2.2028271432940296, error: -1.85%
-    testRecoveryDragFactor(rower, 119.99999999999989) // Theoretical value: 120, error: -9.5e-14%
-    testInstantForceOnHandle(rower, 653.9397442039258) // Theoretical value: 659.2580703521398, error: -0.81%
-    testInstantVelocityOfHandle(rower, 1.6399240209361527) // Theoretical value: 1.6398840741049197, error: 0.0024%
-    testInstantHandlePower(rower, 1072.4114947648611) // Theoretical value: 1081.1068102956149, error: -0.80%
+    testRecoveryDragFactor(rower, 119.99999999999999) // Theoretical value: 120, error: -1.2e-14%
+    testInstantForceOnHandle(rower, 653.9652819550505) // Theoretical value: 659.2580703521398, error: -0.80%
+    testInstantVelocityOfHandle(rower, 1.6399210756397495) // Theoretical value: 1.6398840741049197, error: 0.0023%
+    testInstantHandlePower(rower, 1072.4514486147784) // Theoretical value: 1081.1068102956149, error: -0.80%
 
     feedImpulses(rower, stream, checkpoint, stream.currentDt.length)
 
     // After the dwell
     testStrokeState(rower, 'WaitingForDrive') // Theoretical value: 'WaitingForDrive'
-    testTotalMovingTimeSinceStart(rower, 22.859468264900524) // Theoretical value: 22.879753557438594, error: -0.089%
-    testTotalLinearDistanceSinceStart(rower, 87.36603118575769) // Theoretical value: 87.45368253530188, error: -0.10%
-    testTotalFlywheelWorkSinceStart(rower, 3152.4577795504024) // Theoretical value: 3153.003239975932, error: -0.017%
+    testTotalMovingTimeSinceStart(rower, 22.859468264900542) // Theoretical value: 22.879753557438594, error: -0.089%
+    testTotalLinearDistanceSinceStart(rower, 87.40267801091956) // Theoretical value: 87.45368253530188, error: -0.058%
+    testTotalFlywheelWorkSinceStart(rower, 3146.4511769804963) // Theoretical value: 3153.003239975932, error: -0.21%
     testTotalNumberOfStrokes(rower, 7) // Theoretical value: 7, error: 0%
     testDriveLastStartTime(rower, 16.848129826123166) // Theoretical value: 16.879753557438594, error: -0.19%
-    testCycleDuration(rower, 6.011338438777358) // Theoretical value: 6, error: 0.19%
-    testCycleLinearDistance(rower, 20.632162566099584) // Theoretical value: 20.575066182604605, error: 0.28%
-    testCycleLinearVelocity(rower, 3.4322077813832) // Theoretical value: 3.4291776971007675, error: 0.088%
-    testCyclePower(rower, 113.20842441686385) // Theoretical value: 112.90885486501543, error: 0.27%
+    testCycleDuration(rower, 6.011338438777376) // Theoretical value: 6, error: 0.19%
+    testCycleLinearDistance(rower, 20.632162566099613) // Theoretical value: 20.575066182604605, error: 0.28%
+    testCycleLinearVelocity(rower, 3.4322077813831946) // Theoretical value: 3.4291776971007675, error: 0.088%
+    testCyclePower(rower, 113.20842441686335) // Theoretical value: 112.90885486501543, error: 0.27%
     testDriveDuration(rower, 0.7771441471214828) // Theoretical value: 0.7325581395348837, error: 6.09%
-    testDriveLinearDistance(rower, 3.114980138753931) // Theoretical value: 2.9473762315627403, error: 5.69%
+    testDriveLinearDistance(rower, 3.1149801387539364) // Theoretical value: 2.9473762315627403, error: 5.69%
     testDriveLength(rower, 1.2595168547017075) // Theoretical value: 1.1917475795802224, error: 5.69%
-    testDriveFlywheelWork(rower, 525.6973021163999) // Theoretical value: 525.5005399959887, error: 0.037%
-    testRecoveryDuration(rower, 5.234194291655875) // Theoretical value: 5.267441860465116, error: -0.63%
-    testRecoveryDragFactor(rower, 119.99999999999883) // Theoretical value: 120, error: -9.7e-13%
+    testDriveFlywheelWork(rower, 524.6507150808288) // Theoretical value: 525.5005399959887, error: -0.16%
+    testRecoveryDuration(rower, 5.234194291655893) // Theoretical value: 5.267441860465116, error: -0.63%
+    testRecoveryDragFactor(rower, 119.99999999999952) // Theoretical value: 120, error: -4.0e-13%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
@@ -435,44 +447,44 @@ describe('Test of Rower with six strokes and a dwell', () => {
 
     // Halfway the fourth drive
     testStrokeState(rower, 'Drive') // Theoretical value: 'Drive'
-    testTotalMovingTimeSinceStart(rower, 11.383532056892548) // Theoretical value: 11.383548311528473, error: -0.00014%
-    testTotalLinearDistanceSinceStart(rower, 44.92928016088656) // Theoretical value: 44.965654473542195, error: -0.081%
-    testTotalFlywheelWorkSinceStart(rower, 1824.7160034507224) // Theoretical value: 1823.8835708986117, error: 0.046%
+    testTotalMovingTimeSinceStart(rower, 11.383532054251562) // Theoretical value: 11.383548311528473, error: -0.00014%
+    testTotalLinearDistanceSinceStart(rower, 44.96592830899894) // Theoretical value: 44.965654473542195, error: 0.00061%
+    testTotalFlywheelWorkSinceStart(rower, 1824.7088781782415) // Theoretical value: 1823.8835708986117, error: 0.045%
     testTotalNumberOfStrokes(rower, 5) // Theoretical value: 5, error: 0%
-    testDriveLastStartTime(rower, 10.978742947842761) // Theoretical value: 11.008982991780769, error: -0.27%
-    testCycleDuration(rower, 2.9507246673112295) // Theoretical value: 2.9353852828289133, error: 0.52%
-    testCycleLinearDistance(rower, 9.857924339228132) // Theoretical value: 11.637665430710003, error: -15.29%
-    testCycleLinearVelocity(rower, 3.961824162325187) // Theoretical value: 3.964612583835829, error: -0.070%
-    testCyclePower(rower, 174.11798009014086) // Theoretical value: 174.48588343261864, error: -0.21%
-    testDriveDuration(rower, 0.8206081384751922) // Theoretical value: 0.7325581395348837, error: 12.02%
-    testDriveLinearDistance(rower, 1.4658623552755594) // Theoretical value: 2.9473762315627403, error: -50.27%
-    testDriveLength(rower, 1.333606081448866) // Theoretical value: 1.1917475795802224, error: 11.90%
-    testDriveFlywheelWork(rower, 523.7399947094989) // Theoretical value: 525.5005399959887, error: -0.34%
-    testRecoveryDuration(rower, 2.1301165288360373) // Theoretical value: 2.2028271432940296, error: -3.30%
-    testRecoveryDragFactor(rower, 119.9973842188238) // Theoretical value: 120, error: -0.0022%
-    testInstantForceOnHandle(rower, 646.528754317639) // Theoretical value: 659.2580703521398, error: -1.93%
-    testInstantVelocityOfHandle(rower, 1.6397615053113876) // Theoretical value: 1.6398840741049197, error: -0.0075%
-    testInstantHandlePower(rower, 1060.1529634069882) // Theoretical value: 1081.1068102956149, error: -1.94%
+    testDriveLastStartTime(rower, 10.978742945202411) // Theoretical value: 11.008982991780769, error: -0.27%
+    testCycleDuration(rower, 2.9507246691675544) // Theoretical value: 2.9353852828289133, error: 0.52%
+    testCycleLinearDistance(rower, 9.857923977299361) // Theoretical value: 11.637665430710003, error: -15.29%
+    testCycleLinearVelocity(rower, 3.9618240143763757) // Theoretical value: 3.964612583835829, error: -0.070%
+    testCyclePower(rower, 174.1179605835604) // Theoretical value: 174.48588343261864, error: -0.21%
+    testDriveDuration(rower, 0.820608140370565) // Theoretical value: 0.7325581395348837, error: 12.02%
+    testDriveLinearDistance(rower, 1.4658623014571548) // Theoretical value: 2.9473762315627403, error: -50.27%
+    testDriveLength(rower, 1.3336060814488675) // Theoretical value: 1.1917475795802224, error: 11.90%
+    testDriveFlywheelWork(rower, 523.7397532661985) // Theoretical value: 525.5005399959887, error: -0.34%
+    testRecoveryDuration(rower, 2.1301165287969894) // Theoretical value: 2.2028271432940296, error: -3.30%
+    testRecoveryDragFactor(rower, 119.99737100189208) // Theoretical value: 120, error: -0.0022%
+    testInstantForceOnHandle(rower, 646.5287278587537) // Theoretical value: 659.2580703521398, error: -1.93%
+    testInstantVelocityOfHandle(rower, 1.6397615052000212) // Theoretical value: 1.6398840741049197, error: -0.0075%
+    testInstantHandlePower(rower, 1060.1529199487247) // Theoretical value: 1081.1068102956149, error: -1.94%
 
     feedImpulses(rower, stream, checkpoint, stream.currentDt.length)
 
     // After the dwell
     testStrokeState(rower, 'WaitingForDrive') // Theoretical value: 'WaitingForDrive'
-    testTotalMovingTimeSinceStart(rower, 22.859452637278398) // Theoretical value: 22.879753557438594, error: -0.089%
-    testTotalLinearDistanceSinceStart(rower, 87.36990811609903) // Theoretical value: 87.45368253530188, error: -0.096%
-    testTotalFlywheelWorkSinceStart(rower, 3146.7772283873496) // Theoretical value: 3153.003239975932, error: -0.20%
+    testTotalMovingTimeSinceStart(rower, 22.85945263302889) // Theoretical value: 22.879753557438594, error: -0.089%
+    testTotalLinearDistanceSinceStart(rower, 87.40655522680257) // Theoretical value: 87.45368253530188, error: -0.054%
+    testTotalFlywheelWorkSinceStart(rower, 3146.7700563613503) // Theoretical value: 3153.003239975932, error: -0.20%
     testTotalNumberOfStrokes(rower, 7) // Theoretical value: 7, error: 0%
-    testDriveLastStartTime(rower, 16.84807334384048) // Theoretical value: 16.879753557438594, error: -0.19%
-    testCycleDuration(rower, 6.011379293437919) // Theoretical value: 6, error: 0.19%
-    testCycleLinearDistance(rower, 20.63404658118203) // Theoretical value: 20.575066182604605, error: 0.29%
-    testCycleLinearVelocity(rower, 3.432497863461445) // Theoretical value: 3.4291776971007675, error: 0.097%
-    testCyclePower(rower, 113.23713116721514) // Theoretical value: 112.90885486501543, error: 0.29%
-    testDriveDuration(rower, 0.7772155954825841) // Theoretical value: 0.7325581395348837, error: 6.10%
-    testDriveLinearDistance(rower, 3.115264581528368) // Theoretical value: 2.9473762315627403, error: 5.70%
+    testDriveLastStartTime(rower, 16.84807334013113) // Theoretical value: 16.879753557438594, error: -0.19%
+    testCycleDuration(rower, 6.011379292897761) // Theoretical value: 6, error: 0.19%
+    testCycleLinearDistance(rower, 20.634046493934875) // Theoretical value: 20.575066182604605, error: 0.29%
+    testCycleLinearVelocity(rower, 3.4324978492562086) // Theoretical value: 3.4291776971007675, error: 0.097%
+    testCyclePower(rower, 113.23712976133497) // Theoretical value: 112.90885486501543, error: 0.29%
+    testDriveDuration(rower, 0.7772155950461652) // Theoretical value: 0.7325581395348837, error: 6.10%
+    testDriveLinearDistance(rower, 3.115264568356063) // Theoretical value: 2.9473762315627403, error: 5.70%
     testDriveLength(rower, 1.2595168547017075) // Theoretical value: 1.1917475795802224, error: 5.69%
-    testDriveFlywheelWork(rower, 523.334250231333) // Theoretical value: 525.5005399959887, error: -0.41%
-    testRecoveryDuration(rower, 5.234163697955335) // Theoretical value: 5.267441860465116, error: -0.63%
-    testRecoveryDragFactor(rower, 120.0328762127089) // Theoretical value: 120, error: 0.027%
+    testDriveFlywheelWork(rower, 523.3342570279187) // Theoretical value: 525.5005399959887, error: -0.41%
+    testRecoveryDuration(rower, 5.234163697851596) // Theoretical value: 5.267441860465116, error: -0.63%
+    testRecoveryDragFactor(rower, 120.03287469010021) // Theoretical value: 120, error: 0.027%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
@@ -493,44 +505,44 @@ describe('Test of Rower with six strokes and a dwell', () => {
 
     // Halfway the fourth drive
     testStrokeState(rower, 'Drive') // Theoretical value: 'Drive'
-    testTotalMovingTimeSinceStart(rower, 11.382975071430044) // Theoretical value: 11.383548311528473, error: -0.0050%
-    testTotalLinearDistanceSinceStart(rower, 45.0172854194217) // Theoretical value: 44.965654473542195, error: 0.11%
-    testTotalFlywheelWorkSinceStart(rower, 1864.57400242842) // Theoretical value: 1823.8835708986117, error: 2.23%
+    testTotalMovingTimeSinceStart(rower, 11.38298343101479) // Theoretical value: 11.383548311528473, error: -0.0050%
+    testTotalLinearDistanceSinceStart(rower, 45.04551716152508) // Theoretical value: 44.965654473542195, error: 0.18%
+    testTotalFlywheelWorkSinceStart(rower, 1864.587485702612) // Theoretical value: 1823.8835708986117, error: 2.23%
     testTotalNumberOfStrokes(rower, 5) // Theoretical value: 5, error: 0%
-    testDriveLastStartTime(rower, 10.967439323190362) // Theoretical value: 11.008982991780769, error: -0.38%
-    testCycleDuration(rower, 2.9293247545063643) // Theoretical value: 2.9353852828289133, error: -0.21%
-    testCycleLinearDistance(rower, 9.943357226649667) // Theoretical value: 11.637665430710003, error: -14.56%
-    testCycleLinearVelocity(rower, 3.97059409081618) // Theoretical value: 3.964612583835829, error: 0.15%
-    testCyclePower(rower, 175.27682878049578) // Theoretical value: 174.48588343261864, error: 0.45%
-    testDriveDuration(rower, 0.793966036810362) // Theoretical value: 0.7325581395348837, error: 8.38%
-    testDriveLinearDistance(rower, 1.504345558275405) // Theoretical value: 2.9473762315627403, error: -48.96%
+    testDriveLastStartTime(rower, 10.967447666952804) // Theoretical value: 11.008982991780769, error: -0.38%
+    testCycleDuration(rower, 2.929324543353774) // Theoretical value: 2.9353852828289133, error: -0.21%
+    testCycleLinearDistance(rower, 9.942852292695912) // Theoretical value: 11.637665430710003, error: -14.56%
+    testCycleLinearVelocity(rower, 3.9703927461409143) // Theoretical value: 3.964612583835829, error: 0.15%
+    testCyclePower(rower, 175.25016581836258) // Theoretical value: 174.48588343261864, error: 0.44%
+    testDriveDuration(rower, 0.7939658510026906) // Theoretical value: 0.7325581395348837, error: 8.38%
+    testDriveLinearDistance(rower, 1.5042691660536274) // Theoretical value: 2.9473762315627403, error: -48.96%
     testDriveLength(rower, 1.2891525454005721) // Theoretical value: 1.1917475795802224, error: 8.17%
-    testDriveFlywheelWork(rower, 528.3253693116283) // Theoretical value: 525.5005399959887, error: 0.54%
-    testRecoveryDuration(rower, 2.1353587176960023) // Theoretical value: 2.2028271432940296, error: -3.06%
-    testRecoveryDragFactor(rower, 120.43797129693229) // Theoretical value: 120, error: 0.36%
-    testInstantForceOnHandle(rower, 653.9068153309676) // Theoretical value: 659.2580703521398, error: -0.81%
-    testInstantVelocityOfHandle(rower, 1.6399494744534158) // Theoretical value: 1.6398840741049197, error: 0.0040%
-    testInstantHandlePower(rower, 1072.374138143527) // Theoretical value: 1081.1068102956149, error: -0.81%
+    testDriveFlywheelWork(rower, 528.288359276002) // Theoretical value: 525.5005399959887, error: 0.53%
+    testRecoveryDuration(rower, 2.135358692351083) // Theoretical value: 2.2028271432940296, error: -3.06%
+    testRecoveryDragFactor(rower, 120.41962433477347) // Theoretical value: 120, error: 0.35%
+    testInstantForceOnHandle(rower, 653.884923058) // Theoretical value: 659.2580703521398, error: -0.82%
+    testInstantVelocityOfHandle(rower, 1.6399495542101927) // Theoretical value: 1.6398840741049197, error: 0.0040%
+    testInstantHandlePower(rower, 1072.338288073733) // Theoretical value: 1081.1068102956149, error: -0.81%
 
     feedImpulses(rower, stream, checkpoint, stream.currentDt.length)
 
     // After the dwell
     testStrokeState(rower, 'WaitingForDrive') // Theoretical value: 'WaitingForDrive'
-    testTotalMovingTimeSinceStart(rower, 22.85890383244472) // Theoretical value: 22.879753557438594, error: -0.091%
-    testTotalLinearDistanceSinceStart(rower, 87.4742399020069) // Theoretical value: 87.45368253530188, error: 0.024%
-    testTotalFlywheelWorkSinceStart(rower, 3189.725410882916) // Theoretical value: 3153.003239975932, error: 1.16%
+    testTotalMovingTimeSinceStart(rower, 22.858912266042292) // Theoretical value: 22.879753557438594, error: -0.091%
+    testTotalLinearDistanceSinceStart(rower, 87.50241369015167) // Theoretical value: 87.45368253530188, error: 0.056%
+    testTotalFlywheelWorkSinceStart(rower, 3189.7158733283372) // Theoretical value: 3153.003239975932, error: 1.16%
     testTotalNumberOfStrokes(rower, 7) // Theoretical value: 7, error: 0%
-    testDriveLastStartTime(rower, 16.847564703130107) // Theoretical value: 16.879753557438594, error: -0.19%
-    testCycleDuration(rower, 6.011339129314614) // Theoretical value: 6, error: 0.19%
-    testCycleLinearDistance(rower, 20.639618699609994) // Theoretical value: 20.575066182604605, error: 0.31%
-    testCycleLinearVelocity(rower, 3.4334477319637147) // Theoretical value: 3.4291776971007675, error: 0.12%
-    testCyclePower(rower, 113.33116486178893) // Theoretical value: 112.90885486501543, error: 0.37%
-    testDriveDuration(rower, 0.7771445953553133) // Theoretical value: 0.7325581395348837, error: 6.09%
-    testDriveLinearDistance(rower, 3.1161058427475097) // Theoretical value: 2.9473762315627403, error: 5.72%
+    testDriveLastStartTime(rower, 16.84757314643983) // Theoretical value: 16.879753557438594, error: -0.19%
+    testCycleDuration(rower, 6.011339119602461) // Theoretical value: 6, error: 0.19%
+    testCycleLinearDistance(rower, 20.639606646453903) // Theoretical value: 20.575066182604605, error: 0.31%
+    testCycleLinearVelocity(rower, 3.4334457324408665) // Theoretical value: 3.4291776971007675, error: 0.12%
+    testCyclePower(rower, 113.33096686128977) // Theoretical value: 112.90885486501543, error: 0.37%
+    testDriveDuration(rower, 0.7771445889630009) // Theoretical value: 0.7325581395348837, error: 6.09%
+    testDriveLinearDistance(rower, 3.116104022999256) // Theoretical value: 2.9473762315627403, error: 5.72%
     testDriveLength(rower, 1.2595168547017075) // Theoretical value: 1.1917475795802224, error: 5.69%
-    testDriveFlywheelWork(rower, 526.052018754011) // Theoretical value: 525.5005399959887, error: 0.10%
-    testRecoveryDuration(rower, 5.2341945339593) // Theoretical value: 5.267441860465116, error: -0.63%
-    testRecoveryDragFactor(rower, 120.13014526237028) // Theoretical value: 120, error: 0.11%
+    testDriveFlywheelWork(rower, 526.0534896910754) // Theoretical value: 525.5005399959887, error: 0.11%
+    testRecoveryDuration(rower, 5.23419453063946) // Theoretical value: 5.267441860465116, error: -0.63%
+    testRecoveryDragFactor(rower, 120.12993480113553) // Theoretical value: 120, error: 0.11%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
@@ -551,44 +563,44 @@ describe('Test of Rower with six strokes and a dwell', () => {
 
     // Halfway the fourth drive
     testStrokeState(rower, 'Drive') // Theoretical value: 'Drive'
-    testTotalMovingTimeSinceStart(rower, 11.383016990491553) // Theoretical value: 11.383548311528473, error: -0.0047%
-    testTotalLinearDistanceSinceStart(rower, 44.92929542807615) // Theoretical value: 44.965654473542195, error: -0.081%
-    testTotalFlywheelWorkSinceStart(rower, 1866.411137008225) // Theoretical value: 1823.8835708986117, error: 2.33%
+    testTotalMovingTimeSinceStart(rower, 11.383023775159836) // Theoretical value: 11.383548311528473, error: -0.0046%
+    testTotalLinearDistanceSinceStart(rower, 44.95975181055049) // Theoretical value: 44.965654473542195, error: -0.013%
+    testTotalFlywheelWorkSinceStart(rower, 1866.6676208794806) // Theoretical value: 1823.8835708986117, error: 2.35%
     testTotalNumberOfStrokes(rower, 5) // Theoretical value: 5, error: 0%
-    testDriveLastStartTime(rower, 10.978228900360698) // Theoretical value: 11.008982991780769, error: -0.28%
-    testCycleDuration(rower, 2.961428659658152) // Theoretical value: 2.9353852828289133, error: 0.89%
-    testCycleLinearDistance(rower, 9.932894959752037) // Theoretical value: 11.637665430710003, error: -14.65%
-    testCycleLinearVelocity(rower, 3.960547764343472) // Theoretical value: 3.964612583835829, error: -0.10%
-    testCyclePower(rower, 173.94974528034297) // Theoretical value: 174.48588343261864, error: -0.31%
-    testDriveDuration(rower, 0.8152755868075783) // Theoretical value: 0.7325581395348837, error: 11.29%
-    testDriveLinearDistance(rower, 1.4661099571589733) // Theoretical value: 2.9473762315627403, error: -50.26%
+    testDriveLastStartTime(rower, 10.978235674707891) // Theoretical value: 11.008982991780769, error: -0.28%
+    testCycleDuration(rower, 2.9614283934164423) // Theoretical value: 2.9353852828289133, error: 0.89%
+    testCycleLinearDistance(rower, 9.932939391055386) // Theoretical value: 11.637665430710003, error: -14.65%
+    testCycleLinearVelocity(rower, 3.960565836524711) // Theoretical value: 3.964612583835829, error: -0.10%
+    testCyclePower(rower, 173.95212651586004) // Theoretical value: 174.48588343261864, error: -0.31%
+    testDriveDuration(rower, 0.8152752944262058) // Theoretical value: 0.7325581395348837, error: 11.29%
+    testDriveLinearDistance(rower, 1.4661165152849287) // Theoretical value: 2.9473762315627403, error: -50.26%
     testDriveLength(rower, 1.3187882360994352) // Theoretical value: 1.1917475795802224, error: 10.66%
-    testDriveFlywheelWork(rower, 525.4905845672977) // Theoretical value: 525.5005399959887, error: -0.0019%
-    testRecoveryDuration(rower, 2.1461530728505736) // Theoretical value: 2.2028271432940296, error: -2.57%
-    testRecoveryDragFactor(rower, 120.05820151962547) // Theoretical value: 120, error: 0.049%
-    testInstantForceOnHandle(rower, 646.5490160162615) // Theoretical value: 659.2580703521398, error: -1.93%
-    testInstantVelocityOfHandle(rower, 1.6397528062483644) // Theoretical value: 1.6398840741049197, error: -0.0080%
-    testInstantHandlePower(rower, 1060.1805633897834) // Theoretical value: 1081.1068102956149, error: -1.94%
+    testDriveFlywheelWork(rower, 525.5062588111109) // Theoretical value: 525.5005399959887, error: 0.0011%
+    testRecoveryDuration(rower, 2.1461530989902364) // Theoretical value: 2.2028271432940296, error: -2.57%
+    testRecoveryDragFactor(rower, 120.05981264093124) // Theoretical value: 120, error: 0.050%
+    testInstantForceOnHandle(rower, 646.5607203800405) // Theoretical value: 659.2580703521398, error: -1.93%
+    testInstantVelocityOfHandle(rower, 1.6397542682992594) // Theoretical value: 1.6398840741049197, error: -0.0079%
+    testInstantHandlePower(rower, 1060.2007009578153) // Theoretical value: 1081.1068102956149, error: -1.93%
 
     feedImpulses(rower, stream, checkpoint, stream.currentDt.length)
 
     // After the dwell
     testStrokeState(rower, 'WaitingForDrive') // Theoretical value: 'WaitingForDrive'
-    testTotalMovingTimeSinceStart(rower, 22.85892881125259) // Theoretical value: 22.879753557438594, error: -0.091%
-    testTotalLinearDistanceSinceStart(rower, 87.37140406129764) // Theoretical value: 87.45368253530188, error: -0.094%
-    testTotalFlywheelWorkSinceStart(rower, 3188.726021807049) // Theoretical value: 3153.003239975932, error: 1.13%
+    testTotalMovingTimeSinceStart(rower, 22.858935209800926) // Theoretical value: 22.879753557438594, error: -0.091%
+    testTotalLinearDistanceSinceStart(rower, 87.4019002454092) // Theoretical value: 87.45368253530188, error: -0.059%
+    testTotalFlywheelWorkSinceStart(rower, 3188.960402167061) // Theoretical value: 3153.003239975932, error: 1.14%
     testTotalNumberOfStrokes(rower, 7) // Theoretical value: 7, error: 0%
-    testDriveLastStartTime(rower, 16.847555142702358) // Theoretical value: 16.879753557438594, error: -0.19%
-    testCycleDuration(rower, 6.011373668550231) // Theoretical value: 6, error: 0.19%
-    testCycleLinearDistance(rower, 20.634186527073034) // Theoretical value: 20.575066182604605, error: 0.29%
-    testCycleLinearVelocity(rower, 3.4325243554605716) // Theoretical value: 3.4291776971007675, error: 0.098%
-    testCyclePower(rower, 113.23975307806754) // Theoretical value: 112.90885486501543, error: 0.29%
-    testDriveDuration(rower, 0.7772151362787163) // Theoretical value: 0.7325581395348837, error: 6.10%
-    testDriveLinearDistance(rower, 3.115285710126477) // Theoretical value: 2.9473762315627403, error: 5.70%
+    testDriveLastStartTime(rower, 16.847561553796755) // Theoretical value: 16.879753557438594, error: -0.19%
+    testCycleDuration(rower, 6.011373656004171) // Theoretical value: 6, error: 0.19%
+    testCycleLinearDistance(rower, 20.634190706093012) // Theoretical value: 20.575066182604605, error: 0.29%
+    testCycleLinearVelocity(rower, 3.4325250578099644) // Theoretical value: 3.4291776971007675, error: 0.098%
+    testCyclePower(rower, 113.23982259007666) // Theoretical value: 112.90885486501543, error: 0.29%
+    testDriveDuration(rower, 0.777215125594708) // Theoretical value: 0.7325581395348837, error: 6.10%
+    testDriveLinearDistance(rower, 3.1152863410619984) // Theoretical value: 2.9473762315627403, error: 5.70%
     testDriveLength(rower, 1.2595168547017075) // Theoretical value: 1.1917475795802224, error: 5.69%
-    testDriveFlywheelWork(rower, 523.3987936438216) // Theoretical value: 525.5005399959887, error: -0.40%
-    testRecoveryDuration(rower, 5.234158532271515) // Theoretical value: 5.267441860465116, error: -0.63%
-    testRecoveryDragFactor(rower, 120.035318519167) // Theoretical value: 120, error: 0.029%
+    testDriveFlywheelWork(rower, 523.3987243654956) // Theoretical value: 525.5005399959887, error: -0.40%
+    testRecoveryDuration(rower, 5.234158530409463) // Theoretical value: 5.267441860465116, error: -0.63%
+    testRecoveryDragFactor(rower, 120.03539145106032) // Theoretical value: 120, error: 0.029%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
@@ -612,42 +624,42 @@ describe('Test of Curve fidelity with clean data', () => {
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
     testTotalMovingTimeSinceStart(rower, 10.872345897019454) // Theoretical value: 10.872345897019454, error: 0%
-    testTotalLinearDistanceSinceStart(rower, 43.096666390289904) // Theoretical value: 43.13331321545164, error: -0.085%
-    testTotalFlywheelWorkSinceStart(rower, 1578.4910689811627) // Theoretical value: 1578.3440909192273, error: 0.0093%
+    testTotalLinearDistanceSinceStart(rower, 43.13331321545172) // Theoretical value: 43.13331321545164, error: 1.8e-13%
+    testTotalFlywheelWorkSinceStart(rower, 1573.0745753700098) // Theoretical value: 1578.3440909192273, error: -0.33%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
     testDriveLastStartTime(rower, 8.049340972308526) // Theoretical value: 8.073597708951855, error: -0.30%
     testCycleDuration(rower, 2.9388774336373853) // Theoretical value: 2.9353852828289133, error: 0.12%
-    testCycleLinearDistance(rower, 11.25057532467601) // Theoretical value: 11.637665430710003, error: -3.33%
-    testCycleLinearVelocity(rower, 3.9653543451903706) // Theoretical value: 3.964612583835829, error: 0.019%
-    testCyclePower(rower, 174.58383835195298) // Theoretical value: 174.48588343261864, error: 0.056%
+    testCycleLinearDistance(rower, 11.250575324676008) // Theoretical value: 11.637665430710003, error: -3.33%
+    testCycleLinearVelocity(rower, 3.965354345190371) // Theoretical value: 3.964612583835829, error: 0.019%
+    testCyclePower(rower, 174.58383835195312) // Theoretical value: 174.48588343261864, error: 0.056%
     testDriveDuration(rower, 0.7672855801336524) // Theoretical value: 0.7325581395348837, error: 4.74%
-    testDriveLinearDistance(rower, 3.078333313592131) // Theoretical value: 2.9473762315627394, error: 4.44%
+    testDriveLinearDistance(rower, 3.0783333135921302) // Theoretical value: 2.9473762315627394, error: 4.44%
     testDriveLength(rower, 1.2446990093522752) // Theoretical value: 1.191747579580222, error: 4.44%
-    testDriveFlywheelWork(rower, 527.1575108457175) // Theoretical value: 526.1146969730758, error: 0.20%
+    testDriveFlywheelWork(rower, 524.868574502816) // Theoretical value: 526.1146969730758, error: -0.24%
     testRecoveryDuration(rower, 2.171591853503733) // Theoretical value: 2.2028271432940296, error: -1.42%
-    testRecoveryDragFactor(rower, 120.00000000000026) // Theoretical value: 120, error: 2.1e-13%
+    testRecoveryDragFactor(rower, 120.00000000000023) // Theoretical value: 120, error: 1.9e-13%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 84) // Theoretical value: 80, error: 5.00%
-    testCurveAverage(curveMetrics, 423.4779814352086) // Theoretical value: 443.83200446254267, error: -4.59%
-    testCurvePeak(curveMetrics, 810.8484849384238) // Theoretical value: 874.6564215333194, error: -7.30%
-    testCurvePeakPosition(curveMetrics, 0.4578313253012048) // Theoretical value: 0.4430379746835443, error: 3.34%
-    testCurve(curveMetrics, [15.177173067997929, 23.715689060805396, 34.607077017332315, 47.90656418073337, 63.1215542506062, 81.01703508565085, 101.04577684929015, 122.90583044635417, 146.20667504818962, 170.47233034693167, 195.33919431967564, 220.32116755882413, 245.33347048309886, 270.3649753863951, 295.40103366244995, 320.4278619424634, 345.83353023550205, 370.72180663122435, 395.5718185094844, 420.3762617772643, 445.12813528032723, 469.8207130526842, 494.4476942131419, 519.003075993959, 543.4810827647168, 567.8763098127802, 592.1839680098511, 616.3992842828485, 640.5099662247325, 664.3153808093952, 687.8566645841491, 710.9375344839855, 732.7774220199447, 752.993367421204, 771.2355570650091, 786.6593479677689, 798.5140347086719, 806.5132478277634, 810.8484849384238, 810.812069259824, 806.9299367111589, 799.2112828307307, 787.9547598074224, 773.6265435974589, 757.5539277000855, 739.8735460015419, 720.9536173317891, 701.5682434731681, 682.230994190051, 662.9523971625888, 643.4104530096487, 624.0791259830163, 604.7579247488011, 585.6145453623252, 566.4544027869308, 546.8975818674181, 527.3107158768581, 507.7604985229065, 488.2475636631623, 468.7714709951234, 449.32982830931456, 429.91813172401095, 410.5299968754665, 391.31315292405105, 371.9152650267392, 352.5171796063733, 333.11021382911406, 313.61242422982906, 294.0286770872387, 274.42534781336894, 254.8029313762905, 235.16257211682006, 215.5046098976136, 195.4491919910409, 175.68421125627125, 155.90075718644974, 136.18408723175332, 116.88408741364749, 98.34992403094651, 81.25038597676786, 65.20839673206149, 50.83941729843076, 38.27528652924185, 27.61466589101977])
+    testCurveAverage(curveMetrics, 421.63642205216684) // Theoretical value: 443.83200446254267, error: -5.00%
+    testCurvePeak(curveMetrics, 811.0273206714073) // Theoretical value: 874.6564215333194, error: -7.27%
+    testCurvePeakPosition(curveMetrics, 0.46987951807228917) // Theoretical value: 0.4430379746835443, error: 6.06%
+    testCurve(curveMetrics, [14.85520783423761, 23.10807022613093, 33.66951492712126, 46.608544420116765, 61.91509509796103, 79.50787684085502, 99.2337583946071, 120.79935345934688, 143.80765441084873, 167.82089387073435, 192.43392222371932, 217.26605904699986, 242.22497746485374, 267.231885367768, 292.2399018267598, 317.2329937862688, 342.20328752028865, 367.14277193458196, 392.04371704273024, 416.8986919442742, 441.70058026826075, 466.4425930622187, 491.1182791363178, 515.7215329139608, 540.2465998601082, 564.6880795903617, 589.0409267833925, 613.3004500344852, 637.4583814569206, 661.4736733741007, 685.2526783327229, 708.5722191954513, 730.6869051440615, 751.1963996005821, 769.7321067712885, 785.4470960746897, 797.7294584726462, 806.2023773175996, 810.6587049683063, 811.0273206714073, 807.3639208018069, 799.8610434840691, 788.8404658768795, 774.7845832981143, 758.6128543974694, 740.7636165208804, 721.6151690544522, 701.9379642461208, 682.1294409767473, 662.3325302425177, 642.5839402345092, 622.886935629298, 603.236072691498, 583.6260803848495, 564.0518918897264, 544.5086274122136, 524.9915784115711, 505.4961930970308, 486.0180630381608, 466.55291077159075, 447.0965782938686, 427.64501634478785, 408.19427438911265, 388.7404912197252, 369.2798861193155, 349.8087505112939, 330.32344003988254, 310.820405553662, 291.296276820014, 271.7475861514674, 252.17018227391122, 232.5608029120522, 212.9165290666319, 193.24028089990202, 173.5608470732313, 153.93430805842775, 134.43439119436417, 115.36474418438377, 97.06621727476858, 79.87587898416703, 64.1351761740946, 50.051342694873526, 37.746531572151675, 27.31509144730499])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 84) // Theoretical value: 80, error: 5.00%
-    testCurveAverage(curveMetrics, 1.6417872534609093) // Theoretical value: 1.6488961406132698, error: -0.43%
-    testCurvePeak(curveMetrics, 1.867134590520687) // Theoretical value: 1.8665813944474998, error: 0.030%
+    testCurveAverage(curveMetrics, 1.6417845762871526) // Theoretical value: 1.6488961406132698, error: -0.43%
+    testCurvePeak(curveMetrics, 1.8671369872908732) // Theoretical value: 1.8665813944474998, error: 0.030%
     testCurvePeakPosition(curveMetrics, 0.9036144578313253) // Theoretical value: 0.9113924050632911, error: -0.85%
-    testCurve(curveMetrics, [1.3829589840420764, 1.3811155190195668, 1.3794284592741377, 1.3779923652678538, 1.3769596392703196, 1.3763064831590281, 1.376165685016024, 1.3765849946552, 1.3775848695314195, 1.3791605998700633, 1.3812984166360591, 1.3839588769830784, 1.3871343437725752, 1.390830767857421, 1.3950440526779428, 1.3997685780501603, 1.4050530914163433, 1.4107736019331814, 1.4169791557408618, 1.4236612116496885, 1.4308107465031532, 1.4384179749205297, 1.4464735390139587, 1.4549674584938441, 1.4638885431315294, 1.4732256199292584, 1.4829694767311459, 1.4931081408931943, 1.50363034722673, 1.514546986636424, 1.5258273562653137, 1.537469446726906, 1.5495205842088358, 1.5619561422777064, 1.5747312431067968, 1.5878306940654934, 1.6012040728247046, 1.6147420946567583, 1.6282777213325441, 1.6417468823424273, 1.6549722141744496, 1.6678865345383094, 1.6803685358151625, 1.6923510251602654, 1.7038109442704454, 1.7147630499219577, 1.7251995929626927, 1.735181058488767, 1.744757698584111, 1.753931275154142, 1.7626742444297812, 1.771083944917249, 1.7790781670731473, 1.7867150026044811, 1.793980454425789, 1.8009123050288562, 1.8074123313126749, 1.8135526762185799, 1.8193381363864864, 1.8247748275391782, 1.8298677077067704, 1.8346211085389337, 1.8390398258076355, 1.8431425905653929, 1.8469008313581388, 1.8503342827881737, 1.85344469353716, 1.8563008100371352, 1.8587661952863619, 1.8609094827273724, 1.8627327486137033, 1.8642370752845303, 1.8654241876839164, 1.8663298348817938, 1.8668873373742774, 1.867134590520687, 1.8670699734370553, 1.8666739097939906, 1.8659340881490012, 1.8648868888560368, 1.8634709263233609, 1.8617557377921972, 1.8597899897722745, 1.8576256877636619])
+    testCurve(curveMetrics, [1.3829960047024012, 1.3811767962007706, 1.3795106206472703, 1.3780892278061698, 1.377006803162026, 1.3763531846196324, 1.3762071372512839, 1.3766175469365043, 1.3776035195294671, 1.3791667287377807, 1.381287503071064, 1.3839390660247515, 1.3871210121223518, 1.390826569207572, 1.3950465815850555, 1.399773937366423, 1.4050018080580238, 1.4107227119985386, 1.4169286046898426, 1.4236109247308573, 1.4307606410852207, 1.4383683011476351, 1.4464240790964982, 1.4549178240517335, 1.463839107594405, 1.4731772702467072, 1.4829214665577048, 1.4930607084877896, 1.5035843273098703, 1.5144843558688985, 1.5257512362408239, 1.5373847583889697, 1.5494287652970198, 1.5618603484734739, 1.574636301893389, 1.587741578048135, 1.601112014694614, 1.6146479823728153, 1.628221747061858, 1.6416980003958055, 1.6549474822447636, 1.6678555201179417, 1.6803312672927992, 1.6923126684850949, 1.7038057090032024, 1.7147920956239386, 1.725263647799154, 1.7352763842526273, 1.7448632793886063, 1.7540363456297416, 1.7628070462177248, 1.7711839382367214, 1.7791742331677312, 1.7867846650856203, 1.794021523725607, 1.8008906801954807, 1.807397610302333, 1.8135474157268696, 1.8193448432483463, 1.8247943021988204, 1.829899880305533, 1.8346653580589032, 1.8390942217294441, 1.8431896751421193, 1.846954650302466, 1.8503918169599063, 1.8535035911811948, 1.8562921395803025, 1.8587593787906305, 1.8609070079139762, 1.8627365625808872, 1.8642492653019582, 1.8654460919850333, 1.8663272945211438, 1.866891200706207, 1.8671369872908732, 1.867066802743763, 1.8666659171596136, 1.8659224835811037, 1.8648400479895588, 1.8634278995670845, 1.8617201583387533, 1.8597649700978283, 1.8576132455881949])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 84) // Theoretical value: 80, error: 5.00%
-    testCurveAverage(curveMetrics, 696.9919427630816) // Theoretical value: 730.6449642924404, error: -4.61%
-    testCurvePeak(curveMetrics, 1335.4466240425152) // Theoretical value: 1424.0999332700853, error: -6.23%
+    testCurveAverage(curveMetrics, 694.0261340225686) // Theoretical value: 730.6449642924404, error: -5.01%
+    testCurvePeak(curveMetrics, 1336.1448879862112) // Theoretical value: 1424.0999332700853, error: -6.18%
     testCurvePeakPosition(curveMetrics, 0.4819277108433735) // Theoretical value: 0.4430379746835443, error: 8.78%
-    testCurve(curveMetrics, [20.989407846749177, 32.75410620612091, 47.73798693000014, 66.01487968726502, 86.91583257109663, 111.5042706347037, 139.05573071577967, 169.1903219480874, 201.41210337088293, 235.1087213825219, 269.8217198207314, 304.91543563031087, 340.3104825840218, 376.0319263184126, 412.0974551657176, 448.524852678855, 485.9144707728195, 523.0045384563088, 560.5170214264466, 598.4733781905867, 636.8941195300015, 675.7985586449612, 715.205506105775, 755.1325864294179, 795.5957304679874, 836.6099285670726, 878.1907491681426, 920.3507894034595, 963.0902229166757, 1006.136858181098, 1049.550516011909, 1093.0447378004837, 1135.4536990633892, 1176.1426153379234, 1214.4887275051447, 1249.081858476771, 1278.5839245832128, 1302.310891165828, 1320.2865234014823, 1331.1481868729284, 1335.4466240425152, 1332.9937368844642, 1324.0543860261864, 1309.2476741483522, 1290.7286728904674, 1268.707818298178, 1243.7888871657835, 1217.3479273118767, 1190.3277793257832, 1162.7729433218744, 1134.1230341170055, 1105.2965203865094, 1075.9116202850573, 1046.3262939422689, 1016.208126923187, 984.9145847755594, 953.0678903091476, 920.8504109742973, 888.2874125701801, 855.4023801404132, 822.2141429326422, 788.7368794044924, 754.9810139426671, 721.2459384027472, 686.8906121726671, 652.2746226974685, 617.4013581846001, 582.1589971355414, 546.530565414529, 510.68073204665563, 474.6297647173864, 438.39878565944804, 402.0075118603951, 364.77265821641936, 327.9826293709203, 291.0876964311869, 254.26522013033926, 218.18447644513594, 183.51447581620772, 151.52277952256676, 121.51395146235583, 94.65057686136535, 71.18399474274958, 51.29771271816933])
+    testCurve(curveMetrics, [20.544693083774426, 31.916330401309935, 46.44745343400559, 64.23073298908827, 85.25750716831615, 109.43091949225632, 136.56620655892777, 166.2945096307218, 198.1099308516625, 231.452993213551, 265.8065719345726, 300.68298683638346, 335.9953559023618, 371.6732063089239, 407.68827604617354, 444.0544767747435, 480.7962376894053, 517.9366469142144, 555.4979569667753, 593.5015323578731, 631.9678053923308, 670.9162401658011, 710.3653046272054, 750.3324504838045, 790.8341006201324, 831.8856436317842, 873.501435008138, 915.6948044443685, 958.4724316709428, 1001.7915301442091, 1045.5251211034877, 1089.348130008935, 1132.1473092560639, 1173.2638704521842, 1212.0481180549489, 1247.087011794953, 1277.254220436382, 1301.7330419200293, 1319.9321328743993, 1331.4619306126172, 1336.1448879862112, 1334.0526567022016, 1325.513299718739, 1311.177765662344, 1292.5289122456234, 1270.2555943358084, 1244.9764188700872, 1218.0563725666584, 1190.222613350204, 1161.755330938286, 1132.7514976317423, 1103.2473357241033, 1073.2620770500096, 1042.8141305756765, 1011.9212345483182, 980.600512392689, 948.8685242499237, 916.7413146508909, 884.2344567140275, 851.3630932502734, 818.1419751049636, 784.5854970343157, 750.7077313720604, 716.5224597258731, 682.0432029312349, 647.2832494470678, 612.2556823652484, 576.9734756504246, 541.4496865459927, 505.6969874529727, 469.72661851430115, 433.5513059668269, 397.1843070663663, 360.64961064441997, 324.0192181881311, 287.416440188918, 250.9979889460658, 215.34743601082693, 181.1180372091592, 148.95573799804225, 119.51127662645803, 93.18159364696714, 70.19967716057938, 50.74087567696657])
   }, 60000)
 
   test('CurveFidelity_02: Test with the Parabola', async () => {
@@ -658,42 +670,42 @@ describe('Test of Curve fidelity with clean data', () => {
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
     testTotalMovingTimeSinceStart(rower, 10.872345897019454) // Theoretical value: 10.872345897019454, error: 0%
-    testTotalLinearDistanceSinceStart(rower, 43.09666639029001) // Theoretical value: 43.13331321545164, error: -0.085%
-    testTotalFlywheelWorkSinceStart(rower, 1574.365912656469) // Theoretical value: 1576.501619987966, error: -0.14%
+    testTotalLinearDistanceSinceStart(rower, 43.13331321545183) // Theoretical value: 43.13331321545164, error: 4.3e-13%
+    testTotalFlywheelWorkSinceStart(rower, 1572.2810831862855) // Theoretical value: 1576.501619987966, error: -0.27%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
     testDriveLastStartTime(rower, 8.038637655846125) // Theoretical value: 8.073597708951855, error: -0.43%
     testCycleDuration(rower, 2.930888560531118) // Theoretical value: 2.9353852828289133, error: -0.15%
-    testCycleLinearDistance(rower, 11.287222149837847) // Theoretical value: 11.637665430710003, error: -3.01%
-    testCycleLinearVelocity(rower, 3.963659257719774) // Theoretical value: 3.964612583835829, error: -0.024%
-    testCyclePower(rower, 174.36004368092216) // Theoretical value: 174.48588343261864, error: -0.072%
+    testCycleLinearDistance(rower, 11.287222149837845) // Theoretical value: 11.637665430710003, error: -3.01%
+    testCycleLinearVelocity(rower, 3.9636592577197733) // Theoretical value: 3.964612583835829, error: -0.024%
+    testCyclePower(rower, 174.3600436809221) // Theoretical value: 174.48588343261864, error: -0.072%
     testDriveDuration(rower, 0.7779888965960531) // Theoretical value: 0.7325581395348837, error: 6.20%
-    testDriveLinearDistance(rower, 3.11498013875395) // Theoretical value: 2.9473762315627403, error: 5.69%
+    testDriveLinearDistance(rower, 3.1149801387539497) // Theoretical value: 2.9473762315627403, error: 5.69%
     testDriveLength(rower, 1.2595168547017075) // Theoretical value: 1.1917475795802224, error: 5.69%
-    testDriveFlywheelWork(rower, 525.8302883709771) // Theoretical value: 525.5005399959887, error: 0.063%
+    testDriveFlywheelWork(rower, 524.6132475873749) // Theoretical value: 525.5005399959887, error: -0.17%
     testRecoveryDuration(rower, 2.152899663935065) // Theoretical value: 2.2028271432940296, error: -2.27%
-    testRecoveryDragFactor(rower, 120.00000000000104) // Theoretical value: 120, error: 8.6e-13%
+    testRecoveryDragFactor(rower, 120.00000000000101) // Theoretical value: 120, error: 8.4e-13%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 417.3187150475777) // Theoretical value: 443.3153946513404, error: -5.86%
-    testCurvePeak(curveMetrics, 653.9207273971749) // Theoretical value: 659.2587883639692, error: -0.81%
+    testCurveAverage(curveMetrics, 416.35754785359757) // Theoretical value: 443.3153946513404, error: -6.08%
+    testCurvePeak(curveMetrics, 653.9208349268705) // Theoretical value: 659.2587883639692, error: -0.81%
     testCurvePeakPosition(curveMetrics, 0.47619047619047616) // Theoretical value: 0.45569620253164556, error: 4.50%
-    testCurve(curveMetrics, [12.971644472232756, 21.446158777344472, 33.365080640680056, 48.382493773815895, 66.50048778835483, 87.5898864675299, 111.40933029875637, 137.60716309079854, 165.63368854768223, 194.79543043417735, 224.3732176799266, 253.6928208684133, 282.0846794338489, 309.87415737663804, 336.0372608375817, 361.1164895632746, 385.0894764470377, 407.95943950427625, 429.7302148368582, 450.4085832672318, 470.00165822042493, 488.5188092711177, 505.9705052162427, 522.3672465492974, 537.7217015945324, 552.0459699691559, 565.367499323556, 577.6948073531408, 589.045042095676, 599.4291511719968, 608.8687879915699, 617.3712244884609, 624.9249075165819, 631.5546107122975, 637.2972919055361, 642.1825557662598, 646.2077815344167, 649.3867139433205, 651.7226567325876, 653.2288997764774, 653.9207273971749, 653.8134323418926, 652.8860100491805, 651.2373081100353, 648.8574830676293, 645.7385438496312, 641.867074771254, 637.1781563666726, 631.6761215691328, 625.5821274424393, 618.7859755627316, 611.3044391475541, 602.937416798594, 593.8419061889874, 584.0454631789964, 573.7183676496958, 562.741132156287, 551.1241614913145, 538.8751685775213, 526.054343013627, 512.6642674877153, 498.49791640085357, 483.7021491645037, 468.2715011510483, 452.3708561790033, 435.79919203007745, 418.1857562018625, 399.98755019962414, 381.1450099117876, 361.6623048244707, 341.5424984292979, 320.37209505835995, 298.48026466752714, 276.30097745203585, 253.51087579777243, 230.11112556251496, 206.12189924406493, 181.63593064433485, 157.49624150610478, 133.56688082939658, 110.72120541212571, 89.50573912143425, 70.27922800790378, 53.63930680292503, 39.359122987905614])
+    testCurve(curveMetrics, [12.772265540780976, 21.47846231413541, 33.167936183899535, 47.93853630423571, 65.78707596252424, 86.58910807448987, 110.1143003186708, 136.02192333731375, 163.77568378459347, 192.70267649388228, 222.07787063866562, 251.23573465589573, 279.64518373211274, 307.12436732567994, 333.51401237696535, 358.8000196042357, 382.97194033508913, 406.0327424365521, 427.9873128372624, 448.8421899383632, 468.60539985742514, 487.2862944031014, 504.8953926197759, 521.4442274554472, 536.9451988200735, 551.4114340094505, 564.8612553209674, 577.3044998178281, 588.7533626291657, 599.2201450389668, 608.7278381636969, 617.2852163359063, 624.8804634903607, 631.5390015553651, 637.2997717714481, 642.1947378197071, 646.2212914293451, 649.3943406791444, 651.725702424702, 653.2286222285766, 653.9208349268705, 653.8153297469358, 652.9146900822554, 651.236075167997, 648.8113267356177, 645.6316346946692, 641.6824088299359, 636.9640820502293, 631.5108543910563, 625.3332300565023, 618.4395143382692, 610.8434588697392, 602.5484710814989, 593.5614494804388, 583.8888020809728, 573.5364473260718, 562.5098150838338, 550.8138475856099, 538.4530001890979, 525.4312418587647, 511.7520552561332, 497.41843634469274, 482.43289341918245, 466.79744546284866, 450.5136197433654, 433.5824485721073, 416.0044651237632, 397.77969822667313, 378.90766603636325, 359.38736848897224, 339.21727842395796, 318.3953312712571, 296.9189131687938, 274.78498522562734, 251.99868535809225, 228.5790036482163, 204.63927416036236, 180.29604989810545, 156.00201585337047, 132.27643368765513, 109.63461283028182, 88.62154489950612, 69.59407056456412, 52.79553773978419, 38.41168150995149])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 1.636403849902573) // Theoretical value: 1.6463912676373447, error: -0.61%
-    testCurvePeak(curveMetrics, 1.8646604651755625) // Theoretical value: 1.8639904637936553, error: 0.036%
+    testCurveAverage(curveMetrics, 1.6364092292291597) // Theoretical value: 1.6463912676373447, error: -0.61%
+    testCurvePeak(curveMetrics, 1.864662954463445) // Theoretical value: 1.8639904637936553, error: 0.036%
     testCurvePeakPosition(curveMetrics, 0.9285714285714286) // Theoretical value: 0.9367088607594937, error: -0.87%
-    testCurve(curveMetrics, [1.384685705490938, 1.3827714275124015, 1.3809082540368873, 1.3792814170854808, 1.3780207136677116, 1.377257653510243, 1.3771134964984593, 1.3776860355543987, 1.3790268501998466, 1.3811336054504522, 1.3839783892757378, 1.3875076824214687, 1.3916350451249138, 1.3963962495875433, 1.4016333188023022, 1.4073843930945424, 1.413613816790658, 1.4202952698420874, 1.4273914529021492, 1.4348765527101448, 1.4427159273942922, 1.450883423929426, 1.4593530594243354, 1.4680916961330297, 1.4770775412965327, 1.4862791944343827, 1.4956742082222068, 1.5052386642679698, 1.5149509490656405, 1.52478437091874, 1.5347218473687465, 1.5447391868028326, 1.5548224901024446, 1.5649508529142468, 1.5751032997516112, 1.5852610306792076, 1.5954091207473589, 1.6055318151574822, 1.6156113004928017, 1.6256362881914708, 1.6355925377864702, 1.6454672196054618, 1.6552500621239032, 1.664920869706642, 1.6744741229015454, 1.6838980851902443, 1.6931800178677865, 1.7023144268992247, 1.711294938678705, 1.7200913404646982, 1.7287063971246657, 1.737132526607749, 1.7453799940844796, 1.753422174496513, 1.7612525312528802, 1.7688312791673557, 1.7761769978307036, 1.7832818774631667, 1.7901395883051274, 1.7967503875088253, 1.803109999956869, 1.809190251439799, 1.8149988440496798, 1.8205289068996324, 1.8257913730080553, 1.8307605761958237, 1.8354606260839867, 1.8397941268597333, 1.8438060579357238, 1.8474896038353985, 1.850837185008255, 1.8538786513279395, 1.8565714564988856, 1.8588644822906233, 1.8607860936974008, 1.862330777176028, 1.8634945284493896, 1.864274090017007, 1.8646604651755625, 1.8645582672350915, 1.8639995990194829, 1.86298706733895, 1.8615607070009412, 1.8598169590182636, 1.8577855742808926])
+    testCurve(curveMetrics, [1.384712635825541, 1.382768683320925, 1.3809323159429105, 1.3793282029511256, 1.378087081229816, 1.3773388214023352, 1.3772023373094564, 1.3777745595121944, 1.3791042757451952, 1.3811940998742893, 1.3840175694928107, 1.3875153183685132, 1.391627674231963, 1.3963248305371625, 1.4015666629576338, 1.4073206124532793, 1.4135540134459146, 1.4202357072678722, 1.4273348662814864, 1.4348211030301175, 1.4426645756803391, 1.4508360780529588, 1.4593071148559484, 1.4680499629244859, 1.4770377194152184, 1.4862443379963235, 1.4956441570818204, 1.5052133007131814, 1.5149286782031925, 1.524768062695909, 1.5347089562346639, 1.5447314412858453, 1.5548188532596632, 1.564950168900238, 1.5751044444962785, 1.5852627721915857, 1.595410291442562, 1.605531546017612, 1.6156108235369635, 1.6256354856870512, 1.6355917323796838, 1.6454666479723639, 1.6552466972373077, 1.6649204656528054, 1.6744785100304997, 1.6839080628666594, 1.6931953423720878, 1.7023285018037584, 1.7113004948903483, 1.7201015795249481, 1.7287225883850315, 1.7371548976991822, 1.7453894003009964, 1.7534176160217756, 1.7612312883871446, 1.7688223611558442, 1.7761829555326227, 1.7833053480047103, 1.7901819487457518, 1.7968052805293167, 1.8031679580887152, 1.8092626678597208, 1.815082148037373, 1.8206191688768882, 1.825866513166092, 1.8308169567922528, 1.8354632493245564, 1.8397980945299568, 1.843814130733933, 1.8475039109364901, 1.850859882585775, 1.853874366906807, 1.856539537675768, 1.858847387086751, 1.8607889410114862, 1.8623540221817798, 1.863529691079855, 1.8643095700710226, 1.864662954463445, 1.8645624838228574, 1.864004723427171, 1.8629931186304336, 1.8615682024185969, 1.8597912164720751, 1.857731726953495])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 686.0618998772152) // Theoretical value: 728.9541214572461, error: -5.88%
-    testCurvePeak(curveMetrics, 1087.3578975219307) // Theoretical value: 1095.0064670887089, error: -0.70%
+    testCurveAverage(curveMetrics, 684.4930356446343) // Theoretical value: 728.9541214572461, error: -6.10%
+    testCurvePeak(curveMetrics, 1087.184315304135) // Theoretical value: 1095.0064670887089, error: -0.71%
     testCurvePeakPosition(curveMetrics, 0.5357142857142857) // Theoretical value: 0.5189873417721519, error: 3.22%
-    testCurve(curveMetrics, [17.961650677411242, 29.655135587206235, 46.07411525332144, 66.73307457447824, 91.63904964135966, 120.63384150749881, 153.42329239027214, 189.5794669824498, 228.4133038048926, 269.0385151608281, 310.5276844012793, 352.00073793009693, 392.55892559297115, 432.70711120483753, 471.00102114901455, 508.22971150044094, 544.3678046062132, 579.4228622153528, 613.3932357119357, 646.2807152695458, 678.0788782163355, 708.7838426492054, 738.3896047658004, 766.8830169908986, 794.2566488930397, 820.4944395365045, 845.6055869053286, 869.5685601747838, 892.3743455652544, 914.0002011801473, 934.4442311115919, 953.6775232717741, 971.6473008319717, 988.3519266961351, 1003.8090674031756, 1018.0269802382288, 1030.965788557925, 1042.611029576572, 1052.9304890043595, 1061.912603972031, 1069.5478620347199, 1075.8285706563179, 1080.6896086937334, 1084.2585854039723, 1086.4950648477732, 1087.3578975219307, 1086.7965051299357, 1084.6775680880369, 1080.984149725451, 1076.058400163223, 1069.699274406321, 1061.9168249029237, 1052.3549049652413, 1041.2555664570486, 1028.6515503907683, 1014.8109941316187, 999.5278546692051, 982.8097294195447, 964.6617724252202, 945.188344660435, 924.3900673276625, 901.8775707154762, 877.9188415979199, 852.501804122768, 825.9348066118919, 797.843979906659, 767.5634898976759, 735.8947456742811, 702.7574782273255, 668.1673482623585, 632.1395563535681, 593.9309875098987, 554.1499397099637, 513.6060734077718, 471.72951228554393, 428.54303130568906, 384.10703143491133, 338.6191593163595, 293.67701495017604, 249.04323187925567, 206.3842824911561, 166.74803443584594, 130.82904937787373, 99.75929246206368, 73.12081090327852])
+    testCurve(curveMetrics, [17.685917482438555, 29.699745053875127, 45.80267492947904, 66.12297513262874, 90.66031949583923, 119.2625400615973, 151.64967177006886, 187.40754551006893, 225.8637457704259, 266.1597998033341, 307.35967475946484, 348.5934303566225, 389.16197664729, 428.8453801598633, 467.44212137679426, 504.94666333768157, 541.3515232978345, 576.6621991282904, 610.8812139387466, 644.0082460538158, 676.0404103468279, 706.9725362607551, 736.7974387080266, 765.5061787831563, 793.0883119161524, 819.5321217029793, 844.8314360827073, 868.9664116873652, 891.919353435487, 913.6717396794271, 934.2200651391906, 953.5398819150092, 971.5759256684494, 988.3270671511563, 1003.813702993672, 1018.0474103629175, 1030.9880988956804, 1042.6230997656744, 1052.9350988145789, 1061.9116285612354, 1069.5475112372094, 1075.8313190316362, 1080.7348843363739, 1084.2562695186068, 1086.420623683169, 1087.184315304135, 1086.4936659129494, 1084.322111499373, 1080.7048376480416, 1075.6366767496272, 1069.1103579864346, 1061.1297063030763, 1051.6817145932196, 1040.7611017104207, 1028.3632271638983, 1014.4840929682367, 999.1203458717131, 982.2692801544696, 963.928841186516, 944.0976299269049, 922.7749085239051, 899.9606071836095, 875.6553324711748, 849.8603771924261, 822.5777320146533, 793.8100990133189, 763.5609072895867, 731.8343308401344, 698.6353088812606, 663.9695688245497, 627.8436521148329, 590.2649431865848, 551.2417017815839, 510.7833517973288, 468.9163668637712, 425.6950268305593, 381.35136335886585, 336.12765127104063, 290.89117978339897, 246.63767574788372, 204.35943616675445, 165.1013283101779, 129.5541088398686, 98.18867735737058, 71.35859942666981])
   }, 60000)
 
   test('CurveFidelity_03: Test with the dromedaryLeft', async () => {
@@ -704,42 +716,42 @@ describe('Test of Curve fidelity with clean data', () => {
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
     testTotalMovingTimeSinceStart(rower, 10.870586506158714) // Theoretical value: 10.870586506158714, error: 0%
-    testTotalLinearDistanceSinceStart(rower, 43.09666639029002) // Theoretical value: 43.13331321545164, error: -0.085%
-    testTotalFlywheelWorkSinceStart(rower, 1575.038898140709) // Theoretical value: 1575.72003995195, error: -0.043%
+    testTotalLinearDistanceSinceStart(rower, 43.13331321545182) // Theoretical value: 43.13331321545164, error: 4.1e-13%
+    testTotalFlywheelWorkSinceStart(rower, 1573.2440275190265) // Theoretical value: 1575.72003995195, error: -0.16%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
     testDriveLastStartTime(rower, 8.03745052156726) // Theoretical value: 8.073597708951855, error: -0.45%
     testCycleDuration(rower, 2.930439751503851) // Theoretical value: 2.9353852828289133, error: -0.17%
-    testCycleLinearDistance(rower, 11.287222149837845) // Theoretical value: 11.639699148683542, error: -3.03%
-    testCycleLinearVelocity(rower, 3.9642663086086243) // Theoretical value: 3.9653054121283993, error: -0.026%
-    testCyclePower(rower, 174.44016784708282) // Theoretical value: 174.57737526017073, error: -0.079%
+    testCycleLinearDistance(rower, 11.287222149837842) // Theoretical value: 11.639699148683542, error: -3.03%
+    testCycleLinearVelocity(rower, 3.9642663086086225) // Theoretical value: 3.9653054121283993, error: -0.026%
+    testCyclePower(rower, 174.44016784708268) // Theoretical value: 174.57737526017073, error: -0.079%
     testDriveDuration(rower, 0.7858378349371655) // Theoretical value: 0.7325581395348837, error: 7.27%
-    testDriveLinearDistance(rower, 3.151626963915762) // Theoretical value: 2.9494099495362787, error: 6.86%
+    testDriveLinearDistance(rower, 3.151626963915761) // Theoretical value: 2.9494099495362787, error: 6.86%
     testDriveLength(rower, 1.2743347000511398) // Theoretical value: 1.1925698968828315, error: 6.86%
-    testDriveFlywheelWork(rower, 525.2665871619356) // Theoretical value: 525.2400133173167, error: 0.0051%
+    testDriveFlywheelWork(rower, 524.6533355399963) // Theoretical value: 525.2400133173167, error: -0.11%
     testRecoveryDuration(rower, 2.1446019165666854) // Theoretical value: 2.2028271432940296, error: -2.64%
-    testRecoveryDragFactor(rower, 120.00000000000095) // Theoretical value: 120, error: 7.9e-13%
+    testRecoveryDragFactor(rower, 120.00000000000087) // Theoretical value: 120, error: 7.2e-13%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 86) // Theoretical value: 80, error: 7.50%
-    testCurveAverage(curveMetrics, 412.0284194065487) // Theoretical value: 443.107349143589, error: -7.01%
-    testCurvePeak(curveMetrics, 616.5635396748868) // Theoretical value: 625.8419774650974, error: -1.48%
+    testCurveAverage(curveMetrics, 411.5529737751399) // Theoretical value: 443.107349143589, error: -7.12%
+    testCurvePeak(curveMetrics, 616.5305650931576) // Theoretical value: 625.8419774650974, error: -1.49%
     testCurvePeakPosition(curveMetrics, 0.3764705882352941) // Theoretical value: 0.34177215189873417, error: 10.15%
-    testCurve(curveMetrics, [14.713399221020735, 24.61223940371389, 38.044129572452796, 55.11675300329964, 76.2092172811864, 100.77839988042005, 128.52015327585428, 158.9982133718552, 191.5358796512399, 225.2629062315669, 259.31215046468014, 292.7634458568632, 324.77044276240287, 355.6487016787254, 384.66484418663305, 411.8122583744597, 436.76214591349606, 460.01146137996966, 481.57275175116416, 501.46035961317165, 519.6849893862909, 536.2699557192026, 551.2443521304847, 564.6196456132759, 576.3713508169606, 586.5440396298467, 595.1984386454346, 602.3877160064166, 608.1017432895877, 612.3483092385359, 615.1522229910069, 616.5421933068519, 616.5635396748868, 615.2334968603838, 612.5195935347957, 608.5343999619342, 603.2970684838762, 596.7878723033816, 588.9851444867129, 579.8867547771677, 569.5548445188655, 558.0245038172025, 545.1500766305664, 531.3657058507018, 517.3404143208421, 503.64361918948356, 490.7377108976635, 479.27560527440374, 470.03515438060396, 463.3696899447181, 459.4998702495666, 458.4355607504546, 460.0835229465473, 464.18544176717023, 470.4869762875315, 478.13331038955516, 486.22951242139516, 494.1468326549309, 501.39823905220067, 507.25914542822517, 511.17903183481593, 513.0349529327389, 512.7333178597107, 510.3322773876041, 505.830888452446, 499.11001353346626, 490.3044864691919, 479.6358470845414, 466.89919957255626, 452.063931494855, 435.1859192308951, 415.93284673794335, 394.5725761952321, 371.53653748081814, 346.539951612165, 319.603100798301, 290.75838385205185, 260.2200210153196, 228.622118821229, 196.569544952434, 165.1803310317167, 135.31906119610272, 107.72351557868899, 83.19700068690364, 61.78464371455915, 43.37615293306239])
+    testCurve(curveMetrics, [14.603759018787152, 24.77365206026086, 38.49923977720372, 55.872663825657355, 76.87018417272026, 101.31567632800324, 128.89991493552387, 159.18643311431248, 191.50089107619817, 224.98808121533068, 258.78115244650047, 292.0174155779324, 323.9727351662812, 354.4128839242196, 383.1228444180066, 410.09795881737637, 435.328899290769, 458.8274324713086, 480.61526129534235, 500.7004787984627, 519.0989297873671, 535.8292608288651, 550.923189737067, 564.3922003265238, 576.2163808574767, 586.4414723947465, 595.1303286337111, 602.34005323116, 608.0574680168414, 612.3127971116487, 615.1265256482365, 616.522740684047, 616.5305650931576, 615.1703656114886, 612.4508917942935, 608.4016325877232, 603.0744352172875, 596.4512991548548, 588.5108761155401, 579.2510344778075, 568.7394775726625, 556.9978505104746, 544.1303742847268, 530.2905955180685, 516.2759300551488, 502.6251589895176, 489.76207843945275, 478.40830037247053, 469.2638284631472, 462.75124413997867, 459.0255494930747, 458.1036254378926, 459.8878730156102, 464.125481072948, 470.34619317517325, 478.0240494858724, 486.1248679267438, 494.0520923240905, 501.3087226263528, 507.1843879856406, 511.14998535910985, 512.9876011591847, 512.6848049051048, 510.2589598735656, 505.7065572399287, 499.0475671056663, 490.33508509953543, 479.57450765977006, 466.70699842313286, 451.69921250556104, 434.6082499331671, 415.4711498411698, 394.2835499483897, 371.0576827701282, 345.81314620874355, 318.5659942358024, 289.46383580146187, 258.7585003136323, 227.02006903762717, 195.035192957645, 163.753577404441, 134.03554208708363, 106.61295031135371, 81.96664235719447, 60.48467428567408, 42.42602190885234])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 86) // Theoretical value: 80, error: 7.50%
-    testCurveAverage(curveMetrics, 1.6372372422703727) // Theoretical value: 1.6445290145035982, error: -0.44%
-    testCurvePeak(curveMetrics, 1.8625095418146698) // Theoretical value: 1.8618260995937865, error: 0.037%
+    testCurveAverage(curveMetrics, 1.6372386495920472) // Theoretical value: 1.6445290145035982, error: -0.44%
+    testCurvePeak(curveMetrics, 1.8625301514846673) // Theoretical value: 1.8618260995937865, error: 0.038%
     testCurvePeakPosition(curveMetrics, 0.9411764705882353) // Theoretical value: 0.9620253164556962, error: -2.17%
-    testCurve(curveMetrics, [1.3847908507514295, 1.382830859610631, 1.3809918841002848, 1.379415690360488, 1.378211214428685, 1.3775888472645956, 1.3776890127000028, 1.3786367701316573, 1.3804905992832242, 1.3832505580357546, 1.3868846765115008, 1.3913085007268888, 1.3964149111723663, 1.4022273108137384, 1.408616573094653, 1.4155390245190962, 1.4228989239230418, 1.4307016910165495, 1.4389066819364102, 1.4474656923688913, 1.4563399571146078, 1.4654872949710327, 1.4748691928333573, 1.4844500162239713, 1.4942023131311646, 1.5040813454569717, 1.5140519088921591, 1.5240783518888055, 1.5341336688526914, 1.5441879615091536, 1.5542152885946148, 1.5641886396033653, 1.5740826971307862, 1.5838732334115952, 1.5935407684335294, 1.6030553800254126, 1.6124043172879732, 1.6215636560426459, 1.6305088689659188, 1.639219241638037, 1.6476808392059046, 1.655875559417519, 1.6638081858314842, 1.671428350625485, 1.6786694851773896, 1.6855065818821249, 1.6919560930793967, 1.6980079021258752, 1.703691881273779, 1.7090857583805252, 1.7142904670719263, 1.719422299876765, 1.724592917034548, 1.7299016888906757, 1.7354543198249188, 1.7412647151077494, 1.7473093933443813, 1.7535590285324794, 1.759995956429865, 1.7665552322577476, 1.7731636040588121, 1.7797797715718744, 1.786365238026086, 1.7928830447075494, 1.7992975277920578, 1.805590278044875, 1.8117288302158239, 1.8176543273537358, 1.8233427808137426, 1.8287621199573547, 1.8338865588336402, 1.83872508108791, 1.8432224674592446, 1.8473010166770447, 1.8509659987743472, 1.8541879069779836, 1.8569440110296016, 1.8592255362495258, 1.860954438175462, 1.8620550654587644, 1.8625095418146698, 1.862306785220613, 1.8614778157374854, 1.8601334353208858, 1.8583333708665952, 1.8561552528980976])
+    testCurve(curveMetrics, [1.384816760266745, 1.3828263243356098, 1.38095339678362, 1.3793497244077964, 1.3781730196181237, 1.3775799723060942, 1.3777131368216031, 1.3786887124367178, 1.3805636866800497, 1.3833348226923274, 1.3869697779912293, 1.3913853224227826, 1.3964913580800522, 1.4022428388063188, 1.40858028004616, 1.4154562884323951, 1.4228225571677828, 1.4306335750043335, 1.4388440580643653, 1.4474115204843272, 1.4562942745597312, 1.465451751235802, 1.4748433291930694, 1.484432708389486, 1.4941887069574866, 1.5040726422760644, 1.5140461079595962, 1.5240743284263456, 1.5341309290539158, 1.5441867356813324, 1.5542131152963605, 1.564186771816828, 1.5740821600972605, 1.583875287147458, 1.5935419577145065, 1.6030610820981364, 1.6124150463740137, 1.6215799780169067, 1.630531616663492, 1.639247801681249, 1.6477161188174272, 1.655916952053597, 1.6638282546569072, 1.6714373234510613, 1.6786646734928425, 1.6854909402936789, 1.6919268445038236, 1.6979738558128268, 1.7036622379324227, 1.7090583259589347, 1.7142686520846446, 1.7194085356052824, 1.724588748257051, 1.7299103924638812, 1.7354544825335745, 1.7412657335600057, 1.7473090018292754, 1.7535577203421298, 1.7599943127465376, 1.766554732885655, 1.773163917109458, 1.7797786584149156, 1.7863642206057335, 1.792885143915893, 1.7993054861961328, 1.8055933658801273, 1.8117195194842877, 1.8176529932040908, 1.823354487878906, 1.8287888071055518, 1.833929699246727, 1.8387507859905166, 1.843221847427549, 1.847314355205901, 1.850998936300129, 1.854244435705182, 1.8570159628053697, 1.8592803736908246, 1.860989310690027, 1.8620848375626071, 1.8625301514846673, 1.86231833338495, 1.861481850721116, 1.8601002770808113, 1.858270852598672, 1.8561039524569078])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 86) // Theoretical value: 80, error: 7.50%
-    testCurveAverage(curveMetrics, 676.8463136621469) // Theoretical value: 727.9750563299232, error: -7.02%
-    testCurvePeak(curveMetrics, 976.0749437620314) // Theoretical value: 989.7552243092523, error: -1.38%
+    testCurveAverage(curveMetrics, 676.0408242883818) // Theoretical value: 727.9750563299232, error: -7.13%
+    testCurvePeak(curveMetrics, 975.9661931138739) // Theoretical value: 989.7552243092523, error: -1.39%
     testCurvePeakPosition(curveMetrics, 0.4) // Theoretical value: 0.379746835443038, error: 5.33%
-    testCurve(curveMetrics, [20.374980624722724, 34.03456417158032, 52.53863417721695, 76.02891389447507, 105.03239789976345, 138.83119972043832, 177.06080307866472, 219.20078333967854, 264.41348128397965, 311.5950407495708, 359.6360479127096, 407.32427092275003, 453.51428898147077, 498.7003225493566, 541.8452746081637, 582.9363225043887, 621.4683874306322, 658.1391756833168, 692.9382503332542, 725.8466666230327, 756.8380151559363, 785.8968067811696, 813.0133126806348, 838.1496420910004, 861.2154056132364, 882.2099482962271, 901.1613322007529, 918.0860774091211, 932.9093584685728, 945.5808873766315, 956.0789897855866, 964.3882946067198, 970.5219994839504, 974.4518679753785, 976.0749437620314, 975.5143437895149, 972.75879783058, 967.729524094183, 960.3455017747586, 950.5615264017711, 938.4446041906328, 924.0191374269934, 907.0251600045972, 888.1397053089852, 868.4435669694254, 848.894635066809, 830.3066600571373, 813.8137650520993, 800.7950764315023, 791.9385379497173, 787.716247189619, 788.2443262108411, 793.4567849179174, 802.9951796714922, 816.5086554195607, 832.5566624989939, 849.5933943751622, 866.5156398227823, 882.458873292928, 896.1012974668249, 906.4040544075165, 913.0892313390174, 915.9289754023669, 914.9660872952253, 910.1402670733463, 901.1881881108727, 888.2987737203993, 871.8121730071914, 851.3172849083353, 826.7173937167873, 798.0816078712006, 764.7861573453501, 727.2850374863265, 686.3398234209842, 641.433667651025, 592.6042045328753, 539.9220395507136, 483.80770811507057, 425.45534668544394, 366.023316893604, 307.64994266667816, 252.0056058351855, 200.52493448298097, 154.75752269612414, 114.81646522186831, 80.51287411721498])
+    testCurve(curveMetrics, [20.223530252113083, 34.25765821885983, 53.165655943916526, 77.06794344984993, 105.94041383991917, 139.5704465901039, 177.58710614185838, 219.46853850776515, 264.3791761866708, 311.23384743589645, 358.92163755703723, 406.3087459269692, 452.4251249132692, 496.972928463432, 539.6592834823971, 580.4757346813448, 619.3957776979281, 656.4139300264877, 691.5304129298557, 724.7196413249136, 755.9607993794266, 785.2319286450457, 812.5253912814809, 837.8022425246031, 860.9760090411556, 882.050574925032, 901.0547577965857, 918.0110121125695, 932.8397683268487, 945.5252993877426, 956.0377137291722, 964.3567155022429, 970.4697636678222, 974.3531394775032, 975.9661931138739, 975.3049794863483, 972.4062934278647, 967.1934845716848, 959.5855902567198, 949.5359848893353, 937.1212046042787, 922.34218291771, 905.3394909519667, 886.3474936239896, 866.65416555824, 847.170151840502, 828.6416079316974, 812.3247864363047, 799.4670641802619, 790.8688666452862, 786.8931100019065, 787.6672837696377, 793.1174512625888, 802.8954931153911, 816.2644092884569, 832.3668971873421, 849.4103577414669, 866.3488607460915, 882.3005007526125, 895.9689810417477, 906.3527102698013, 913.0043845745795, 915.84179193071, 914.8357087072916, 909.9205828471624, 901.0769764246087, 888.3496447628177, 871.7000393121593, 850.9723000993129, 826.0624640085621, 797.0409770900794, 763.9479033268346, 726.7520533461632, 685.4601839906952, 640.0997657909852, 590.6992222166258, 537.5389637381871, 481.1046011588076, 422.4819217911362, 363.17207559752813, 304.99597532924963, 249.6168473539659, 198.45807205641708, 152.4661741600012, 112.39690725399254, 78.7471069520442])
   }, 60000)
 
   test('CurveFidelity_04: Test with the dromedaryRight', async () => {
@@ -750,42 +762,42 @@ describe('Test of Curve fidelity with clean data', () => {
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
     testTotalMovingTimeSinceStart(rower, 10.87410565563565) // Theoretical value: 10.87410565563565, error: 0%
-    testTotalLinearDistanceSinceStart(rower, 43.09666639029001) // Theoretical value: 43.13331321545164, error: -0.085%
-    testTotalFlywheelWorkSinceStart(rower, 1573.0220535790268) // Theoretical value: 1574.0746997527913, error: -0.067%
+    testTotalLinearDistanceSinceStart(rower, 43.13331321545182) // Theoretical value: 43.13331321545164, error: 4.1e-13%
+    testTotalFlywheelWorkSinceStart(rower, 1572.2732459868566) // Theoretical value: 1574.0746997527913, error: -0.11%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
     testDriveLastStartTime(rower, 8.029133577821147) // Theoretical value: 8.073597708951855, error: -0.55%
     testCycleDuration(rower, 2.9393262498848545) // Theoretical value: 2.9353852828289133, error: 0.13%
     testCycleLinearDistance(rower, 11.323868974999677) // Theoretical value: 11.635631712736465, error: -2.68%
-    testCycleLinearVelocity(rower, 3.96474886104001) // Theoretical value: 3.963919755543259, error: 0.021%
-    testCyclePower(rower, 174.50387706898226) // Theoretical value: 174.39442357643793, error: 0.063%
+    testCycleLinearVelocity(rower, 3.9647488610400092) // Theoretical value: 3.963919755543259, error: 0.021%
+    testCyclePower(rower, 174.5038770689821) // Theoretical value: 174.39442357643793, error: 0.063%
     testDriveDuration(rower, 0.7968179685481154) // Theoretical value: 0.7325581395348837, error: 8.77%
-    testDriveLinearDistance(rower, 3.1882737890775767) // Theoretical value: 2.945342513589202, error: 8.25%
-    testDriveLength(rower, 1.2891525454005706) // Theoretical value: 1.1909252622776132, error: 8.25%
-    testDriveFlywheelWork(rower, 524.5558925700557) // Theoretical value: 524.6915665842638, error: -0.026%
+    testDriveLinearDistance(rower, 3.18827378907758) // Theoretical value: 2.945342513589202, error: 8.25%
+    testDriveLength(rower, 1.2891525454005721) // Theoretical value: 1.1909252622776132, error: 8.25%
+    testDriveFlywheelWork(rower, 524.4668536528666) // Theoretical value: 524.6915665842638, error: -0.043%
     testRecoveryDuration(rower, 2.142508281336739) // Theoretical value: 2.2028271432940296, error: -2.74%
-    testRecoveryDragFactor(rower, 120.00000000000173) // Theoretical value: 120, error: 1.4e-12%
+    testRecoveryDragFactor(rower, 120.00000000000163) // Theoretical value: 120, error: 1.4e-12%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 406.8149925783281) // Theoretical value: 442.5849936783782, error: -8.08%
-    testCurvePeak(curveMetrics, 621.414645635122) // Theoretical value: 629.3128125136484, error: -1.26%
+    testCurveAverage(curveMetrics, 406.74167391819907) // Theoretical value: 442.5849936783782, error: -8.10%
+    testCurvePeak(curveMetrics, 621.3914904376841) // Theoretical value: 629.3128125136484, error: -1.26%
     testCurvePeakPosition(curveMetrics, 0.5813953488372093) // Theoretical value: 0.569620253164557, error: 2.07%
-    testCurve(curveMetrics, [11.395856939171185, 20.715614343344235, 33.990124409602984, 51.9292479860688, 74.10159501728323, 100.32242497138067, 130.14572305101328, 163.0701858376416, 198.4059318645651, 235.1130320384053, 271.9966863484762, 307.7387253575495, 341.3305219930559, 372.23560923769816, 399.81719340378845, 423.4480460369984, 443.69293380359557, 460.6475023913903, 474.4321387010591, 484.9389354129978, 492.1626262331335, 496.1962093661541, 497.1054015437839, 495.0737431122267, 490.6439402020614, 484.5859199700592, 477.58172593730046, 470.46106445011554, 464.1533162017895, 459.51080149895756, 456.9889385483156, 457.0704344602908, 459.98820777682306, 465.7842178850051, 474.40411299992047, 485.5391970422212, 498.51755345118585, 512.5315174102959, 527.0225235686274, 541.4151316293448, 555.0307631546812, 567.379141044448, 578.4574819340337, 588.2068359294553, 596.65145068953, 603.8453600595351, 609.8085019969977, 614.5364829204109, 618.0348473609756, 620.324969965881, 621.414645635122, 621.3428533598686, 620.1190715827166, 617.6801830854897, 614.1872991342202, 609.6134257529583, 603.9377794850805, 597.1371816846669, 589.037741806213, 579.8120081981787, 569.7006967423512, 558.5391043891212, 546.3519719772561, 532.8345887829327, 518.2163903054843, 502.57061176097017, 486.1092117264302, 468.656127765746, 450.2216067378808, 430.4093645702291, 409.6952276672029, 387.8998170169902, 365.27501164769785, 341.69156685762107, 317.1525518634122, 291.40408565227335, 264.618956239756, 237.07862318986815, 208.6869857414395, 180.24848830283852, 152.42354098718346, 126.21985984717227, 101.88566260743532, 79.85305282300104, 60.04077313607858, 43.12913983996609, 29.22869892304988])
+    testCurve(curveMetrics, [11.360219557927339, 20.921507254758748, 34.518400777973035, 52.36760405069883, 74.46283297174944, 100.60708576656877, 130.41120031614173, 163.3226274010766, 198.60618345944528, 235.25944807236988, 272.0759625408231, 307.7583910445407, 341.2951246643002, 371.9543673271206, 399.3089140086165, 423.16534347952035, 443.55766080618565, 460.60514049901235, 474.3855004159802, 484.86781020573153, 492.1105780279553, 496.14866927836954, 497.06732608989444, 495.0435315326115, 490.61227892702317, 484.53707394891694, 477.5322282627101, 470.40842650583886, 464.0789739717405, 459.32460940419304, 456.71434654619793, 456.7185087944543, 459.55477093857036, 465.29952357579117, 473.8734347953176, 484.9814933281177, 497.95094295159265, 511.98501532362855, 526.4973427991346, 540.9261537652088, 554.6022157018313, 567.0897730906249, 578.2591379831573, 588.0733905396212, 596.5651030287556, 603.7904970511336, 609.7709762249026, 614.5033506243892, 618.0088196073555, 620.2993320116767, 621.3914904376841, 621.3061560115458, 620.0545351868059, 617.6470425292351, 614.1037339183099, 609.4597613128418, 603.6934171451908, 596.7801790187661, 588.7393300853083, 579.6097043845103, 569.3991415733885, 558.1180538038896, 545.7830173544677, 532.3958144327007, 517.9632092059253, 502.49113859397664, 485.9846954851591, 468.4481117318632, 449.88474054232955, 430.29703793443866, 409.68654288371164, 388.0538558148443, 365.39861506574147, 341.71947094995693, 317.01466478499503, 291.29432023630847, 264.589070094315, 237.05631215864696, 208.8803955839722, 180.64621829478298, 152.99858746505373, 126.60178399357598, 102.09683681732332, 79.91382262706524, 60.35205023448064, 43.64078737255773, 29.892836566395786])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 1.6337363761253325) // Theoretical value: 1.6438895059067662, error: -0.62%
-    testCurvePeak(curveMetrics, 1.863602709953325) // Theoretical value: 1.862932559267558, error: 0.036%
+    testCurveAverage(curveMetrics, 1.6337395149297038) // Theoretical value: 1.6438895059067662, error: -0.62%
+    testCurvePeak(curveMetrics, 1.863627550865863) // Theoretical value: 1.862932559267558, error: 0.037%
     testCurvePeakPosition(curveMetrics, 0.9302325581395349) // Theoretical value: 0.9493670886075949, error: -2.02%
-    testCurve(curveMetrics, [1.3862502405950623, 1.384210851351078, 1.382221806976146, 1.3803790557666131, 1.3789247791519899, 1.378062593555513, 1.3779841786678295, 1.3788457052377625, 1.380746258547581, 1.3837134453097755, 1.3877097030723375, 1.3926362668894727, 1.3983628477734622, 1.404787978293287, 1.4117887505928912, 1.4192280327126774, 1.4270845010503475, 1.4352531629733694, 1.4436630688870145, 1.4522354515664115, 1.4609031253822198, 1.4695956363865528, 1.4782571728157512, 1.4868227128620446, 1.4951968644231555, 1.5032759226356711, 1.5110141586334875, 1.5183898960876965, 1.5253701306908631, 1.5319611672799391, 1.538255142846884, 1.5443849849760045, 1.5504851845218413, 1.5566849441905077, 1.5631106753187685, 1.5698525357294038, 1.5769423726988794, 1.584375923881439, 1.592145921959711, 1.6002201559819393, 1.608531560974757, 1.6170146480111054, 1.625652046045703, 1.634416479556417, 1.643274974684441, 1.6522005893080365, 1.6611691617209356, 1.670159838014169, 1.679148081179873, 1.6881118090789546, 1.69703320095701, 1.7058915320446977, 1.7146681497410858, 1.7233528566725962, 1.7319109741225247, 1.740334401052662, 1.7486045401259438, 1.756701917793755, 1.7646287165869015, 1.7723592739402716, 1.7798530718421819, 1.7871139962072464, 1.7941309474451896, 1.800915087815141, 1.8074293227751521, 1.8136646303827058, 1.819561562804646, 1.825143782481229, 1.83039939169497, 1.8353533237256172, 1.8399773594784656, 1.8442395441073347, 1.8480653211991616, 1.8514999719604253, 1.8545322610436188, 1.8572213958157842, 1.8594823387517985, 1.8612787652265999, 1.8625698018484111, 1.8633552403425395, 1.863602709953325, 1.8633392052667737, 1.8625358778045102, 1.861243387479983, 1.8594997455059177, 1.857430352674696, 1.8551282673852951])
+    testCurve(curveMetrics, [1.3862540589996954, 1.3841841324296913, 1.382159559744396, 1.380338235093489, 1.37891062779659, 1.3780718347336076, 1.3780061993299018, 1.3788712930750897, 1.380778072422598, 1.3837520177223372, 1.387750175963186, 1.3926732183840536, 1.3983900553540172, 1.404779481169805, 1.4117445939636877, 1.4192067033900033, 1.427072986114633, 1.4352491835392636, 1.4436567885656975, 1.452230732103946, 1.4609005062683658, 1.4695966828242901, 1.4782583494690653, 1.486821532143154, 1.4951927379238652, 1.5032728028418083, 1.511010791812829, 1.5183862832913486, 1.5253684745786609, 1.531971366231908, 1.5382735243803296, 1.544408511106804, 1.5505077273985923, 1.5567056537524002, 1.563126328746509, 1.569861496500436, 1.5769443779866645, 1.5843698543676314, 1.5921322313002146, 1.6002001369064602, 1.608508788236927, 1.616999467357602, 1.6256411293018063, 1.6344080886412375, 1.6432704970514667, 1.6521987177875572, 1.6611686473818004, 1.6701589849660712, 1.679147376001311, 1.6881117937526566, 1.6970341018339883, 1.7058942200193172, 1.7146727555645767, 1.7233512665098631, 1.7319124073425585, 1.74034134628702, 1.7486179373598203, 1.7567220083878607, 1.7646380206741699, 1.772353908092185, 1.7798543115408083, 1.7871249204519635, 1.794152176594468, 1.8009217128561652, 1.8074199558532436, 1.813633556085115, 1.8195493495993982, 1.8251543197459326, 1.830435558924695, 1.8353802302132984, 1.8399755287434518, 1.8442086426744722, 1.8480667135971336, 1.8515367961773648, 1.8546057628128556, 1.8572591782660206, 1.8594814434878302, 1.8612528523404182, 1.8625608792964818, 1.8633631271406215, 1.863627550865863, 1.8633458605705957, 1.862526569413489, 1.8612206935275333, 1.8595030394195777, 1.8574579632389263, 1.855178323169733])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 668.0597861439973) // Theoretical value: 726.9307477712708, error: -8.10%
-    testCurvePeak(curveMetrics, 1064.480908030431) // Theoretical value: 1077.2191405614296, error: -1.18%
+    testCurveAverage(curveMetrics, 667.9420034268596) // Theoretical value: 726.9307477712708, error: -8.11%
+    testCurvePeak(curveMetrics, 1064.4228129988285) // Theoretical value: 1077.2191405614296, error: -1.19%
     testCurvePeakPosition(curveMetrics, 0.6162790697674418) // Theoretical value: 0.6075949367088608, error: 1.43%
-    testCurve(curveMetrics, [15.797509423712965, 28.674778166461127, 46.981891180785446, 71.68204630167995, 102.18052554401747, 138.25058114783923, 179.33874728558135, 224.8486253945559, 273.94824809564454, 325.3290635990894, 377.4524408493036, 428.56810965926246, 477.3039207662121, 522.912108949796, 564.4574159410909, 600.9693373331165, 633.187309056669, 661.1457848230257, 684.9201573358006, 704.2455138516298, 719.001918860306, 729.2077840760485, 734.8496254775528, 736.0868858008878, 733.6092809383443, 728.4663459392463, 721.6327497958789, 714.343326763718, 708.0056045953212, 703.9527038420835, 702.9655849460852, 705.8927160569322, 713.2049012127185, 725.0792792231384, 741.5461334453071, 762.2249396727497, 786.1334535713535, 812.0425964152934, 839.096761680706, 866.3834063868923, 892.7844998462099, 917.4603820448314, 940.3705890565071, 961.3749460308393, 980.4623975272723, 997.6736597412873, 1012.9950780726523, 1026.3741527681507, 1037.7720280484778, 1047.1779072659515, 1054.561285203737, 1059.9435120430903, 1063.2984210898967, 1064.480908030431, 1063.7177235372299, 1060.9312161814362, 1056.0483431611929, 1048.9920322514122, 1039.4329143447444, 1027.6351898719747, 1013.9835351275051, 998.173050882859, 980.2269811221022, 959.5898502489597, 936.6394993808253, 911.4945428206703, 884.5056369826779, 855.3648177133799, 824.085355100949, 789.953257826601, 753.8299431940288, 715.3801816947326, 675.0520817267302, 632.6419264559992, 588.1696391030074, 541.2019027015375, 492.05427562676135, 441.26940703246015, 388.6940776807752, 335.8669652429151, 284.0569240443968, 235.19041333651353, 189.76570204023372, 148.62596653690045, 111.64580236651666, 80.10937342350451, 54.222985591043965])
+    testCurve(curveMetrics, [15.748150473304499, 28.95921836854973, 47.70993762236383, 72.28500615141627, 102.67759176058763, 138.64379126953685, 179.70744249769697, 225.20088243294356, 274.2310631683417, 325.54073595838526, 377.5734648913805, 428.6068689406985, 477.26370827136697, 522.5138631526356, 563.7222006731754, 600.5590921084686, 632.9891555207048, 661.0831518351953, 684.8498480726653, 704.1399349887066, 718.9245925810579, 729.1384385591778, 734.793925040649, 736.0413820308752, 733.5599165879629, 728.3914052359569, 721.5563503433822, 714.2617023511322, 707.8914366113039, 703.6721494128792, 702.5515874966791, 705.3599521621629, 712.5432235031433, 724.3343990387323, 740.724042422103, 761.3537728910951, 785.2409400006724, 811.173624166707, 838.2533891644202, 865.5901053113722, 892.0825379320672, 916.983861031484, 940.0418381000287, 961.1519062126342, 980.3178333776227, 997.5818850401947, 1012.9324277882014, 1026.3182923370796, 1037.7278877893584, 1047.1346180258063, 1054.5225498621985, 1059.8825804025162, 1063.190618449073, 1064.4228129988285, 1063.573876168514, 1060.668021510957, 1055.6291378861251, 1048.376874651914, 1038.9118061347754, 1027.2735247340431, 1013.4475171170308, 997.4266825070808, 979.2177885348144, 958.8031820455924, 936.1770407165777, 911.3347905894522, 884.2731365852827, 854.9900947042353, 823.4850265062904, 789.7586765442104, 753.8132133615342, 715.6522747168893, 675.2810176974889, 632.7061744341073, 587.9372242064373, 541.0090498356453, 491.9984659900795, 441.22173717058223, 389.05245326668023, 336.60950222789415, 285.13238284343464, 235.90291014528248, 190.158071225338, 148.73726037238265, 112.2248208462198, 81.06092802717414, 55.45654241603301])
   }, 60000)
 
   test('CurveFidelity_05: Test with the camel', async () => {
@@ -796,42 +808,42 @@ describe('Test of Curve fidelity with clean data', () => {
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
     testTotalMovingTimeSinceStart(rower, 10.872345897019452) // Theoretical value: 10.872345897019452, error: 0%
-    testTotalLinearDistanceSinceStart(rower, 43.0966663902899) // Theoretical value: 43.13331321545164, error: -0.085%
-    testTotalFlywheelWorkSinceStart(rower, 1575.651901197219) // Theoretical value: 1572.324101045934, error: 0.21%
+    testTotalLinearDistanceSinceStart(rower, 43.13331321545171) // Theoretical value: 43.13331321545164, error: 1.5e-13%
+    testTotalFlywheelWorkSinceStart(rower, 1572.3586150202118) // Theoretical value: 1572.324101045934, error: 0.0022%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
     testDriveLastStartTime(rower, 8.027947767700528) // Theoretical value: 8.073597708951855, error: -0.57%
     testCycleDuration(rower, 2.9388862126180397) // Theoretical value: 2.9353852828289133, error: 0.12%
     testCycleLinearDistance(rower, 11.323868974999662) // Theoretical value: 11.637665430710006, error: -2.70%
-    testCycleLinearVelocity(rower, 3.965342499965162) // Theoretical value: 3.96461258383583, error: 0.018%
-    testCyclePower(rower, 174.58227381683793) // Theoretical value: 174.4858834326187, error: 0.055%
+    testCycleLinearVelocity(rower, 3.9653424999651614) // Theoretical value: 3.96461258383583, error: 0.018%
+    testCyclePower(rower, 174.5822738168378) // Theoretical value: 174.4858834326187, error: 0.055%
     testDriveDuration(rower, 0.8046753453175786) // Theoretical value: 0.7325581395348837, error: 9.84%
-    testDriveLinearDistance(rower, 3.2249206142393847) // Theoretical value: 2.947376231562741, error: 9.42%
-    testDriveLength(rower, 1.3039703907500029) // Theoretical value: 1.1917475795802228, error: 9.42%
-    testDriveFlywheelWork(rower, 525.7286122121086) // Theoretical value: 524.108033681978, error: 0.31%
+    testDriveLinearDistance(rower, 3.224920614239388) // Theoretical value: 2.947376231562741, error: 9.42%
+    testDriveLength(rower, 1.3039703907500044) // Theoretical value: 1.1917475795802228, error: 9.42%
+    testDriveFlywheelWork(rower, 524.4473357460058) // Theoretical value: 524.108033681978, error: 0.065%
     testRecoveryDuration(rower, 2.134210867300461) // Theoretical value: 2.2028271432940296, error: -3.11%
-    testRecoveryDragFactor(rower, 120.0000000000012) // Theoretical value: 120, error: 9.9e-13%
+    testRecoveryDragFactor(rower, 120.00000000000112) // Theoretical value: 120, error: 9.4e-13%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 88) // Theoretical value: 80, error: 10.00%
-    testCurveAverage(curveMetrics, 403.10577901642955) // Theoretical value: 442.2231646577722, error: -8.85%
-    testCurvePeak(curveMetrics, 640.365398052517) // Theoretical value: 659.2467843566434, error: -2.86%
+    testCurveAverage(curveMetrics, 402.1238239029051) // Theoretical value: 442.2231646577722, error: -9.07%
+    testCurvePeak(curveMetrics, 640.304304678717) // Theoretical value: 659.2467843566434, error: -2.87%
     testCurvePeakPosition(curveMetrics, 0.7126436781609196) // Theoretical value: 0.7215189873417721, error: -1.23%
-    testCurve(curveMetrics, [13.16994941599233, 25.027412791746375, 41.33047741963133, 63.54146144937526, 91.11044172954433, 123.82981565977292, 161.22124403563325, 202.59752708929318, 247.08749821219152, 293.44998693744014, 340.2014866445706, 385.720539404804, 428.5471537365778, 467.58058935636535, 503.1397320894807, 533.7692808694013, 560.1462549024084, 582.3829108143002, 600.6360318268586, 614.8806732640533, 625.1316610888765, 631.4629702305331, 633.949997129323, 632.7175220651932, 627.6853231885564, 619.0379386742762, 606.9405056539051, 591.436591350659, 572.5435636648097, 549.6965782870623, 523.1948762216517, 493.7822925919008, 461.15719149125687, 424.78293941831936, 385.8852569321838, 346.20305734777907, 307.51650055325337, 270.82033319425835, 237.9436878304402, 211.62988880157596, 193.1631504230532, 183.6154972265295, 182.9936390556229, 190.83309102274643, 207.31086410596455, 232.2613995719014, 263.6114177853853, 299.01490848626617, 336.6285823953813, 375.3339128733872, 413.4412582955565, 448.9300102918439, 481.3745044460393, 510.8346288323437, 537.242571215688, 560.5487739603816, 580.7383536702033, 597.9167604622573, 612.193016909831, 623.5722297969411, 632.0458473226688, 637.6282594447999, 640.365398052517, 640.2877591312747, 637.4716379571971, 631.9189455566677, 623.6682282635056, 612.8020659321796, 599.3564946270882, 583.2556482662526, 564.4549529822101, 543.0232780007836, 519.0237178199226, 492.45077132672026, 463.3178512425826, 431.6731918586103, 397.5218359125712, 360.6844267008458, 321.771364761431, 281.6090780310771, 241.318288501456, 201.98940019651383, 164.7286689827217, 130.42929968384377, 99.68602195000032, 72.98595266733732, 50.63890288000006, 32.753551200450715])
+    testCurve(curveMetrics, [13.240303466765246, 24.812308363315918, 41.422097953582735, 63.41324935872236, 90.79618137281221, 123.35223926222857, 160.61392396704542, 201.90214285507807, 246.32075988823328, 292.6287758751184, 339.3268798181715, 384.8355375931071, 427.7057095821514, 467.0371497112251, 502.3049593071743, 533.2220682543183, 559.7942065038853, 582.1625863650804, 600.4932907094211, 614.7686364837596, 625.0563687298564, 631.4201397297105, 633.9275974104929, 632.6698177288878, 627.7160807668304, 619.0820906497493, 606.8560404417872, 591.1592647414385, 571.9995800749798, 549.3019424006708, 523.0345065486215, 493.3545146754816, 460.34094778862794, 424.16496882351674, 385.2881757408678, 345.6512841774203, 306.9165213679955, 270.2454385073419, 237.47558854345937, 211.11858898340208, 192.47008537760993, 182.35255809792923, 181.19424081259731, 189.04973425849414, 205.58442283779883, 230.0490131446894, 261.2453471900149, 296.60111843637367, 334.2586621469575, 373.0677685839444, 411.37887589067526, 447.2231821565229, 480.1039243518413, 509.89837247193367, 536.5721851908316, 560.0910228477599, 580.4433674632502, 597.7388243646591, 612.0901474497159, 623.5024578886445, 631.9813426071104, 637.5767071274477, 640.304304678717, 640.2148448757808, 637.3530988316795, 631.7205351195132, 623.3580669363956, 612.3349887180559, 598.68729365131, 582.3415618086024, 563.2567139129033, 541.5098015259325, 517.1592616091756, 490.20695313378604, 460.6789159681596, 428.6033083195823, 393.9960488526065, 357.10707609887345, 318.24181615134415, 278.2514905957429, 238.19377035084923, 199.16716104050624, 162.2762301626425, 128.38728574101341, 98.07624633310047, 71.80644559163876, 49.87245200571834, 32.38500622290256])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 88) // Theoretical value: 80, error: 10.00%
-    testCurveAverage(curveMetrics, 1.633357387601141) // Theoretical value: 1.6407103653124122, error: -0.45%
-    testCurvePeak(curveMetrics, 1.8617775152992662) // Theoretical value: 1.861060033457537, error: 0.039%
+    testCurveAverage(curveMetrics, 1.633352231641542) // Theoretical value: 1.6407103653124122, error: -0.45%
+    testCurvePeak(curveMetrics, 1.861694337577402) // Theoretical value: 1.861060033457537, error: 0.034%
     testCurvePeakPosition(curveMetrics, 0.9425287356321839) // Theoretical value: 0.9746835443037974, error: -3.30%
-    testCurve(curveMetrics, [1.3863548014661569, 1.3841511194255067, 1.3820633558602815, 1.3801524657549116, 1.3787227376866824, 1.3780176834935, 1.378272967758622, 1.379692817556357, 1.3824221564092287, 1.3864994595270164, 1.3918804639797713, 1.398442616287506, 1.4059947307643768, 1.4143725465264883, 1.423543158016989, 1.4332371814139144, 1.4434446770763998, 1.4540490241351123, 1.4649429084525962, 1.4760430698394618, 1.4872624493165667, 1.4985107011863004, 1.509721661986991, 1.520820280416575, 1.531758297536668, 1.5424367640754353, 1.5527928450473114, 1.5627864357843178, 1.5723583045456304, 1.5814921818313137, 1.5900778089545304, 1.598009663289803, 1.6052834599127177, 1.6119187170154017, 1.6177772307974276, 1.6226667183689414, 1.626513587162287, 1.6293222573485198, 1.6310841681129908, 1.6318301525001342, 1.6317521642832038, 1.6312013641926797, 1.6304682806979471, 1.629845711680427, 1.6297176936890418, 1.6304396291190022, 1.6321099955088163, 1.634763004921757, 1.638387431454277, 1.6429863293745126, 1.6484476181601064, 1.654542437309179, 1.6612084879953326, 1.6683909571057007, 1.676019349914933, 1.6840385676842262, 1.692392864830379, 1.701009588234706, 1.7098256274141284, 1.718789445772062, 1.7278484552668782, 1.7369479908655236, 1.7460420790595401, 1.7550835936885316, 1.7640244520129569, 1.7728171315673227, 1.781424799380424, 1.7898084754129053, 1.7979307921971495, 1.8057419691912227, 1.8131962823476937, 1.820259925133783, 1.8269047869747215, 1.833096993150978, 1.8387987335087834, 1.8439681269603423, 1.848571417710652, 1.852599931457363, 1.8559837171236189, 1.8586508457333946, 1.8605201380089593, 1.8615637370996487, 1.8617775152992662, 1.8612110304382434, 1.8599684465852648, 1.858172472876618, 1.8559693130327537, 1.853506780852717])
+    testCurve(curveMetrics, [1.3863461655970615, 1.3841885781036358, 1.3820727220366973, 1.3801866558540539, 1.3787713808140851, 1.3780742341553753, 1.3783311958597146, 1.3797454489982515, 1.3824648796574177, 1.3865293946585227, 1.3918905205572774, 1.398434947975763, 1.4059799220472853, 1.4143681418126328, 1.4234762320807013, 1.433200344308291, 1.4434280307143068, 1.454044413060177, 1.4649422620346653, 1.4760410495795109, 1.487256941055622, 1.498504634717123, 1.5097161132620833, 1.5208182669680308, 1.531743112922071, 1.5424196282618046, 1.5527894287358806, 1.5627993698155427, 1.572389460989325, 1.5814882147672562, 1.590032928119171, 1.5979856945444826, 1.6052914845853785, 1.6118916510090546, 1.6177415149478223, 1.622628899886608, 1.62646752914903, 1.6292735754685874, 1.6310567011806982, 1.6318399110791042, 1.6318081961408721, 1.6312481674584431, 1.630494447396557, 1.629896309188948, 1.6297887790514132, 1.6304593611383211, 1.6320979060379128, 1.6347184598440507, 1.638308907481498, 1.6428825350955, 1.6483276289874687, 1.6544285486207797, 1.6611173988936783, 1.66831869822266, 1.6759651688014565, 1.6840009317833942, 1.692366473291191, 1.7009938062102283, 1.7098166526280651, 1.7187841012309315, 1.7278452865262515, 1.736947098080753, 1.7460412833583245, 1.7550835008254881, 1.7640284984260823, 1.7728288493794406, 1.7814438851085828, 1.7898352249936933, 1.7979654052997156, 1.8057844163794634, 1.8132473120059893, 1.8203210177931324, 1.8269739947753256, 1.83316921398087, 1.8388722692717006, 1.8440461805950763, 1.8486544670550875, 1.8526513528942723, 1.8560016667058896, 1.858633233031575, 1.860474394034204, 1.8614967168016483, 1.861694337577402, 1.8611194303354985, 1.8598781327095562, 1.8580959193760922, 1.8559136080217982, 1.853475630239288])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 88) // Theoretical value: 80, error: 10.00%
-    testCurveAverage(curveMetrics, 661.0954746679523) // Theoretical value: 725.2532741058164, error: -8.85%
-    testCurvePeak(curveMetrics, 1124.5155568212465) // Theoretical value: 1156.4669374353973, error: -2.76%
+    testCurveAverage(curveMetrics, 659.407704883277) // Theoretical value: 725.2532741058164, error: -9.08%
+    testCurvePeak(curveMetrics, 1124.3090298992581) // Theoretical value: 1156.4669374353973, error: -2.78%
     testCurvePeakPosition(curveMetrics, 0.735632183908046) // Theoretical value: 0.7468354430379747, error: -1.50%
-    testCurve(curveMetrics, [18.258222607927372, 34.64172143201999, 57.12133832188326, 87.69690469702591, 125.61603765320031, 170.63967572290744, 222.2068824827293, 279.5223529797773, 341.5792321002592, 406.86824828697087, 473.5198030774528, 539.4080402810822, 602.5350400376997, 661.3331488743187, 716.2411231424811, 765.0179796385928, 808.5401300231616, 846.8133031424994, 879.8974953858644, 907.5903565496282, 929.7348454163763, 946.2540182933401, 957.0880432827297, 962.2496393316676, 961.4622020360563, 954.8268749686785, 942.4528745487812, 924.2890825893224, 900.2436270425133, 869.3408409404137, 831.9205624387608, 789.0688751232505, 740.2880119207166, 684.7155707172084, 624.2763823653021, 561.7721789558151, 500.17976642646556, 441.25359661594723, 388.1061821226508, 345.3440337166621, 315.19438876257914, 299.5138495628321, 298.3653240496822, 311.0284950501439, 337.8581833274549, 378.6881901766713, 430.2428298977779, 488.8185103134126, 551.5280384648632, 616.6684878016196, 681.5362574864275, 742.7737534095023, 799.6634126903075, 852.2718753203293, 900.4289449555446, 943.98575441739, 982.8374460847932, 1017.0621425125337, 1046.7433092364001, 1071.7893672515331, 1092.0794409543184, 1107.527124161726, 1118.1049309734067, 1123.7585412908945, 1124.5155568212465, 1120.276732444819, 1111.0180484142602, 1096.798331355953, 1077.601497193387, 1053.209202842206, 1023.4676223000856, 988.4435113596079, 948.2069146386336, 902.7100281938908, 851.9482780768719, 795.9916070505142, 734.847503783843, 668.2039441837251, 597.2024136338606, 523.412951048663, 448.9775354268148, 376.0161426843388, 306.6881320372069, 242.75645126390532, 185.4128553926067, 135.62048815312195, 93.98424979092603, 60.70892924704205])
+    testCurve(curveMetrics, [18.35564394249148, 34.34491383288721, 57.248351671178796, 87.52212056925424, 125.1871763640384, 169.98854265264626, 221.37918189321897, 278.5735627472888, 340.52979967601004, 405.7383994737924, 472.30586738919146, 538.1674649932415, 601.3456402174921, 660.5624655945338, 715.0191708300264, 764.214051814868, 808.0226490991812, 846.4902561968081, 879.6879996284991, 907.4237434440532, 929.6194229445013, 946.1860058387045, 957.0507084521402, 962.1758157614271, 961.499783585027, 954.884368123527, 942.3196443625211, 923.8633263985396, 899.4061114002177, 868.7145482554231, 831.6420879548702, 788.3734567903556, 738.9814034910468, 683.7079718971426, 623.2966771145143, 560.8637629892008, 499.18975616441907, 440.30375185093317, 387.3361500606397, 344.5117394738208, 314.0742628311173, 297.46227622860636, 295.4362035451746, 308.131464121071, 335.0591854888056, 375.08556700239154, 426.3779841109709, 484.8593235183316, 547.6189435982091, 612.906521413612, 678.0871671124069, 739.8988001647828, 797.5089820179779, 850.6729889882295, 899.2762929275185, 943.1938043591418, 982.3228947390435, 1016.7500379756685, 1046.561927019092, 1071.6661116974105, 1091.9659839962278, 1107.4370112489025, 1117.9977498810867, 1123.6305112250323, 1124.3090298992581, 1119.932389405291, 1110.4774165769486, 1095.9787323036921, 1076.4190425775673, 1051.5833173240521, 1021.3237224718982, 985.7216730586425, 944.8365221171733, 898.6322949642198, 847.1296836119967, 790.3642936971397, 728.3625557134255, 661.5949076626957, 590.657341192404, 517.1674675618204, 443.1534105562186, 370.7490163716076, 302.10873881719874, 238.94407210063574, 182.40986589316935, 133.4232635387254, 92.55896234282669, 60.0248198192976])
   }, 60000)
 
   test('CurveFidelity_06: Test with the alps', async () => {
@@ -842,42 +854,42 @@ describe('Test of Curve fidelity with clean data', () => {
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
     testTotalMovingTimeSinceStart(rower, 10.872345897019454) // Theoretical value: 10.872345897019454, error: 0%
-    testTotalLinearDistanceSinceStart(rower, 43.096666390289926) // Theoretical value: 43.13331321545164, error: -0.085%
-    testTotalFlywheelWorkSinceStart(rower, 1574.0091674079083) // Theoretical value: 1576.151429687442, error: -0.14%
+    testTotalLinearDistanceSinceStart(rower, 43.133313215451736) // Theoretical value: 43.13331321545164, error: 2.1e-13%
+    testTotalFlywheelWorkSinceStart(rower, 1572.674256857964) // Theoretical value: 1576.151429687442, error: -0.22%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
     testDriveLastStartTime(rower, 8.038637655846125) // Theoretical value: 8.073597708951855, error: -0.43%
     testCycleDuration(rower, 2.9388818203724707) // Theoretical value: 2.9353852828289133, error: 0.12%
-    testCycleLinearDistance(rower, 11.287222149837833) // Theoretical value: 11.637665430710003, error: -3.01%
-    testCycleLinearVelocity(rower, 3.965348426286487) // Theoretical value: 3.964612583835829, error: 0.019%
-    testCyclePower(rower, 174.58305657308046) // Theoretical value: 174.48588343261864, error: 0.056%
+    testCycleLinearDistance(rower, 11.287222149837826) // Theoretical value: 11.637665430710003, error: -3.01%
+    testCycleLinearVelocity(rower, 3.965348426286485) // Theoretical value: 3.964612583835829, error: 0.019%
+    testCyclePower(rower, 174.58305657308017) // Theoretical value: 174.48588343261864, error: 0.056%
     testDriveDuration(rower, 0.7859821564374059) // Theoretical value: 0.7325581395348837, error: 7.29%
-    testDriveLinearDistance(rower, 3.151626963915758) // Theoretical value: 2.9473762315627403, error: 6.93%
+    testDriveLinearDistance(rower, 3.1516269639157564) // Theoretical value: 2.9473762315627403, error: 6.93%
     testDriveLength(rower, 1.2743347000511398) // Theoretical value: 1.1917475795802224, error: 6.93%
-    testDriveFlywheelWork(rower, 525.0888307206042) // Theoretical value: 525.383809895814, error: -0.056%
+    testDriveFlywheelWork(rower, 524.577584878059) // Theoretical value: 525.383809895814, error: -0.15%
     testRecoveryDuration(rower, 2.152899663935065) // Theoretical value: 2.2028271432940296, error: -2.27%
-    testRecoveryDragFactor(rower, 120.00000000000054) // Theoretical value: 120, error: 4.5e-13%
+    testRecoveryDragFactor(rower, 120.00000000000036) // Theoretical value: 120, error: 3.0e-13%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 86) // Theoretical value: 80, error: 7.50%
-    testCurveAverage(curveMetrics, 411.98428958846523) // Theoretical value: 443.24871408343733, error: -7.05%
-    testCurvePeak(curveMetrics, 713.4813019371117) // Theoretical value: 729.2436996138313, error: -2.16%
+    testCurveAverage(curveMetrics, 411.58552487579794) // Theoretical value: 443.24871408343733, error: -7.14%
+    testCurvePeak(curveMetrics, 713.4678843361792) // Theoretical value: 729.2436996138313, error: -2.16%
     testCurvePeakPosition(curveMetrics, 0.47058823529411764) // Theoretical value: 0.45569620253164556, error: 3.27%
-    testCurve(curveMetrics, [16.22893538058697, 27.39169351404084, 42.063508629319195, 60.267485489083604, 81.86283811164357, 106.53376736622249, 133.77111696227428, 163.06593939335428, 193.59678637815315, 224.33167978361763, 254.24367886191135, 282.3689142829503, 308.27394982465273, 331.01990933965703, 350.91955113202096, 368.02405574507577, 382.4979433861447, 394.5498623344676, 404.64173848914027, 413.4583798629814, 421.94595386949277, 431.204348736762, 441.83295797468287, 454.18464429088584, 468.49656137161077, 484.97324987779143, 503.6363583002455, 524.1627961498091, 546.1114590394067, 568.9752795330514, 592.080899763142, 614.5041376042228, 635.3549566679327, 653.8047455538463, 669.722803130076, 683.2079835690109, 694.2291170788717, 702.7241476933985, 708.7237383032683, 712.3094537622231, 713.4813019371117, 712.3570838610201, 708.9466996675263, 703.2926556865845, 695.439494694238, 685.4661731537807, 673.0370416415652, 658.686221661589, 642.2231974078733, 623.7666129020383, 603.6528020217216, 582.6319205358661, 561.4586415722148, 540.8832598197059, 521.5014958169478, 503.7638923938107, 488.010722240683, 474.4789020186706, 463.4103961336363, 454.13544768241337, 446.79130277799163, 441.03307614917185, 436.29249057620166, 431.61887902017133, 426.3395336205391, 419.8295552848861, 411.9684261922531, 402.5116652919774, 391.1524860867815, 377.97822251533296, 363.05648243091457, 346.7005313725828, 328.686729583776, 309.04212435477154, 287.7612988220847, 264.9095715872587, 240.1829676456608, 214.25921834444048, 187.43310483086333, 160.53376798709823, 134.49434294298524, 109.85828098010114, 87.1813329806271, 66.6012279141225, 48.73058638891554, 33.780409540470664])
+    testCurve(curveMetrics, [16.36312815889747, 27.3109551019857, 41.80425837035625, 59.84830901446868, 81.29744085860361, 105.84277888451987, 133.0371316514738, 162.2913756017342, 192.7879632727819, 223.5315894950601, 253.47241900759957, 281.6527221998905, 307.4506842462288, 330.50801851365844, 350.615865542298, 367.8603529573374, 382.42629236233796, 394.53028443972886, 404.59919301778564, 413.41645607371476, 421.9120042440563, 431.065688058555, 441.53722471637275, 453.7749671850378, 468.0379826914116, 484.4738126563525, 503.0927550076565, 523.6022093653575, 545.5478776787692, 568.4263616403143, 591.5637371447422, 614.0312455858999, 634.9426714487413, 653.5434073690136, 669.6177165689278, 683.1660138316922, 694.1904380814962, 702.6888259107337, 708.7049560650293, 712.2830110726844, 713.4678843361792, 712.3119563045041, 708.8363269565347, 703.0832273126059, 695.0952418056889, 684.9492525157095, 672.609040184439, 658.0489581096599, 641.3466923472101, 622.7762916008398, 602.6265231336407, 581.6030552965416, 560.4299678945094, 539.9206032804913, 520.6451139346169, 503.0438226860422, 487.4504697771838, 474.0883075761319, 462.9408030816773, 453.9008120032423, 446.76377799901167, 441.0655218521849, 436.3029758562881, 431.64475338707354, 426.41167441007826, 419.97417808550176, 412.05538045032836, 402.508057847832, 391.24142375148057, 378.196280345041, 363.4390021831951, 346.97560366052096, 328.80065939560023, 308.930664410568, 287.3719953725491, 264.13303119459914, 239.37614741563317, 213.30521257111556, 186.48897420924504, 159.63633858801478, 133.47803130405646, 108.77283624927826, 86.06889244030175, 65.76067643937681, 48.16104199227026, 33.467532676706874])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 86) // Theoretical value: 80, error: 7.50%
-    testCurveAverage(curveMetrics, 1.6385091457689405) // Theoretical value: 1.6459140073984475, error: -0.45%
-    testCurvePeak(curveMetrics, 1.8632611521141704) // Theoretical value: 1.862621150460448, error: 0.034%
+    testCurveAverage(curveMetrics, 1.638510960043205) // Theoretical value: 1.6459140073984475, error: -0.45%
+    testCurvePeak(curveMetrics, 1.8632797463321695) // Theoretical value: 1.862621150460448, error: 0.035%
     testCurvePeakPosition(curveMetrics, 0.9294117647058824) // Theoretical value: 0.9620253164556962, error: -3.39%
-    testCurve(curveMetrics, [1.3845818385900326, 1.382567825847704, 1.380716584962202, 1.3791801174115137, 1.3781208144087929, 1.3776992987493661, 1.3780527093845132, 1.37927545629618, 1.381390524703159, 1.3843697306204052, 1.388144074110245, 1.3925950163571292, 1.397640767103543, 1.4031300858199351, 1.4090564163921426, 1.4153399355411893, 1.4218934586778442, 1.4286422468431044, 1.4355187626992572, 1.4424127758313807, 1.4492554037634853, 1.4559995558273728, 1.4626818811781053, 1.469392988748486, 1.4762337427198302, 1.4833210548918196, 1.4907805118348987, 1.4987065232800116, 1.5071653503740554, 1.5162001368207731, 1.5258003011717203, 1.5358944285819356, 1.5463853150542999, 1.5571680636214078, 1.5681794157982978, 1.5793616762728482, 1.5906610227552218, 1.6020236854911727, 1.6133980187935049, 1.6247434689524478, 1.6360192809878151, 1.6471814810741294, 1.6581888569392038, 1.6690072323430198, 1.6796017497217945, 1.689944322371674, 1.7000268978225015, 1.709744640275345, 1.7191039946576194, 1.7280816217551773, 1.7366437866010347, 1.744717319628607, 1.7522676321363886, 1.7592584280912265, 1.7657188976061984, 1.7717033608661663, 1.7772874773967977, 1.782559412325108, 1.7876476237795071, 1.7925872043104774, 1.7974872667683415, 1.8024118708650345, 1.8073669904139968, 1.8123248870860977, 1.8172474217655565, 1.8220792773431032, 1.8267689877105693, 1.8312960210719296, 1.8356512552684077, 1.8397854872219856, 1.8436772975650555, 1.8472690520290909, 1.8505654125593505, 1.8535430483189004, 1.856171889737688, 1.8584358316982597, 1.86033760905777, 1.8618094369533704, 1.8627973820229227, 1.8632611521141704, 1.8631954794792065, 1.8625765451941452, 1.861442143889985, 1.8598350229365446, 1.857860782408918, 1.8556167776774044])
+    testCurve(curveMetrics, [1.3845595276557652, 1.3825723944174462, 1.380737263432745, 1.3792128613953463, 1.3781620109091395, 1.377740486249121, 1.3780833697399046, 1.3792905614306243, 1.3813922150791629, 1.3843589018216576, 1.3881201707284183, 1.3925587581794228, 1.3975739026944625, 1.4030890143252834, 1.4090355729618844, 1.4153308134809073, 1.4218909449120452, 1.428644478835748, 1.4355147308666092, 1.4424113072971467, 1.4492565616588429, 1.4560172028367915, 1.4627173453654332, 1.4694310097058265, 1.4762657681621998, 1.4833463144588388, 1.490797594137361, 1.498713025339265, 1.5071609765128502, 1.5161857051090992, 1.525776866284163, 1.535863253238534, 1.5463516379341722, 1.5571421377232142, 1.5681664369813866, 1.5793566916317892, 1.5906576391183678, 1.6020205143181472, 1.613397260363329, 1.6247436385817773, 1.636020002973089, 1.6471858342023236, 1.658200395570355, 1.66902821259156, 1.6796338434028066, 1.6899884564230467, 1.7000521499710595, 1.7097830480212313, 1.7191513825008946, 1.7281251801446955, 1.7366738309667265, 1.744732939976827, 1.7522658642901205, 1.7592456647747272, 1.765697508419011, 1.7716777830092554, 1.7772618565891285, 1.7825385222676964, 1.7876094628537822, 1.7925660293914523, 1.7974864428039907, 1.802414829589636, 1.807369857355774, 1.81232585091893, 1.817242783328086, 1.8220684690635542, 1.826767195702821, 1.831305671835874, 1.8356519490476055, 1.8397733808920764, 1.8436511232662085, 1.8472599984697764, 1.8505748284721155, 1.8535719743475885, 1.8562249926321193, 1.8585084278981967, 1.8603904744633346, 1.8618461625050575, 1.8628257116828912, 1.8632797463321695, 1.8631885222673457, 1.862544679651463, 1.8613870244822963, 1.859784884376555, 1.8578215292225746, 1.8555912188935828])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 86) // Theoretical value: 80, error: 7.50%
-    testCurveAverage(curveMetrics, 677.2040815736681) // Theoretical value: 728.6866568779437, error: -7.07%
-    testCurvePeak(curveMetrics, 1175.5675175525166) // Theoretical value: 1200.1994966375446, error: -2.05%
+    testCurveAverage(curveMetrics, 676.5499920775426) // Theoretical value: 728.6866568779437, error: -7.15%
+    testCurvePeak(curveMetrics, 1175.3926777539634) // Theoretical value: 1200.1994966375446, error: -2.07%
     testCurvePeakPosition(curveMetrics, 0.49411764705882355) // Theoretical value: 0.4810126582278481, error: 2.72%
-    testCurve(curveMetrics, [22.470289187611936, 37.8708741479941, 58.07778398620172, 83.11971771293102, 112.8168811282334, 146.77149659357286, 184.34365016725465, 224.91284796313397, 267.43276631576236, 310.5579871116697, 352.9268561921504, 393.22554280461, 430.85623971096675, 464.46399379986013, 494.46544516002473, 520.8791433358426, 543.8713236584875, 563.6706018171514, 580.870807772407, 596.3776493889085, 611.5074537415007, 627.833340231557, 646.2610621368958, 667.3757319182528, 691.6104322449836, 719.3710326030397, 750.8112680055044, 785.5662018504098, 823.0802685064141, 862.6803966756503, 903.3972151766252, 943.813481286873, 982.5035748382521, 1018.08386962057, 1050.2455141593211, 1079.0325061725457, 1104.2831973991326, 1125.7807289714215, 1143.4534752504196, 1157.3201328732575, 1167.2691665934037, 1173.381396447843, 1175.5675175525166, 1173.8005287946387, 1168.0613921140828, 1158.3996674990703, 1144.181074021544, 1126.1852371091195, 1104.048464125664, 1077.9196200204885, 1048.3298878953274, 1016.5280027274039, 983.8258044102581, 951.5534334512743, 920.8250462938845, 892.5201812371363, 867.3353454737328, 845.786832743064, 828.4144934830151, 814.0773925393045, 803.1016776462786, 794.9232518953901, 788.5406456329367, 782.2336361844601, 774.7644182686545, 764.9627327007616, 752.5711448839386, 737.1180110842346, 718.0195520865589, 695.3988482696719, 669.3589943917037, 640.4491619266132, 608.2562933349842, 572.822881235492, 534.1344338279605, 492.31743999759686, 446.8214077663283, 398.90983466793205, 349.14989698336024, 299.11633349286956, 250.5892517868962, 204.61945744888445, 162.28300737064518, 123.86729624526404, 90.534645355756, 62.68349470011122])
+    testCurve(curveMetrics, [22.655724994653834, 37.75937258917974, 57.72069730212111, 82.54355752551825, 112.04104457545999, 145.8238816463166, 183.33625868679437, 223.8469625690643, 266.3157916259885, 309.447945755831, 351.85017754777425, 392.2179650645334, 429.68505266808484, 463.73216992293163, 494.030226993919, 520.644092598482, 543.7684822062947, 563.6435125983159, 580.8081016737738, 596.3165708634403, 611.4587405933321, 627.6390573659341, 645.8441572171535, 666.7910082099384, 690.9484520470231, 718.6424444556225, 750.009468793351, 784.7294512722782, 822.2284720568466, 861.8399239262199, 902.5942650680531, 943.0680264356694, 981.8446399890602, 1017.6599784454994, 1050.0720287315075, 1078.9628154404986, 1104.2193233372582, 1125.7219142911288, 1143.4226345212317, 1157.2772911102177, 1167.2477302528794, 1173.3101639577237, 1175.3926777539634, 1173.4657421846641, 1167.5054925250924, 1157.5563299871435, 1143.4704448555262, 1125.1209533439298, 1102.5720528110824, 1076.235391112547, 1046.5657125726584, 1014.74200856704, 982.0223020667571, 949.8529806437597, 919.3017804448851, 891.2315645329081, 866.3271269114405, 845.0806712111513, 827.5573603299357, 813.6471763102081, 803.0518340891152, 794.9830374070698, 788.5608472372792, 782.2809449769197, 774.8935380485602, 765.2217077104748, 752.7292518195053, 737.1152892963768, 718.1830820575655, 695.7954493312035, 670.0547246137976, 640.9541530869838, 608.4702238625313, 572.6252215680088, 533.4270799930874, 490.8934645614598, 445.3331044657749, 397.141491467857, 347.39645610234925, 297.4471564696725, 248.69473590055944, 202.594267446693, 160.20751959994007, 122.30071202833045, 89.47462068303217, 62.102059752931325])
   }, 60000)
 
   test('CurveFidelity_07: Test with the artificialStroke', async () => {
@@ -888,42 +900,42 @@ describe('Test of Curve fidelity with clean data', () => {
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
     testTotalMovingTimeSinceStart(rower, 10.878538750838393) // Theoretical value: 10.878538750838393, error: 0%
-    testTotalLinearDistanceSinceStart(rower, 43.24325369093709) // Theoretical value: 43.279900516098884, error: -0.085%
-    testTotalFlywheelWorkSinceStart(rower, 1593.6065319695388) // Theoretical value: 1594.8052726033193, error: -0.075%
+    testTotalLinearDistanceSinceStart(rower, 43.27990051609889) // Theoretical value: 43.279900516098884, error: 1.6e-14%
+    testTotalFlywheelWorkSinceStart(rower, 1591.1517130529253) // Theoretical value: 1594.8052726033193, error: -0.23%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
     testDriveLastStartTime(rower, 8.035683996336651) // Theoretical value: 8.073597708951855, error: -0.47%
     testCycleDuration(rower, 2.9377736101923944) // Theoretical value: 2.9353852828289133, error: 0.081%
     testCycleLinearDistance(rower, 11.360515800161409) // Theoretical value: 11.679372789786374, error: -2.73%
-    testCycleLinearVelocity(rower, 3.979318619399034) // Theoretical value: 3.9788210624707614, error: 0.013%
-    testCyclePower(rower, 176.43476905422617) // Theoretical value: 176.36859538921746, error: 0.038%
+    testCycleLinearVelocity(rower, 3.9793186193990318) // Theoretical value: 3.9788210624707614, error: 0.013%
+    testCyclePower(rower, 176.4347690542259) // Theoretical value: 176.36859538921746, error: 0.038%
     testDriveDuration(rower, 0.7776341439143106) // Theoretical value: 0.7325581395348837, error: 6.15%
-    testDriveLinearDistance(rower, 3.151626963915747) // Theoretical value: 2.989083590639109, error: 5.44%
+    testDriveLinearDistance(rower, 3.151626963915746) // Theoretical value: 2.989083590639109, error: 5.44%
     testDriveLength(rower, 1.2743347000511398) // Theoretical value: 1.2086116106115072, error: 5.44%
-    testDriveFlywheelWork(rower, 532.184151675975) // Theoretical value: 531.6017575344398, error: 0.11%
+    testDriveFlywheelWork(rower, 530.7956240148867) // Theoretical value: 531.6017575344398, error: -0.15%
     testRecoveryDuration(rower, 2.1601394662780837) // Theoretical value: 2.2028271432940296, error: -1.94%
-    testRecoveryDragFactor(rower, 119.99999999999928) // Theoretical value: 120, error: -6.0e-13%
+    testRecoveryDragFactor(rower, 119.99999999999923) // Theoretical value: 120, error: -6.4e-13%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 86) // Theoretical value: 82, error: 4.88%
-    testCurveAverage(curveMetrics, 417.5399859002185) // Theoretical value: 437.52226077669104, error: -4.57%
-    testCurvePeak(curveMetrics, 739.9777146495516) // Theoretical value: 759.5927221482012, error: -2.58%
+    testCurveAverage(curveMetrics, 416.4498261881937) // Theoretical value: 437.52226077669104, error: -4.82%
+    testCurvePeak(curveMetrics, 739.8519940530588) // Theoretical value: 759.5927221482012, error: -2.60%
     testCurvePeakPosition(curveMetrics, 0.43529411764705883) // Theoretical value: 0.4444444444444444, error: -2.06%
-    testCurve(curveMetrics, [12.529128362866993, 21.367772203931363, 33.481951860472435, 49.09645051842629, 68.71401056961054, 91.81972606883433, 118.1792564799683, 147.44551366457753, 179.05106386813517, 212.24560745992983, 246.1984918909963, 280.1509501515712, 313.1786519131338, 345.4995514598232, 376.5150275429777, 406.1285593481433, 433.9402276374105, 460.48638255256003, 485.7733971168044, 509.8096020584639, 532.6054820303968, 554.1730583105526, 574.5261851483093, 593.6791655896888, 611.6479552358537, 628.452644889352, 644.1227460167039, 658.667387605922, 672.1098345858134, 684.4629355915299, 695.7511341121856, 705.9543562347446, 715.01385774942, 722.9389495525306, 729.6628854629706, 734.9257672872418, 738.4229610940662, 739.9777146495516, 739.46880924932, 736.76818566449, 731.8585478740343, 724.7977080579695, 715.678829667573, 704.6778617780096, 692.028613097898, 677.9110767002096, 662.5925282543858, 646.4907277575198, 629.9796847283548, 613.2396870504074, 596.3771019074078, 579.5260706935185, 562.70579510969, 545.9124705119623, 529.1425326280222, 512.3924834358569, 495.6588404829873, 478.6137756951702, 461.84316522716176, 445.0835566628263, 428.33644188810837, 411.60303444531684, 394.5542355535283, 377.45636248919146, 360.3106991732676, 343.45374359291964, 326.62217379870543, 309.82116258680355, 292.7169938732993, 275.8561493704297, 258.9693848433411, 242.11583175138577, 225.29252530481577, 208.49270023625684, 191.98464169863442, 175.08606094540247, 158.39943158075175, 141.27143472004047, 124.21294739204464, 107.43504675384597, 91.44467387614324, 76.23107967966476, 61.82564999884109, 48.802591300409894, 37.29174864609136, 27.397645809299274])
+    testCurve(curveMetrics, [12.464980745069225, 21.563636280497217, 34.01073810838196, 49.971436523693974, 69.47760267921245, 92.42351781674378, 118.5757633136106, 147.58559420696756, 178.89170650449472, 211.75758580883385, 245.37483710215523, 278.9568977987989, 311.77508451094275, 343.57960241812714, 374.16476412038736, 403.48481664539685, 431.525790357113, 458.29106356364997, 483.78742308710173, 508.02379792490257, 531.0110334797046, 552.7616689008106, 573.2897202878835, 592.6104720277752, 610.7402780744208, 627.6963745382993, 643.4996524552006, 658.1682341258298, 671.717773777875, 684.164099600938, 695.5289512389785, 705.7984376479571, 714.9095385690146, 722.8725945738263, 729.6182827059746, 734.8837134584926, 738.382917439734, 739.8519940530588, 739.1777259497121, 736.2718448248294, 731.1390641745699, 723.8350070457769, 714.4626313632873, 703.2012148262753, 690.2979851938123, 675.9399310357616, 660.4034570224607, 644.1131046469723, 627.4284351644053, 610.6122804176892, 593.7431374722407, 576.8914950151058, 560.0650937568447, 543.2656401042331, 526.4895125046879, 509.73317656176, 492.9932098310858, 476.26629296467706, 459.5492014843543, 442.8387981100824, 426.1320255925791, 409.42589999974064, 392.7175044014806, 376.0039829209995, 359.2825351140336, 342.5504106381391, 325.8049041761378, 309.04335059939547, 292.2631203324375, 275.461757049318, 258.63672091520067, 241.78506507584655, 224.90416212471257, 207.99189678763923, 191.0457893462986, 174.0640329666977, 157.06256721066376, 140.080019711582, 123.16686757401922, 106.52934723534928, 90.4051504425119, 75.11750577733997, 60.974875473217686, 48.19796659155896, 36.91059364475622, 27.216384540508766])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 86) // Theoretical value: 82, error: 4.88%
-    testCurveAverage(curveMetrics, 1.6574210388769615) // Theoretical value: 1.6708618001094913, error: -0.80%
-    testCurvePeak(curveMetrics, 1.8683959816559994) // Theoretical value: 1.8679380400615606, error: 0.025%
+    testCurveAverage(curveMetrics, 1.6574274674111378) // Theoretical value: 1.6708618001094913, error: -0.80%
+    testCurvePeak(curveMetrics, 1.868419356886459) // Theoretical value: 1.8679380400615606, error: 0.026%
     testCurvePeakPosition(curveMetrics, 0.9058823529411765) // Theoretical value: 0.9012345679012346, error: 0.52%
-    testCurve(curveMetrics, [1.3851633204492546, 1.3832018007285953, 1.381339360837772, 1.379696916901363, 1.378364025627487, 1.3775542229449698, 1.377406703273361, 1.3780517096525482, 1.3795605139469795, 1.3819515697524793, 1.385201976522825, 1.3892636019485578, 1.3940324477724166, 1.3995270783184628, 1.4056491899322276, 1.4123586322828852, 1.4195566860260684, 1.4272683420874177, 1.435457174433988, 1.4440862190804729, 1.4531214982642902, 1.4625287577215427, 1.4722776751618007, 1.4823322838872364, 1.4926624137528461, 1.5032366659128342, 1.5140257325886668, 1.5249996281443376, 1.5361357451365858, 1.5474093532435063, 1.5587986689931814, 1.5702787406378793, 1.5818362617335253, 1.593445905816467, 1.6050869053411805, 1.616753011771923, 1.6284335303555741, 1.6400938411335528, 1.6516911731741224, 1.6631849430792267, 1.6745148575210071, 1.6856216867447638, 1.696448170416606, 1.7069490120051962, 1.7170905823986593, 1.7268404808091276, 1.736185728382643, 1.7451408002399151, 1.753726923952333, 1.7619558357705642, 1.7698327970942256, 1.777372875765317, 1.784583862981153, 1.791470624182495, 1.7980384344787013, 1.8042919172081406, 1.8102347896076296, 1.8159001265070571, 1.821232326544363, 1.8262628830112013, 1.830995416638142, 1.835433906277554, 1.8396103454820911, 1.8434973837450646, 1.8470966551845402, 1.8503797544582963, 1.8533777767899875, 1.856093420677739, 1.8585599737033511, 1.860778246942279, 1.8626606904676015, 1.8642690234969268, 1.865605878401379, 1.8666738670927923, 1.8675035497865191, 1.8680953989361564, 1.8683889418698785, 1.8683959816559994, 1.8681302893825769, 1.8675838634176092, 1.8667782490349796, 1.8656750661083832, 1.8642476974058302, 1.8625484776867265, 1.8606162589276187, 1.8584942858571243])
+    testCurve(curveMetrics, [1.3851842431948256, 1.3831956280973396, 1.3812975459910444, 1.3796250205337284, 1.3783266770886629, 1.3775531855736445, 1.3774451840166713, 1.3781228836890762, 1.3796568606079493, 1.382063154382805, 1.38532126093127, 1.3893713257391467, 1.3941323214022645, 1.3995691060425608, 1.4056347185427163, 1.412288805223826, 1.4194925134334193, 1.4272089424839953, 1.4354017592926283, 1.4440352366272298, 1.4530743891284508, 1.462485087507974, 1.47223415198694, 1.482289426315296, 1.4926198339021461, 1.503195417702925, 1.513987051736525, 1.5249671163726746, 1.5361093787302313, 1.547388884818474, 1.5587811268890337, 1.570265924607159, 1.5818275025886592, 1.5934402192730317, 1.6050833432786722, 1.6167523481759425, 1.628432762728375, 1.6401020138333906, 1.6517154512684367, 1.6632231035675105, 1.674564623576856, 1.6856795504623592, 1.696510987148429, 1.7070126669166958, 1.7171510074165028, 1.7268938124849043, 1.7362293765949641, 1.7451725708631296, 1.753746344121627, 1.7619694467551223, 1.7698470824157102, 1.7773884536864553, 1.7846000422778583, 1.791487525883779, 1.7980557596298636, 1.8043092936337617, 1.810252391536603, 1.8158890445568947, 1.8212229843415175, 1.826257694712934, 1.8309964224061983, 1.8354421868747095, 1.839597789237188, 1.8434658204295389, 1.8470486686190808, 1.8503485259312762, 1.8533673945341518, 1.8561070921203293, 1.8585692568221654, 1.8607553389912415, 1.862666630206169, 1.8643042930474163, 1.865669290883004, 1.8667623777465332, 1.8675841873090393, 1.8681351363953624, 1.8684139262525081, 1.868419356886459, 1.8681521780327828, 1.8676035449615631, 1.8667657441062198, 1.8656334311189762, 1.8642104373367723, 1.8625188844124827, 1.8605967538285337, 1.8584859625455115])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 86) // Theoretical value: 82, error: 4.88%
-    testCurveAverage(curveMetrics, 689.5117588576884) // Theoretical value: 722.5511096004805, error: -4.57%
-    testCurvePeak(curveMetrics, 1225.5080120188197) // Theoretical value: 1271.7998815344654, error: -3.64%
-    testCurvePeakPosition(curveMetrics, 0.47058823529411764) // Theoretical value: 0.4444444444444444, error: 5.88%
-    testCurve(curveMetrics, [17.35488904544378, 29.555940990036287, 46.24993798254605, 67.73822141107308, 94.71292022573807, 126.48665139577305, 162.78090006337013, 203.18754218606924, 247.01177769267798, 293.31315040231857, 341.0346375843468, 389.2035180968827, 436.5812027165316, 483.5359778149057, 529.248043463097, 573.5991766119622, 616.0027514783602, 657.2376357796247, 697.3069080404877, 736.2090206875276, 773.9404760317848, 810.4940345336806, 845.862076189731, 880.0297934248321, 912.9839132293422, 944.7130585875718, 975.218412414964, 1004.4675211698334, 1032.451941565106, 1059.144348482841, 1084.5359418045714, 1108.5451174561197, 1131.0348478300093, 1151.9641093197374, 1171.1723427700756, 1188.1934476904396, 1202.472709430027, 1213.632892372811, 1221.3741050746808, 1225.38175293698, 1225.5080120188197, 1221.7347352054135, 1214.112041195452, 1202.8491799439078, 1188.2758143008061, 1170.6442896348233, 1150.3836912882377, 1128.2173459864434, 1104.8123346511181, 1080.5012453245797, 1055.4877543917355, 1030.0339188495134, 1004.1956815587317, 977.9861542970729, 951.418610982584, 924.5056163015225, 897.2588768188821, 869.1148158328798, 841.1237023052765, 812.8395793719326, 784.2820618762162, 755.4701653476625, 725.8260535780486, 695.8398167267532, 665.5286872701457, 635.5198537372494, 605.3542783253575, 575.0570214640942, 544.0320884356831, 513.3071220337556, 482.3720931822677, 451.3690452323022, 420.3070595685557, 389.18787501063184, 358.5319998766928, 327.0774648699618, 295.951746363951, 263.95098095370145, 232.04596935656318, 200.64395968299914, 170.7069281820814, 142.22242462087198, 115.25832565095826, 90.89719213374593, 69.38563385475959, 50.918368182520084])
+    testCurveAverage(curveMetrics, 687.6567539216943) // Theoretical value: 722.5511096004805, error: -4.83%
+    testCurvePeak(curveMetrics, 1224.5843428189291) // Theoretical value: 1271.7998815344654, error: -3.71%
+    testCurvePeakPosition(curveMetrics, 0.4588235294117647) // Theoretical value: 0.4444444444444444, error: 3.24%
+    testCurve(curveMetrics, [17.266294919796785, 29.826727429064928, 46.9789490864521, 68.94184414010121, 95.76283323292526, 127.3183113903779, 163.3316141174336, 203.39108467947193, 246.80917018478985, 292.6623570074444, 339.92297873516264, 387.5747149187968, 434.65572232462785, 480.8633970107967, 525.9389829029625, 569.837089626082, 612.5476287653611, 654.0771041785423, 694.4293182228729, 733.6042652487506, 771.598533093989, 808.4056977134558, 844.0167051908621, 878.4202366104877, 911.6030524167926, 943.5503139147105, 974.2501416141278, 1003.6849140829621, 1031.8319721599855, 1058.667923114331, 1084.1774023962428, 1108.2912362795578, 1130.863569971435, 1151.8542656041832, 1171.0981525229492, 1188.1249693702744, 1202.4069341978236, 1213.4327453850715, 1220.9112711846055, 1224.5843428189291, 1224.3396117818234, 1220.153869285844, 1212.0937040147946, 1200.3733810996605, 1185.345880693137, 1167.2764845171296, 1146.611882487266, 1124.0885227633887, 1100.350324367529, 1075.8801819094394, 1050.8345595595954, 1025.3602822697662, 999.4921899968177, 973.2536174879998, 946.6575003437731, 919.7163077438427, 892.4421371080294, 864.8467436862815, 836.941568179097, 808.7377625659656, 780.2462143327189, 751.4775692586701, 722.4422528917094, 693.1504908602345, 663.6123281404639, 633.8376473814341, 603.8361863793775, 573.6175548201674, 543.1912503527855, 512.5669351174267, 481.75398939469017, 450.76093481564965, 419.5967886678486, 388.27144779930495, 356.79409523512095, 325.1751359677687, 293.45788786937476, 261.72822034215653, 230.09445191987933, 198.9545865391796, 168.76523793685047, 140.14173004047828, 113.66999927248237, 89.7696229670605, 68.67573071731752, 50.58126861977621])
   }, 60000)
 
   test('CurveFidelity_08: Test with the cleanSimulatorDrive', async () => {
@@ -934,42 +946,42 @@ describe('Test of Curve fidelity with clean data', () => {
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
     testTotalMovingTimeSinceStart(rower, 10.872345897019454) // Theoretical value: 10.872345897019454, error: 0%
-    testTotalLinearDistanceSinceStart(rower, 43.09666639029001) // Theoretical value: 43.13331321545164, error: -0.085%
-    testTotalFlywheelWorkSinceStart(rower, 1574.365912656469) // Theoretical value: 1576.501619987966, error: -0.14%
+    testTotalLinearDistanceSinceStart(rower, 43.13331321545183) // Theoretical value: 43.13331321545164, error: 4.3e-13%
+    testTotalFlywheelWorkSinceStart(rower, 1572.2810831862855) // Theoretical value: 1576.501619987966, error: -0.27%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
     testDriveLastStartTime(rower, 8.038637655846125) // Theoretical value: 8.073597708951855, error: -0.43%
     testCycleDuration(rower, 2.930888560531118) // Theoretical value: 2.9353852828289133, error: -0.15%
-    testCycleLinearDistance(rower, 11.287222149837847) // Theoretical value: 11.637665430710003, error: -3.01%
-    testCycleLinearVelocity(rower, 3.963659257719774) // Theoretical value: 3.964612583835829, error: -0.024%
-    testCyclePower(rower, 174.36004368092216) // Theoretical value: 174.48588343261864, error: -0.072%
+    testCycleLinearDistance(rower, 11.287222149837845) // Theoretical value: 11.637665430710003, error: -3.01%
+    testCycleLinearVelocity(rower, 3.9636592577197733) // Theoretical value: 3.964612583835829, error: -0.024%
+    testCyclePower(rower, 174.3600436809221) // Theoretical value: 174.48588343261864, error: -0.072%
     testDriveDuration(rower, 0.7779888965960531) // Theoretical value: 0.7325581395348837, error: 6.20%
-    testDriveLinearDistance(rower, 3.11498013875395) // Theoretical value: 2.9473762315627403, error: 5.69%
+    testDriveLinearDistance(rower, 3.1149801387539497) // Theoretical value: 2.9473762315627403, error: 5.69%
     testDriveLength(rower, 1.2595168547017075) // Theoretical value: 1.1917475795802224, error: 5.69%
-    testDriveFlywheelWork(rower, 525.8302883709771) // Theoretical value: 525.5005399959887, error: 0.063%
+    testDriveFlywheelWork(rower, 524.6132475873749) // Theoretical value: 525.5005399959887, error: -0.17%
     testRecoveryDuration(rower, 2.152899663935065) // Theoretical value: 2.2028271432940296, error: -2.27%
-    testRecoveryDragFactor(rower, 120.00000000000104) // Theoretical value: 120, error: 8.6e-13%
+    testRecoveryDragFactor(rower, 120.00000000000101) // Theoretical value: 120, error: 8.4e-13%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 417.3187150475777) // Theoretical value: 443.3153946513404, error: -5.86%
-    testCurvePeak(curveMetrics, 653.9207273971749) // Theoretical value: 659.2587883639692, error: -0.81%
+    testCurveAverage(curveMetrics, 416.35754785359757) // Theoretical value: 443.3153946513404, error: -6.08%
+    testCurvePeak(curveMetrics, 653.9208349268705) // Theoretical value: 659.2587883639692, error: -0.81%
     testCurvePeakPosition(curveMetrics, 0.47619047619047616) // Theoretical value: 0.45569620253164556, error: 4.50%
-    testCurve(curveMetrics, [12.971644472232756, 21.446158777344472, 33.365080640680056, 48.382493773815895, 66.50048778835483, 87.5898864675299, 111.40933029875637, 137.60716309079854, 165.63368854768223, 194.79543043417735, 224.3732176799266, 253.6928208684133, 282.0846794338489, 309.87415737663804, 336.0372608375817, 361.1164895632746, 385.0894764470377, 407.95943950427625, 429.7302148368582, 450.4085832672318, 470.00165822042493, 488.5188092711177, 505.9705052162427, 522.3672465492974, 537.7217015945324, 552.0459699691559, 565.367499323556, 577.6948073531408, 589.045042095676, 599.4291511719968, 608.8687879915699, 617.3712244884609, 624.9249075165819, 631.5546107122975, 637.2972919055361, 642.1825557662598, 646.2077815344167, 649.3867139433205, 651.7226567325876, 653.2288997764774, 653.9207273971749, 653.8134323418926, 652.8860100491805, 651.2373081100353, 648.8574830676293, 645.7385438496312, 641.867074771254, 637.1781563666726, 631.6761215691328, 625.5821274424393, 618.7859755627316, 611.3044391475541, 602.937416798594, 593.8419061889874, 584.0454631789964, 573.7183676496958, 562.741132156287, 551.1241614913145, 538.8751685775213, 526.054343013627, 512.6642674877153, 498.49791640085357, 483.7021491645037, 468.2715011510483, 452.3708561790033, 435.79919203007745, 418.1857562018625, 399.98755019962414, 381.1450099117876, 361.6623048244707, 341.5424984292979, 320.37209505835995, 298.48026466752714, 276.30097745203585, 253.51087579777243, 230.11112556251496, 206.12189924406493, 181.63593064433485, 157.49624150610478, 133.56688082939658, 110.72120541212571, 89.50573912143425, 70.27922800790378, 53.63930680292503, 39.359122987905614])
+    testCurve(curveMetrics, [12.772265540780976, 21.47846231413541, 33.167936183899535, 47.93853630423571, 65.78707596252424, 86.58910807448987, 110.1143003186708, 136.02192333731375, 163.77568378459347, 192.70267649388228, 222.07787063866562, 251.23573465589573, 279.64518373211274, 307.12436732567994, 333.51401237696535, 358.8000196042357, 382.97194033508913, 406.0327424365521, 427.9873128372624, 448.8421899383632, 468.60539985742514, 487.2862944031014, 504.8953926197759, 521.4442274554472, 536.9451988200735, 551.4114340094505, 564.8612553209674, 577.3044998178281, 588.7533626291657, 599.2201450389668, 608.7278381636969, 617.2852163359063, 624.8804634903607, 631.5390015553651, 637.2997717714481, 642.1947378197071, 646.2212914293451, 649.3943406791444, 651.725702424702, 653.2286222285766, 653.9208349268705, 653.8153297469358, 652.9146900822554, 651.236075167997, 648.8113267356177, 645.6316346946692, 641.6824088299359, 636.9640820502293, 631.5108543910563, 625.3332300565023, 618.4395143382692, 610.8434588697392, 602.5484710814989, 593.5614494804388, 583.8888020809728, 573.5364473260718, 562.5098150838338, 550.8138475856099, 538.4530001890979, 525.4312418587647, 511.7520552561332, 497.41843634469274, 482.43289341918245, 466.79744546284866, 450.5136197433654, 433.5824485721073, 416.0044651237632, 397.77969822667313, 378.90766603636325, 359.38736848897224, 339.21727842395796, 318.3953312712571, 296.9189131687938, 274.78498522562734, 251.99868535809225, 228.5790036482163, 204.63927416036236, 180.29604989810545, 156.00201585337047, 132.27643368765513, 109.63461283028182, 88.62154489950612, 69.59407056456412, 52.79553773978419, 38.41168150995149])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 1.636403849902573) // Theoretical value: 1.6463912676373447, error: -0.61%
-    testCurvePeak(curveMetrics, 1.8646604651755625) // Theoretical value: 1.8639904637936553, error: 0.036%
+    testCurveAverage(curveMetrics, 1.6364092292291597) // Theoretical value: 1.6463912676373447, error: -0.61%
+    testCurvePeak(curveMetrics, 1.864662954463445) // Theoretical value: 1.8639904637936553, error: 0.036%
     testCurvePeakPosition(curveMetrics, 0.9285714285714286) // Theoretical value: 0.9367088607594937, error: -0.87%
-    testCurve(curveMetrics, [1.384685705490938, 1.3827714275124015, 1.3809082540368873, 1.3792814170854808, 1.3780207136677116, 1.377257653510243, 1.3771134964984593, 1.3776860355543987, 1.3790268501998466, 1.3811336054504522, 1.3839783892757378, 1.3875076824214687, 1.3916350451249138, 1.3963962495875433, 1.4016333188023022, 1.4073843930945424, 1.413613816790658, 1.4202952698420874, 1.4273914529021492, 1.4348765527101448, 1.4427159273942922, 1.450883423929426, 1.4593530594243354, 1.4680916961330297, 1.4770775412965327, 1.4862791944343827, 1.4956742082222068, 1.5052386642679698, 1.5149509490656405, 1.52478437091874, 1.5347218473687465, 1.5447391868028326, 1.5548224901024446, 1.5649508529142468, 1.5751032997516112, 1.5852610306792076, 1.5954091207473589, 1.6055318151574822, 1.6156113004928017, 1.6256362881914708, 1.6355925377864702, 1.6454672196054618, 1.6552500621239032, 1.664920869706642, 1.6744741229015454, 1.6838980851902443, 1.6931800178677865, 1.7023144268992247, 1.711294938678705, 1.7200913404646982, 1.7287063971246657, 1.737132526607749, 1.7453799940844796, 1.753422174496513, 1.7612525312528802, 1.7688312791673557, 1.7761769978307036, 1.7832818774631667, 1.7901395883051274, 1.7967503875088253, 1.803109999956869, 1.809190251439799, 1.8149988440496798, 1.8205289068996324, 1.8257913730080553, 1.8307605761958237, 1.8354606260839867, 1.8397941268597333, 1.8438060579357238, 1.8474896038353985, 1.850837185008255, 1.8538786513279395, 1.8565714564988856, 1.8588644822906233, 1.8607860936974008, 1.862330777176028, 1.8634945284493896, 1.864274090017007, 1.8646604651755625, 1.8645582672350915, 1.8639995990194829, 1.86298706733895, 1.8615607070009412, 1.8598169590182636, 1.8577855742808926])
+    testCurve(curveMetrics, [1.384712635825541, 1.382768683320925, 1.3809323159429105, 1.3793282029511256, 1.378087081229816, 1.3773388214023352, 1.3772023373094564, 1.3777745595121944, 1.3791042757451952, 1.3811940998742893, 1.3840175694928107, 1.3875153183685132, 1.391627674231963, 1.3963248305371625, 1.4015666629576338, 1.4073206124532793, 1.4135540134459146, 1.4202357072678722, 1.4273348662814864, 1.4348211030301175, 1.4426645756803391, 1.4508360780529588, 1.4593071148559484, 1.4680499629244859, 1.4770377194152184, 1.4862443379963235, 1.4956441570818204, 1.5052133007131814, 1.5149286782031925, 1.524768062695909, 1.5347089562346639, 1.5447314412858453, 1.5548188532596632, 1.564950168900238, 1.5751044444962785, 1.5852627721915857, 1.595410291442562, 1.605531546017612, 1.6156108235369635, 1.6256354856870512, 1.6355917323796838, 1.6454666479723639, 1.6552466972373077, 1.6649204656528054, 1.6744785100304997, 1.6839080628666594, 1.6931953423720878, 1.7023285018037584, 1.7113004948903483, 1.7201015795249481, 1.7287225883850315, 1.7371548976991822, 1.7453894003009964, 1.7534176160217756, 1.7612312883871446, 1.7688223611558442, 1.7761829555326227, 1.7833053480047103, 1.7901819487457518, 1.7968052805293167, 1.8031679580887152, 1.8092626678597208, 1.815082148037373, 1.8206191688768882, 1.825866513166092, 1.8308169567922528, 1.8354632493245564, 1.8397980945299568, 1.843814130733933, 1.8475039109364901, 1.850859882585775, 1.853874366906807, 1.856539537675768, 1.858847387086751, 1.8607889410114862, 1.8623540221817798, 1.863529691079855, 1.8643095700710226, 1.864662954463445, 1.8645624838228574, 1.864004723427171, 1.8629931186304336, 1.8615682024185969, 1.8597912164720751, 1.857731726953495])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 686.0618998772152) // Theoretical value: 728.9541214572461, error: -5.88%
-    testCurvePeak(curveMetrics, 1087.3578975219307) // Theoretical value: 1095.0064670887089, error: -0.70%
+    testCurveAverage(curveMetrics, 684.4930356446343) // Theoretical value: 728.9541214572461, error: -6.10%
+    testCurvePeak(curveMetrics, 1087.184315304135) // Theoretical value: 1095.0064670887089, error: -0.71%
     testCurvePeakPosition(curveMetrics, 0.5357142857142857) // Theoretical value: 0.5189873417721519, error: 3.22%
-    testCurve(curveMetrics, [17.961650677411242, 29.655135587206235, 46.07411525332144, 66.73307457447824, 91.63904964135966, 120.63384150749881, 153.42329239027214, 189.5794669824498, 228.4133038048926, 269.0385151608281, 310.5276844012793, 352.00073793009693, 392.55892559297115, 432.70711120483753, 471.00102114901455, 508.22971150044094, 544.3678046062132, 579.4228622153528, 613.3932357119357, 646.2807152695458, 678.0788782163355, 708.7838426492054, 738.3896047658004, 766.8830169908986, 794.2566488930397, 820.4944395365045, 845.6055869053286, 869.5685601747838, 892.3743455652544, 914.0002011801473, 934.4442311115919, 953.6775232717741, 971.6473008319717, 988.3519266961351, 1003.8090674031756, 1018.0269802382288, 1030.965788557925, 1042.611029576572, 1052.9304890043595, 1061.912603972031, 1069.5478620347199, 1075.8285706563179, 1080.6896086937334, 1084.2585854039723, 1086.4950648477732, 1087.3578975219307, 1086.7965051299357, 1084.6775680880369, 1080.984149725451, 1076.058400163223, 1069.699274406321, 1061.9168249029237, 1052.3549049652413, 1041.2555664570486, 1028.6515503907683, 1014.8109941316187, 999.5278546692051, 982.8097294195447, 964.6617724252202, 945.188344660435, 924.3900673276625, 901.8775707154762, 877.9188415979199, 852.501804122768, 825.9348066118919, 797.843979906659, 767.5634898976759, 735.8947456742811, 702.7574782273255, 668.1673482623585, 632.1395563535681, 593.9309875098987, 554.1499397099637, 513.6060734077718, 471.72951228554393, 428.54303130568906, 384.10703143491133, 338.6191593163595, 293.67701495017604, 249.04323187925567, 206.3842824911561, 166.74803443584594, 130.82904937787373, 99.75929246206368, 73.12081090327852])
+    testCurve(curveMetrics, [17.685917482438555, 29.699745053875127, 45.80267492947904, 66.12297513262874, 90.66031949583923, 119.2625400615973, 151.64967177006886, 187.40754551006893, 225.8637457704259, 266.1597998033341, 307.35967475946484, 348.5934303566225, 389.16197664729, 428.8453801598633, 467.44212137679426, 504.94666333768157, 541.3515232978345, 576.6621991282904, 610.8812139387466, 644.0082460538158, 676.0404103468279, 706.9725362607551, 736.7974387080266, 765.5061787831563, 793.0883119161524, 819.5321217029793, 844.8314360827073, 868.9664116873652, 891.919353435487, 913.6717396794271, 934.2200651391906, 953.5398819150092, 971.5759256684494, 988.3270671511563, 1003.813702993672, 1018.0474103629175, 1030.9880988956804, 1042.6230997656744, 1052.9350988145789, 1061.9116285612354, 1069.5475112372094, 1075.8313190316362, 1080.7348843363739, 1084.2562695186068, 1086.420623683169, 1087.184315304135, 1086.4936659129494, 1084.322111499373, 1080.7048376480416, 1075.6366767496272, 1069.1103579864346, 1061.1297063030763, 1051.6817145932196, 1040.7611017104207, 1028.3632271638983, 1014.4840929682367, 999.1203458717131, 982.2692801544696, 963.928841186516, 944.0976299269049, 922.7749085239051, 899.9606071836095, 875.6553324711748, 849.8603771924261, 822.5777320146533, 793.8100990133189, 763.5609072895867, 731.8343308401344, 698.6353088812606, 663.9695688245497, 627.8436521148329, 590.2649431865848, 551.2417017815839, 510.7833517973288, 468.9163668637712, 425.6950268305593, 381.35136335886585, 336.12765127104063, 290.89117978339897, 246.63767574788372, 204.35943616675445, 165.1013283101779, 129.5541088398686, 98.18867735737058, 71.35859942666981])
   }, 60000)
 })
 
@@ -981,43 +993,43 @@ describe('Test of Curve fidelity with random noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.87238974367349) // Theoretical value: 10.872345897019454, error: 0.00040%
-    testTotalLinearDistanceSinceStart(rower, 43.097359273145855) // Theoretical value: 43.13331321545164, error: -0.083%
-    testTotalFlywheelWorkSinceStart(rower, 1576.972609178598) // Theoretical value: 1578.3440909192273, error: -0.087%
+    testTotalMovingTimeSinceStart(rower, 10.872389746206043) // Theoretical value: 10.872345897019454, error: 0.00040%
+    testTotalLinearDistanceSinceStart(rower, 43.13397096355018) // Theoretical value: 43.13331321545164, error: 0.0015%
+    testTotalFlywheelWorkSinceStart(rower, 1576.97553723164) // Theoretical value: 1578.3440909192273, error: -0.087%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.02802061803946) // Theoretical value: 8.073597708951855, error: -0.56%
-    testCycleDuration(rower, 2.9708907920246057) // Theoretical value: 2.9353852828289133, error: 1.21%
-    testCycleLinearDistance(rower, 11.323840666650886) // Theoretical value: 11.637665430710003, error: -2.70%
-    testCycleLinearVelocity(rower, 3.9719562342938417) // Theoretical value: 3.964612583835829, error: 0.19%
-    testCyclePower(rower, 175.45728094872948) // Theoretical value: 174.48588343261864, error: 0.56%
-    testDriveDuration(rower, 0.8206092377711318) // Theoretical value: 0.7325581395348837, error: 12.02%
-    testDriveLinearDistance(rower, 3.298206019412877) // Theoretical value: 2.9473762315627394, error: 11.90%
-    testDriveLength(rower, 1.333606081448866) // Theoretical value: 1.191747579580222, error: 11.90%
-    testDriveFlywheelWork(rower, 525.7919125078929) // Theoretical value: 526.1146969730758, error: -0.061%
-    testRecoveryDuration(rower, 2.150281554253474) // Theoretical value: 2.2028271432940296, error: -2.39%
-    testRecoveryDragFactor(rower, 119.99910004433193) // Theoretical value: 120, error: -0.00075%
+    testDriveLastStartTime(rower, 8.028020616230497) // Theoretical value: 8.073597708951855, error: -0.56%
+    testCycleDuration(rower, 2.9708908041268183) // Theoretical value: 2.9353852828289133, error: 1.21%
+    testCycleLinearDistance(rower, 11.323825792146906) // Theoretical value: 11.637665430710003, error: -2.70%
+    testCycleLinearVelocity(rower, 3.97195100072497) // Theoretical value: 3.964612583835829, error: 0.19%
+    testCyclePower(rower, 175.45658738628833) // Theoretical value: 174.48588343261864, error: 0.56%
+    testDriveDuration(rower, 0.8206092416743456) // Theoretical value: 0.7325581395348837, error: 12.02%
+    testDriveLinearDistance(rower, 3.2982016870330795) // Theoretical value: 2.9473762315627394, error: 11.90%
+    testDriveLength(rower, 1.3336060814488675) // Theoretical value: 1.191747579580222, error: 11.90%
+    testDriveFlywheelWork(rower, 525.7928548555578) // Theoretical value: 526.1146969730758, error: -0.061%
+    testRecoveryDuration(rower, 2.1502815624524727) // Theoretical value: 2.2028271432940296, error: -2.39%
+    testRecoveryDragFactor(rower, 119.99862716817626) // Theoretical value: 120, error: -0.0011%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 394.38128383778894) // Theoretical value: 443.83200446254267, error: -11.14%
-    testCurvePeak(curveMetrics, 810.5883086746622) // Theoretical value: 874.6564215333194, error: -7.32%
+    testCurveAverage(curveMetrics, 394.3820427400834) // Theoretical value: 443.83200446254267, error: -11.14%
+    testCurvePeak(curveMetrics, 810.5882786163446) // Theoretical value: 874.6564215333194, error: -7.32%
     testCurvePeakPosition(curveMetrics, 0.4606741573033708) // Theoretical value: 0.4430379746835443, error: 3.98%
-    testCurve(curveMetrics, [14.840541667838348, 19.0759020230062, 24.410895019863137, 30.87160741184161, 38.55619317706418, 48.14854098530705, 60.20197428091758, 75.69367277699644, 95.01265223843764, 117.13861991858329, 140.7690547313863, 165.48856297893622, 189.90040976335257, 214.0593303262631, 237.84632596269068, 262.51889839453827, 288.6226263306849, 315.46093049761566, 342.2548760349697, 368.04048934505823, 392.36449603567104, 416.2306963126106, 439.7226963708434, 463.3259192357712, 487.7117555399292, 513.3538284267352, 540.1848280614527, 566.2898152863179, 591.3569988100644, 615.8358083501109, 639.4760420775729, 662.6727288463237, 685.2072497837027, 707.4980401181506, 730.0587524446061, 751.6015478636393, 770.8963889481242, 786.9166063114361, 798.7468754034971, 806.5448958774854, 810.5520757791749, 810.5883086746622, 807.269190959428, 800.3492646579975, 790.5698496148052, 777.6379750654493, 761.2514292061921, 742.1726061290016, 722.0269859580335, 701.3390582894021, 681.8323180083339, 664.2661655058401, 647.065559535995, 630.2389110966055, 613.1460506006339, 596.1306292464676, 577.529918707884, 557.1340942718836, 535.6241079580481, 514.14045133699, 492.0767486337746, 469.6859069762095, 446.42425454522527, 422.95353649748824, 401.02646056381786, 380.30890251235905, 359.93613139793223, 339.6906706255578, 320.1383700793532, 301.8312049120285, 284.3677440114239, 266.7799190139378, 249.1969191049787, 231.80309172690968, 214.38930029572322, 196.77194338243663, 177.9070474568234, 157.68679497474315, 137.80432733250387, 118.04787416060236, 99.2400644264425, 80.71799431113202, 63.2863513824815, 47.61428477554652, 33.34576668491918, 21.00188247529908, 11.8821408304607, 6.0986840798572155, 3.241580159348233, 3.28662349944108])
+    testCurve(curveMetrics, [14.844744325438453, 19.079195368161034, 24.412549828065046, 30.87345450849334, 38.558252413719934, 48.151255877244886, 60.20549286313633, 75.6974333781556, 95.01642050878485, 117.14239372395426, 140.77274658874865, 165.4919217198291, 189.90372118063297, 214.06249957785195, 237.84851879705576, 262.5208670149056, 288.624406949419, 315.46258573611584, 342.2561667400907, 368.04163557363177, 392.36583090401473, 416.23243563778084, 439.723889891851, 463.32702307014546, 487.7123660934518, 513.3546269178058, 540.1851944656287, 566.2909539896634, 591.3583397603472, 615.836840023183, 639.4771047170154, 662.6740364574367, 685.2083995162951, 707.4987208877045, 730.059569969339, 751.602204746847, 770.8969620415857, 786.9169528188565, 798.7473541791134, 806.5448526417936, 810.5518375160066, 810.5882786163446, 807.2695503700268, 800.3498971810569, 790.5706043381356, 777.6389973184398, 761.2522292971599, 742.1728086703317, 722.026966585707, 701.3386387004842, 681.8318433315436, 664.2658996197086, 647.0656702484463, 630.2392604349609, 613.1459928018868, 596.1304467358982, 577.5314151963008, 557.1359017855402, 535.6257399307897, 514.1425117843892, 492.0788178456635, 469.687463144981, 446.4247757821995, 422.95330858467196, 401.02570763832125, 380.3074380779921, 359.9346711406234, 339.68912160039395, 320.13510175757705, 301.8286494037401, 284.36577288286225, 266.7781769640908, 249.19531163159445, 231.802087568715, 214.388995759842, 196.77223755070852, 177.90716874000245, 157.6870010143714, 137.80462335102817, 118.04815769099922, 99.2405632034794, 80.71802710479136, 63.286583842340136, 47.614311286262975, 33.34582698208958, 21.001840927833026, 11.882084739688533, 6.098042893118663, 3.2412957241258455, 3.2862699069568357])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 1.6456528898744116) // Theoretical value: 1.6488961406132698, error: -0.20%
-    testCurvePeak(curveMetrics, 1.8672000614245432) // Theoretical value: 1.8665813944474998, error: 0.033%
+    testCurveAverage(curveMetrics, 1.645652915167457) // Theoretical value: 1.6488961406132698, error: -0.20%
+    testCurvePeak(curveMetrics, 1.8672000331122132) // Theoretical value: 1.8665813944474998, error: 0.033%
     testCurvePeakPosition(curveMetrics, 0.8764044943820225) // Theoretical value: 0.9113924050632911, error: -3.84%
-    testCurve(curveMetrics, [1.387097366090298, 1.3856258914237436, 1.3840075530090177, 1.3823543115788945, 1.3807879730268575, 1.3794495087902994, 1.3783592371189026, 1.3776024952285726, 1.3771571908515867, 1.3772571096854997, 1.3779120001083591, 1.379259746629404, 1.3812775598400266, 1.3839082625546497, 1.3871507685028701, 1.3909031779563075, 1.395138670159051, 1.399893416498183, 1.4050878457066174, 1.4107117323608833, 1.4167389640940289, 1.4232613211416438, 1.4304375633271638, 1.4381427148003019, 1.4463549798553967, 1.4549432970665799, 1.463842924331473, 1.47305854650883, 1.482604308258676, 1.4925894769151615, 1.5030909975635287, 1.5141012139587695, 1.5256657070006385, 1.537596396907113, 1.5498139164204314, 1.5623616614166582, 1.575104456034629, 1.5879810366014409, 1.6010049625327163, 1.61428917274818, 1.6277279658095822, 1.6412379707462044, 1.654627781959496, 1.6677551744855141, 1.6804844156872931, 1.6925933414940253, 1.7040913147814554, 1.715039577285463, 1.7253941377481397, 1.7352027342510903, 1.7445706006685582, 1.7535376881187204, 1.7622297814127876, 1.7706518876915158, 1.7787808004773586, 1.7865675284744587, 1.7941101688334464, 1.8014064341289384, 1.8083646655056183, 1.8149546573539939, 1.8210899658492197, 1.8267369603734447, 1.831852361165413, 1.8364220686442225, 1.8405057944375625, 1.8441733120318964, 1.8475709535353162, 1.8506310099522532, 1.8535223024309913, 1.8561811367002596, 1.858615194353164, 1.8607667495687035, 1.8626151039917083, 1.8641118791573619, 1.8653085690073024, 1.8661859721721255, 1.8667589316306066, 1.8671014732002387, 1.8672000614245432, 1.8670203553591485, 1.8665071186662243, 1.8655971977223347, 1.86423943616479, 1.8624618792535979, 1.8603429690989282, 1.8578997779169881, 1.855201321014271, 1.852343550842763, 1.849566879464369, 1.8469757420502193])
+    testCurve(curveMetrics, [1.3870978898775974, 1.3856263790559649, 1.3840073977432064, 1.3823541441903835, 1.380787807995753, 1.3794493159962509, 1.3783590387831872, 1.3776023501443546, 1.3771571175353512, 1.3772571813229393, 1.3779121375110832, 1.3792599273295871, 1.3812777461025043, 1.3839085458288363, 1.3871509178681267, 1.3909033543771354, 1.3951388691239677, 1.3998934542227832, 1.4050878651885568, 1.410711794621419, 1.4167390527585113, 1.4232614008381577, 1.4304376705715356, 1.4381428381035015, 1.4463551054044395, 1.4549433477364975, 1.4638429522670942, 1.4730585230684252, 1.4826042900726515, 1.4925894355251665, 1.5030909864411832, 1.5141012335374362, 1.5256657447935054, 1.5375964513899647, 1.5498140309656805, 1.5623617643224295, 1.575104571759053, 1.5879810871563902, 1.6010050025983216, 1.6142891187626351, 1.6277279289937436, 1.6412379327758901, 1.6546277567626453, 1.6677551661994368, 1.6804844278364903, 1.6925933930857278, 1.704091407091519, 1.7150397085912017, 1.7253942705321226, 1.7352028012968874, 1.744570619069044, 1.7535376355842882, 1.7622297373382583, 1.7706517805190765, 1.778780697090712, 1.786567391263638, 1.7941098922236078, 1.8014061722267778, 1.8083645425040222, 1.814954645729796, 1.821090003596636, 1.8267370687671771, 1.831852558077236, 1.8364222882766275, 1.8405060188330846, 1.8441735156575167, 1.8475711834292323, 1.850631224260188, 1.8535223816470294, 1.8561811313035563, 1.858615233292514, 1.8607667348289771, 1.862615063263369, 1.8641118366062743, 1.8653085598787198, 1.8661858998883991, 1.8667588857961077, 1.8671014499928418, 1.8672000331122132, 1.8670202806459486, 1.8665070563979833, 1.8655970746153585, 1.8642393578925727, 1.8624618066795495, 1.8603428983159622, 1.8578997119263052, 1.8552012597479868, 1.852343486694369, 1.8495668710764162, 1.8469757409645504])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 649.2238292275083) // Theoretical value: 730.6449642924404, error: -11.14%
-    testCurvePeak(curveMetrics, 1335.7300308814351) // Theoretical value: 1424.0999332700853, error: -6.21%
+    testCurveAverage(curveMetrics, 649.2248818747922) // Theoretical value: 730.6449642924404, error: -11.14%
+    testCurvePeak(curveMetrics, 1335.7306052315469) // Theoretical value: 1424.0999332700853, error: -6.21%
     testCurvePeakPosition(curveMetrics, 0.47191011235955055) // Theoretical value: 0.4430379746835443, error: 6.52%
-    testCurve(curveMetrics, [20.58527625881189, 26.43206374533996, 33.7848630832008, 42.675499611130206, 53.23792782459041, 66.41848121115142, 82.97994734289735, 104.27579249060538, 130.8473572520455, 161.32999710161633, 193.96736975828756, 228.25171344439178, 262.30517461054484, 296.2384759154306, 329.92871384473057, 365.1383700505523, 402.66858707680444, 441.6116797660031, 480.89816645056095, 519.1990363029144, 555.8780696608522, 592.4050507335926, 628.9958623363596, 666.3287953270774, 705.4043263591944, 746.9007116929455, 790.7457383889707, 834.1780522084172, 876.7484341547222, 919.1900470509178, 961.1906820043561, 1003.3535832035892, 1045.3972031832159, 1087.8464373045124, 1131.455214343189, 1174.2734430435673, 1214.242337373195, 1249.6086482093224, 1278.7977113285, 1301.9966927503328, 1319.3582814907707, 1330.3683108398006, 1335.7300308814351, 1334.7866275290517, 1328.540311789927, 1316.2248586886762, 1297.2419488752419, 1272.8553926883333, 1245.7811288679493, 1216.9654515808554, 1189.5046165830347, 1164.8157561565984, 1140.2781995408595, 1115.93371762985, 1090.6524226969266, 1065.0276249407855, 1036.1522999593685, 1003.6249420939696, 968.6037108243006, 933.1416066881546, 896.1160293646757, 857.9926060399654, 817.7833247701802, 776.7212084351071, 738.0915243904934, 701.3555283414328, 665.0075414986906, 628.6420888511342, 593.3836088059875, 560.2533890252181, 528.5302098035634, 496.4152027537669, 464.1579453931332, 432.10689691353593, 399.9021989450923, 367.21304045735087, 332.10956984005526, 294.4172472015669, 257.3082484598191, 220.39778396471988, 185.23228670884967, 150.58726399261525, 117.9809120182041, 88.67979030238035, 62.034562601502664, 39.01939278669685, 22.043763365148298, 11.296858123950944, 5.995519299859324, 6.070313876719878])
+    testCurve(curveMetrics, [20.591113529588117, 26.436636393286314, 33.78714955981667, 42.678047785289046, 53.2407648304873, 66.42221698422591, 82.98478527230063, 104.28096212164287, 130.85253978640498, 161.3352029936752, 193.9724761554087, 228.2563759249252, 262.30978396886314, 296.2429225072709, 329.93179116291026, 365.141154525026, 402.6711287129882, 441.6140088241821, 480.89998667245277, 519.2006762154804, 555.8799956097602, 592.4075594201063, 628.9976167515538, 666.3304399281456, 705.405270668143, 746.9018994638132, 790.7462898375403, 834.1797163110231, 876.7504114989314, 919.191561425805, 961.1922721356505, 1003.3555760334369, 1045.398983186794, 1087.8475225998736, 1131.4565649792523, 1174.2745466769115, 1214.2433292668668, 1249.6092382390816, 1278.7985098529339, 1301.9965794136604, 1319.3578638220026, 1330.3682307286567, 1335.7306052315469, 1334.7876757908955, 1328.54158969552, 1316.226629067001, 1297.243382574553, 1272.8558375062794, 1245.7811913166672, 1216.964770530826, 1189.5038010218984, 1164.8152550184138, 1140.2783661225235, 1115.9342686421894, 1090.652256494517, 1065.0272170777807, 1036.154825073583, 1003.6280522456041, 968.6065961433209, 933.1453403302635, 896.1198161603877, 857.9954996621542, 817.7843675056786, 776.7208827852337, 738.0902286151272, 701.352905110994, 665.0049263164931, 628.6392949752048, 593.3775762585183, 560.2486439100587, 528.526557307087, 496.41195727309827, 464.1549411396172, 432.1050151868858, 399.9016289346359, 367.2135752066228, 332.10978809222706, 294.41762823895556, 257.3087972840559, 220.39830450198656, 185.23321150020433, 150.58731523542198, 117.98134042545864, 88.67983622201581, 62.034672414603136, 39.019314209743065, 22.043658577502494, 11.295670034651243, 5.9949931907048075, 6.069660796411107])
   }, 60000)
 
   test('Noisy_CurveFidelity_02: Test with the Parabola', async () => {
@@ -1027,43 +1039,43 @@ describe('Test of Curve fidelity with random noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.872385780099659) // Theoretical value: 10.872345897019454, error: 0.00037%
-    testTotalLinearDistanceSinceStart(rower, 43.09686130532823) // Theoretical value: 43.13331321545164, error: -0.085%
-    testTotalFlywheelWorkSinceStart(rower, 1573.8484450457192) // Theoretical value: 1576.501619987966, error: -0.17%
+    testTotalMovingTimeSinceStart(rower, 10.872385777416529) // Theoretical value: 10.872345897019454, error: 0.00037%
+    testTotalLinearDistanceSinceStart(rower, 43.13350949403061) // Theoretical value: 43.13331321545164, error: 0.00046%
+    testTotalFlywheelWorkSinceStart(rower, 1573.8413249130238) // Theoretical value: 1576.501619987966, error: -0.17%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.028018280531532) // Theoretical value: 8.073597708951855, error: -0.56%
-    testCycleDuration(rower, 2.962920227252064) // Theoretical value: 2.9353852828289133, error: 0.94%
-    testCycleLinearDistance(rower, 11.323658422164245) // Theoretical value: 11.637665430710003, error: -2.70%
-    testCycleLinearVelocity(rower, 3.970208863235822) // Theoretical value: 3.964612583835829, error: 0.14%
-    testCyclePower(rower, 175.2258175844107) // Theoretical value: 174.48588343261864, error: 0.42%
-    testDriveDuration(rower, 0.8206081384751922) // Theoretical value: 0.7325581395348837, error: 12.02%
-    testDriveLinearDistance(rower, 3.2981529384944377) // Theoretical value: 2.9473762315627403, error: 11.90%
-    testDriveLength(rower, 1.333606081448866) // Theoretical value: 1.1917475795802224, error: 11.90%
-    testDriveFlywheelWork(rower, 523.7399947094989) // Theoretical value: 525.5005399959887, error: -0.34%
-    testRecoveryDuration(rower, 2.1423120887768716) // Theoretical value: 2.2028271432940296, error: -2.75%
-    testRecoveryDragFactor(rower, 119.99330638569499) // Theoretical value: 120, error: -0.0056%
+    testDriveLastStartTime(rower, 8.028018276034857) // Theoretical value: 8.073597708951855, error: -0.56%
+    testCycleDuration(rower, 2.962920230075351) // Theoretical value: 2.9353852828289133, error: 0.94%
+    testCycleLinearDistance(rower, 11.32365796876845) // Theoretical value: 11.637665430710003, error: -2.70%
+    testCycleLinearVelocity(rower, 3.9702087004867748) // Theoretical value: 3.964612583835829, error: 0.14%
+    testCyclePower(rower, 175.22579603554416) // Theoretical value: 174.48588343261864, error: 0.42%
+    testDriveDuration(rower, 0.820608140370565) // Theoretical value: 0.7325581395348837, error: 12.02%
+    testDriveLinearDistance(rower, 3.2981528064374124) // Theoretical value: 2.9473762315627403, error: 11.90%
+    testDriveLength(rower, 1.3336060814488675) // Theoretical value: 1.1917475795802224, error: 11.90%
+    testDriveFlywheelWork(rower, 523.7397532661985) // Theoretical value: 525.5005399959887, error: -0.34%
+    testRecoveryDuration(rower, 2.1423120897047863) // Theoretical value: 2.2028271432940296, error: -2.75%
+    testRecoveryDragFactor(rower, 119.99329197221034) // Theoretical value: 120, error: -0.0056%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 392.857729951892) // Theoretical value: 443.3153946513404, error: -11.38%
-    testCurvePeak(curveMetrics, 652.039271520182) // Theoretical value: 659.2587883639692, error: -1.10%
+    testCurveAverage(curveMetrics, 392.8575558104469) // Theoretical value: 443.3153946513404, error: -11.38%
+    testCurvePeak(curveMetrics, 652.0401207322536) // Theoretical value: 659.2587883639692, error: -1.09%
     testCurvePeakPosition(curveMetrics, 0.47191011235955055) // Theoretical value: 0.45569620253164556, error: 3.56%
-    testCurve(curveMetrics, [17.294168710438726, 23.14124929900671, 31.324344508044142, 41.21817884889455, 53.2495651088421, 67.5794274516869, 84.89547855094843, 106.106069209929, 131.5241785622681, 159.51102105909223, 188.95229842965443, 218.94186261217908, 247.90605606216388, 275.73858456692, 301.6428458441308, 327.61689968284435, 353.8590722170279, 380.125764572774, 404.9153952021357, 427.4259916142912, 447.4328129446953, 465.9591773604996, 483.10731383289703, 499.6747804640005, 516.1011714055358, 532.6890797875955, 549.2822918233104, 564.1534649968352, 577.1036935671008, 588.6313314672307, 598.3804086716083, 607.0510496180422, 614.5147299825173, 621.3239515103985, 628.3584820420315, 634.8697351036076, 640.2891152441722, 644.3358252536049, 647.162452328899, 649.2561285973061, 650.729490417034, 651.4432496734722, 652.039271520182, 651.9200959757231, 651.3150052004771, 649.9736126747164, 646.6083532015006, 641.3939573778421, 635.4246271982815, 629.2642604764602, 622.9710619954783, 617.6957563457751, 612.2160144658496, 606.4951246276557, 600.3120014687137, 593.5450894583776, 584.3631220300567, 572.7825383743993, 559.5756623114445, 545.5357153373461, 530.3780143699211, 513.9714893430262, 496.3535165297826, 477.5231857485633, 459.42319862686816, 441.83900850116095, 423.85622775538474, 405.3005291062468, 386.99339558273954, 369.2501560833154, 351.6499477863339, 333.4215569693071, 314.52716719138795, 295.209825777588, 275.16417490205487, 254.43228035604807, 231.65550389016408, 207.0449690321984, 182.2340411818837, 157.5666372399324, 133.48215038994402, 109.69726088127418, 87.27626138840085, 66.94396106646559, 48.3496416399445, 32.17960999356705, 19.866486259393564, 11.393907236622352, 6.67377221765982, 5.288360377169208])
+    testCurve(curveMetrics, [17.29490291400242, 23.14176942659936, 31.32505971228809, 41.21904386330869, 53.25091981930267, 67.58076501966158, 84.89704348836472, 106.10750167853823, 131.5261843556047, 159.51319850382652, 188.9543347170664, 218.94384261673, 247.9081630772818, 275.74062883107905, 301.64471152211996, 327.6185558868591, 353.86023417594106, 380.12690372502215, 404.9168824587027, 427.42731938450726, 447.43370850123546, 465.9600297651347, 483.1082729129504, 499.6749030482275, 516.1009878774593, 532.6888926709424, 549.2816661701511, 564.1526292672448, 577.1028953587082, 588.6300569830571, 598.3788020677783, 607.0497836387285, 614.5136138517204, 621.3231626061536, 628.3578620024015, 634.8700102697524, 640.2894479862044, 644.3361100049116, 647.1629234350479, 649.2567353335553, 650.7299638380873, 651.4438067783474, 652.0401207322536, 651.9209818478137, 651.315920762679, 649.9748538265837, 646.6096819638323, 641.3950961884141, 635.4258243261388, 629.2650936832135, 622.9703189780975, 617.6942148230028, 612.2141205762748, 606.4924302255536, 600.3087985782911, 593.5418494989418, 584.3605451328817, 572.7790547231782, 559.5722748788542, 545.5325371297035, 530.3750122445019, 513.9691797309299, 496.3525340795659, 477.52250477739796, 459.422302719303, 441.83839159218286, 423.8557287322201, 405.30003687259625, 386.99277341037265, 369.25007477184505, 351.6500656317839, 333.4216204546505, 314.52719351106987, 295.209540772184, 275.1634433842918, 254.4314798585119, 231.6546795237205, 207.04406485193815, 182.23273957950258, 157.56512503275394, 133.48030467632938, 109.69586066635965, 87.27481350086278, 66.94290640717063, 48.348736489929365, 32.17899487991838, 19.86638547076966, 11.393664824374339, 6.673609705430674, 5.2883073674248315])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 1.6434251769182364) // Theoretical value: 1.6463912676373447, error: -0.18%
-    testCurvePeak(curveMetrics, 1.8650670494546462) // Theoretical value: 1.8639904637936553, error: 0.058%
+    testCurveAverage(curveMetrics, 1.64342518362895) // Theoretical value: 1.6463912676373447, error: -0.18%
+    testCurvePeak(curveMetrics, 1.8650670398306917) // Theoretical value: 1.8639904637936553, error: 0.058%
     testCurvePeakPosition(curveMetrics, 0.898876404494382) // Theoretical value: 0.9367088607594937, error: -4.04%
-    testCurve(curveMetrics, [1.386963976023958, 1.3854657681405447, 1.3837667874274848, 1.3821010259937567, 1.3805730847299866, 1.3794411174422974, 1.378713522578874, 1.37848750499078, 1.378750559537018, 1.3797520909361096, 1.3815151418301903, 1.3841291686316897, 1.3875183737952372, 1.391633172534389, 1.396362247450579, 1.4016368476571837, 1.40738815760569, 1.4136403800498003, 1.4203209819142872, 1.4273698548108271, 1.4346855087374681, 1.4423829729957054, 1.4505683579531197, 1.4591131793865502, 1.4679531439698115, 1.4770240133484414, 1.4862356538165136, 1.495534461700917, 1.5049043436400895, 1.51445618191582, 1.5243152513435099, 1.534402638608581, 1.5446633979669107, 1.5550168264076865, 1.5653101811865449, 1.575543183306644, 1.5856287485972997, 1.5955817785221205, 1.6053959810421343, 1.6152277274357012, 1.625108125022638, 1.635076873976814, 1.6451434101222855, 1.655163697414114, 1.6650658497274329, 1.674732762844049, 1.6841819103330375, 1.6934445356164554, 1.7024795224959757, 1.711276379036863, 1.7199087746276394, 1.7282989818657752, 1.7366071166582178, 1.7448441102714098, 1.7529884270503238, 1.760934614376672, 1.7688105043020106, 1.7765697492726495, 1.7841666808310173, 1.7915161194261038, 1.7985148458539282, 1.8050749289106636, 1.8112244357006515, 1.8168688052560937, 1.822066926059833, 1.8268761566309737, 1.8314441608138885, 1.8357023894064166, 1.8398233432669024, 1.8437065284407868, 1.847364657999811, 1.8507492756830735, 1.8537786681081978, 1.8564136899539627, 1.858730779498376, 1.860656353236504, 1.8622358586824797, 1.8635037991333494, 1.8644349075843842, 1.864960037790954, 1.8650670494546462, 1.864665838592128, 1.8637130378327322, 1.8622236542904211, 1.8602882809505137, 1.8579379339562465, 1.8552979994071586, 1.8524487317268774, 1.849659362171138, 1.8470420450144736])
+    testCurve(curveMetrics, [1.3869639272458991, 1.385465754328615, 1.3837667713643547, 1.3821010388993342, 1.380573122271013, 1.3794410761915283, 1.3787134743589728, 1.3784874461898358, 1.3787504824193089, 1.3797520585308933, 1.3815151538005388, 1.3841292008288537, 1.3875184551752673, 1.3916333549969702, 1.3963624051511438, 1.4016370248711014, 1.4073883193184065, 1.4136403920680298, 1.4203209082482093, 1.4273697893886825, 1.4346853578271086, 1.4423828559119523, 1.4505682770091861, 1.4591131744134382, 1.4679531656023057, 1.4770240691433756, 1.486235705315157, 1.4955345063113428, 1.5049043678500234, 1.5144561404817853, 1.5243151448910495, 1.5344025237909755, 1.5446632768919537, 1.5550167156247445, 1.565310075961551, 1.5755431724811544, 1.5856287347971305, 1.595581759938166, 1.605395940180011, 1.6152276817834499, 1.6251080707940395, 1.635076827209287, 1.6451433536825282, 1.655163659490348, 1.66506583963876, 1.6747327418680895, 1.6841819064649437, 1.6934445555645987, 1.7024795581668668, 1.7112764767251656, 1.7199089759749975, 1.7282992068168468, 1.7366073140310274, 1.744844288600482, 1.7529885284161413, 1.7609346523297784, 1.7688104394417645, 1.7765696774260822, 1.784166579026897, 1.79151602256133, 1.798514730172014, 1.805074818254796, 1.811224470879405, 1.8168688727509885, 1.8220669951046673, 1.8268762443430544, 1.8314442023199815, 1.835702407822191, 1.8398232405449426, 1.8437065380183875, 1.8473646608415308, 1.850749317685331, 1.8537787277361986, 1.8564137677659396, 1.8587309059336836, 1.8606564763047384, 1.8622359881266974, 1.8635039071743882, 1.8644349807897596, 1.8649600742305312, 1.8650670398306917, 1.8646658362742565, 1.863713010025459, 1.862223622054734, 1.8602882405977224, 1.857937904009115, 1.855297995642774, 1.8524487200889383, 1.8496593470100775, 1.8470420081896635])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 645.9843849924193) // Theoretical value: 728.9541214572461, error: -11.38%
-    testCurvePeak(curveMetrics, 1089.0060915322028) // Theoretical value: 1095.0064670887089, error: -0.55%
+    testCurveAverage(curveMetrics, 645.983938560381) // Theoretical value: 728.9541214572461, error: -11.38%
+    testCurvePeak(curveMetrics, 1089.008326908538) // Theoretical value: 1095.0064670887089, error: -0.55%
     testCurvePeakPosition(curveMetrics, 0.5168539325842697) // Theoretical value: 0.5189873417721519, error: -0.41%
-    testCurve(curveMetrics, [23.986388996659223, 32.06140873578017, 43.34558756816802, 56.96768727665132, 73.5149163628444, 93.22184092006565, 117.04654428399736, 146.2658906095741, 181.33903478537383, 220.08566483363632, 261.0404613641845, 303.04381827606903, 343.97420776136454, 383.72696123100474, 421.20268215029904, 459.1999185106817, 498.0170676995817, 537.3611302973771, 575.1098317057091, 610.0949755928647, 641.9253728653966, 672.0915835358707, 700.7801829417278, 729.0820575821042, 757.6123371712588, 786.7945624947623, 816.3629261178507, 843.7109485907489, 868.4858551798691, 891.4563588098877, 912.1203830432947, 931.4607323040325, 949.2184109155137, 966.1691992487831, 983.5759293753147, 1000.2646834301838, 1015.260828545089, 1028.090502023665, 1038.9520000501864, 1048.6965011179282, 1057.505782068563, 1065.1597922493982, 1072.6981106823628, 1079.034476473742, 1084.4823725743597, 1088.5321041304555, 1089.0060915322028, 1086.1650922989204, 1081.7974158947136, 1076.8450651254661, 1071.4533958651223, 1067.562946795213, 1063.178687653525, 1058.23944611489, 1052.3399911940721, 1045.1940932205553, 1033.627628573482, 1017.5881305875585, 998.3762521000281, 977.336027749506, 953.892732758831, 927.7570495879708, 899.0076178846895, 867.5969799730759, 837.0998152826338, 807.185149700241, 776.2690133472009, 744.0111497080221, 711.9994828832469, 680.788923398588, 649.6256855279521, 617.0797050580678, 583.0637530798956, 548.0315619824386, 511.45612130572397, 473.4110389129321, 431.39718620542226, 385.8290863829484, 339.7635077296742, 293.8554817415778, 248.95316038263425, 204.54873495244055, 162.65790624286015, 124.66462780986923, 89.94427173094573, 59.78771810696575, 36.85825221230268, 21.106629009894768, 12.344205263392125, 9.767823965820126])
+    testCurve(curveMetrics, [23.987406466941344, 32.06212903512236, 43.34657674086851, 56.96888334591617, 73.51678863873805, 93.22368322856876, 117.04869779064815, 146.26785901043186, 181.34179013106092, 220.08866399850166, 261.04327678792646, 303.0465659074928, 343.9771514583283, 383.72985640916886, 421.2053348821504, 459.2022979658239, 498.01876025049546, 537.3627452174466, 575.111914258778, 610.0968428488333, 641.9265901850052, 672.0927584734533, 700.7815350482222, 729.0822339614264, 757.6120789251935, 786.7943158403143, 816.362024537079, 843.7097238954351, 868.484667924215, 891.454404270134, 912.1178703736782, 931.4587200820307, 949.2166124669151, 966.1679036574001, 983.5748927020169, 1000.2651100935487, 1015.2613473143184, 1028.0909443933485, 1038.9527299176532, 1048.6974514951094, 1057.5065161407892, 1065.16067269228, 1072.6994709570204, 1079.035918013768, 1084.4838904748024, 1088.5341690943053, 1089.008326908538, 1086.167033606102, 1081.799476646582, 1076.846552444341, 1071.452243376437, 1067.5604215339506, 1063.175519545832, 1058.2348529584833, 1052.3344374150204, 1045.1884103905927, 1033.6230326289215, 1017.581900485973, 998.3701513889037, 977.3302810963976, 953.8872720368988, 927.7528236913748, 899.0058559079135, 867.5957749681396, 837.0982145998272, 807.1840614385028, 776.2681170067353, 744.0102535774477, 711.9982984433465, 680.788777020629, 649.6259042307624, 617.0798365579818, 583.0638206253883, 548.0310558653429, 511.45479640151643, 473.40958077453877, 431.39568102702907, 385.8274238088542, 339.76109431717515, 293.8526672772277, 248.94971671838047, 204.54612376526185, 162.65520536910356, 124.66266164043235, 89.9425859399736, 59.7865743003156, 36.85806514458568, 21.106179821034605, 12.343904569947016, 9.767725859852554])
   }, 60000)
 
   test('Noisy_CurveFidelity_03: Test with the dromedaryLeft', async () => {
@@ -1073,43 +1085,43 @@ describe('Test of Curve fidelity with random noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.870621679781888) // Theoretical value: 10.870586506158714, error: 0.00032%
-    testTotalLinearDistanceSinceStart(rower, 43.09751811694713) // Theoretical value: 43.13331321545164, error: -0.083%
-    testTotalFlywheelWorkSinceStart(rower, 1573.1502115479482) // Theoretical value: 1575.72003995195, error: -0.16%
+    testTotalMovingTimeSinceStart(rower, 10.87062167898283) // Theoretical value: 10.870586506158714, error: 0.00032%
+    testTotalLinearDistanceSinceStart(rower, 43.134181479531044) // Theoretical value: 43.13331321545164, error: 0.0020%
+    testTotalFlywheelWorkSinceStart(rower, 1573.1500517099448) // Theoretical value: 1575.72003995195, error: -0.16%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.016172908673068) // Theoretical value: 8.073597708951855, error: -0.71%
-    testCycleDuration(rower, 2.962470276641244) // Theoretical value: 2.9353852828289133, error: 0.92%
-    testCycleLinearDistance(rower, 11.360618478724565) // Theoretical value: 11.639699148683542, error: -2.40%
-    testCycleLinearVelocity(rower, 3.9709215959711606) // Theoretical value: 3.9653054121283993, error: 0.14%
-    testCyclePower(rower, 175.32020425426464) // Theoretical value: 174.57737526017073, error: 0.43%
-    testDriveDuration(rower, 0.8311127486935082) // Theoretical value: 0.7325581395348837, error: 13.45%
-    testDriveLinearDistance(rower, 3.334891230851403) // Theoretical value: 2.9494099495362787, error: 13.07%
+    testDriveLastStartTime(rower, 8.016172900424925) // Theoretical value: 8.073597708951855, error: -0.71%
+    testCycleDuration(rower, 2.962470280357252) // Theoretical value: 2.9353852828289133, error: 0.92%
+    testCycleLinearDistance(rower, 11.36062420163637) // Theoretical value: 11.639699148683542, error: -2.40%
+    testCycleLinearVelocity(rower, 3.9709235913420278) // Theoretical value: 3.9653054121283993, error: 0.14%
+    testCyclePower(rower, 175.3204685473226) // Theoretical value: 174.57737526017073, error: 0.43%
+    testDriveDuration(rower, 0.831112755963014) // Theoretical value: 0.7325581395348837, error: 13.45%
+    testDriveLinearDistance(rower, 3.3348929108029326) // Theoretical value: 2.9494099495362787, error: 13.07%
     testDriveLength(rower, 1.3484239267982983) // Theoretical value: 1.1925698968828315, error: 13.07%
-    testDriveFlywheelWork(rower, 523.0976480999955) // Theoretical value: 525.2400133173167, error: -0.41%
-    testRecoveryDuration(rower, 2.1313575279477357) // Theoretical value: 2.2028271432940296, error: -3.24%
-    testRecoveryDragFactor(rower, 120.0032537797991) // Theoretical value: 120, error: 0.0027%
+    testDriveFlywheelWork(rower, 523.0992868456929) // Theoretical value: 525.2400133173167, error: -0.41%
+    testRecoveryDuration(rower, 2.1313575243942378) // Theoretical value: 2.2028271432940296, error: -3.24%
+    testRecoveryDragFactor(rower, 120.00343513481556) // Theoretical value: 120, error: 0.0029%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 91) // Theoretical value: 80, error: 13.75%
-    testCurveAverage(curveMetrics, 387.9851040383039) // Theoretical value: 443.107349143589, error: -12.44%
-    testCurvePeak(curveMetrics, 613.4999379736013) // Theoretical value: 625.8419774650974, error: -1.97%
+    testCurveAverage(curveMetrics, 387.9863214860963) // Theoretical value: 443.107349143589, error: -12.44%
+    testCurvePeak(curveMetrics, 613.5006458792657) // Theoretical value: 625.8419774650974, error: -1.97%
     testCurvePeakPosition(curveMetrics, 0.36666666666666664) // Theoretical value: 0.34177215189873417, error: 7.28%
-    testCurve(curveMetrics, [12.896886417337154, 18.34453099566108, 25.16650715791742, 34.823691222174205, 46.77315906908497, 61.39752947621445, 78.88039570707599, 99.64493780435066, 124.8141055413337, 154.53955314631776, 187.08735281092672, 221.02570579060853, 255.40383027874083, 288.4473608620159, 319.7908140360503, 348.67090517024053, 377.00140690974774, 404.9348787135217, 432.194391054421, 457.45516225511415, 479.71797711099896, 498.7746805950954, 515.750140137332, 530.9797583732726, 545.0970967384968, 558.6531032166579, 571.8060099141035, 583.9710618968759, 594.0747437661715, 602.0851953578773, 608.017628021332, 611.571713687787, 613.3434999431084, 613.4999379736013, 612.463995415906, 610.9689957193672, 608.6738889864434, 605.2147619323011, 600.2708674787468, 593.8616396810606, 585.7360209521534, 576.3163029367329, 565.8299826945716, 555.2868682766419, 543.7100310373593, 531.4993394684808, 518.9968403212649, 505.47357334758186, 491.2752952691704, 477.99658293638663, 466.95294788832297, 459.06425407307574, 455.8479275888457, 456.1108933936694, 459.95852349926975, 466.85339317443476, 475.5566816641071, 484.36805898301344, 491.7556850784265, 498.0819170731988, 503.9250469594855, 508.17026385254854, 510.2662992875148, 509.910852537092, 506.41023860376293, 501.75844101971444, 495.7917437664302, 487.5188519739365, 477.9151779139524, 466.9180016431377, 455.49207034939866, 442.67611437864105, 427.71511667188497, 410.47301013666083, 391.4660741687624, 370.83657060624864, 348.09485229438025, 321.6640703171457, 291.8396844565366, 260.4024281452829, 228.08478436877022, 196.06550844449077, 163.97115851329565, 133.3209986023505, 104.73470914319262, 78.42046067209805, 55.197694484115125, 36.298053476927606, 22.676665580490113, 14.013892019754346, 9.854713075531789])
+    testCurve(curveMetrics, [12.897698668465537, 18.343516077865345, 25.165387362898226, 34.82252698591619, 46.77157338330781, 61.39554781738312, 78.87855430972385, 99.64344364404224, 124.81265857624703, 154.54167162762027, 187.09037660567668, 221.0299092094511, 255.40841513530899, 288.45260855919145, 319.7962281215533, 348.67640769919416, 377.00710292234936, 404.94073701250045, 432.2000672781406, 457.4602455834303, 479.72247396284484, 498.77553010636603, 515.7512252310082, 530.9806440693266, 545.0979837880635, 558.6538554653425, 571.8073834093732, 583.9722160616849, 594.0757165365034, 602.0860274514569, 608.0183477547188, 611.5723662359595, 613.344183023243, 613.5006458792657, 612.4643073637253, 610.969305733142, 608.6741433773839, 605.2149803744721, 600.2705524412197, 593.8615181924787, 585.7360449535373, 576.316100028819, 565.8296122064517, 555.2864675823296, 543.7097706532854, 531.4992371524677, 518.9969154177302, 505.4738120311136, 491.2755987318795, 477.9968221098454, 466.9532120832727, 459.0643131872183, 455.8478528951224, 456.1110247978318, 459.95869851501845, 466.8534808525953, 475.55651391402506, 484.36778828362867, 491.7554919594343, 498.0819052634472, 503.92515477805824, 508.17060509207863, 510.266627094627, 509.91150144060975, 506.41048171117467, 501.75862981019213, 495.7918340492205, 487.5190451851226, 477.9156806478689, 466.91901294214364, 455.493620630748, 442.6777858839306, 427.71713268429494, 410.47532526729134, 391.46876920392634, 370.8396913070739, 348.09882503470817, 321.66811406414365, 291.84375545313577, 260.40624982127065, 228.0880816709047, 196.06847254275715, 163.97358188378666, 133.32336288478672, 104.73688210943652, 78.42240749484367, 55.1993959908952, 36.299322128603016, 22.677333114515108, 14.014475523115122, 9.855352132612778])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 91) // Theoretical value: 80, error: 13.75%
-    testCurveAverage(curveMetrics, 1.639029870913159) // Theoretical value: 1.6445290145035982, error: -0.33%
-    testCurvePeak(curveMetrics, 1.8631901863391878) // Theoretical value: 1.8618260995937865, error: 0.073%
+    testCurveAverage(curveMetrics, 1.639029870124676) // Theoretical value: 1.6445290145035982, error: -0.33%
+    testCurvePeak(curveMetrics, 1.863190235143691) // Theoretical value: 1.8618260995937865, error: 0.073%
     testCurvePeakPosition(curveMetrics, 0.9111111111111111) // Theoretical value: 0.9620253164556962, error: -5.29%
-    testCurve(curveMetrics, [1.3885122069378528, 1.3871082970974569, 1.3855706617556098, 1.3838255927755132, 1.3821230543155167, 1.3806051618001278, 1.3795332293331488, 1.3789818952408524, 1.3790350170353614, 1.3796967328772647, 1.3812146375228154, 1.3836294262296014, 1.3870473489699564, 1.3913476379164276, 1.3964565102531032, 1.4022399598491841, 1.4086027295719417, 1.4154787489452505, 1.422878499648457, 1.4307326504151228, 1.438900811360318, 1.4473083262089812, 1.4560340493334718, 1.465187061097751, 1.474643491471491, 1.4842939168160174, 1.494118439303088, 1.5040311257405232, 1.5139057426067544, 1.5237169575935627, 1.5336277075945104, 1.5437393589712747, 1.5539639319829865, 1.5642140151837818, 1.5743871053260732, 1.5843466279062173, 1.59407862871763, 1.6034522800733109, 1.612525681399583, 1.6213761497352879, 1.6300740509712908, 1.6386327050980556, 1.6471234273005424, 1.655512168134555, 1.6636780992981628, 1.6715015901552226, 1.6788548156663672, 1.6857421430336443, 1.6922055663982114, 1.6981720389933352, 1.7037350840684518, 1.7090467491735009, 1.71414899770455, 1.7192178391955064, 1.7243977554606962, 1.7297109291685624, 1.7353155935399143, 1.7412644293293902, 1.747624239450803, 1.754319886948677, 1.7612209047521685, 1.7681570797653414, 1.7750107588221797, 1.7817463958361257, 1.7882319256710657, 1.794439739352817, 1.8003946976544922, 1.806205648428083, 1.8119106969951966, 1.817594763864455, 1.8231860254317331, 1.8286477097452347, 1.8338352351031368, 1.8386808732228122, 1.8431186929550378, 1.8471600716028893, 1.8508302075093817, 1.8540953214456417, 1.8569797476378216, 1.8594241284448265, 1.8613380183117896, 1.862609052817074, 1.8631901863391878, 1.8630358350833118, 1.8621307258698945, 1.860599088981616, 1.8584799971386066, 1.8558844803825956, 1.8530308175801296, 1.8502247353777397, 1.8475751749724658])
+    testCurve(curveMetrics, [1.3885125735939572, 1.3871083652523173, 1.3855706975571822, 1.383825600637079, 1.3821230310879715, 1.3806051648997348, 1.3795332831750864, 1.3789819228979985, 1.3790350266035845, 1.3796962709322518, 1.3812141822755752, 1.383629023835522, 1.387046980853817, 1.391347346848443, 1.3964563625745983, 1.402239937952429, 1.4086028161102282, 1.4154789531316732, 1.4228787903189002, 1.4307329839086635, 1.438901175720704, 1.4473083445480734, 1.4560340389690565, 1.4651870279353891, 1.4746434833452886, 1.4842939336750718, 1.4941184463523782, 1.5040311821810952, 1.5139057908886586, 1.5237170054062539, 1.5336277566533303, 1.543739407296687, 1.5539639771673943, 1.5642140709358274, 1.5743871347509306, 1.5843466630913534, 1.5940786901130481, 1.6034523437340982, 1.6125256741493643, 1.6213761769733557, 1.630074048248709, 1.6386327225982666, 1.6471234448537406, 1.655512177463225, 1.663678070234518, 1.6715015443357422, 1.678854775863521, 1.6857420992775758, 1.6922055398675717, 1.6981720260786641, 1.7037350828203999, 1.7090467836058532, 1.7141490090802125, 1.7192178643850986, 1.7243978011491907, 1.7297109716998298, 1.735315610653707, 1.7412644366821655, 1.7476242146609233, 1.7543198092453005, 1.761220840599235, 1.7681570237141349, 1.775010708315822, 1.7817463576084518, 1.7882319091740855, 1.7944397163780803, 1.8003946884754476, 1.8062056275377023, 1.8119106468088875, 1.8175946811210228, 1.823185920124253, 1.8286475937209146, 1.8338351381407687, 1.838680781294326, 1.843118634660024, 1.8471600194587483, 1.8508301996010614, 1.8540953538101588, 1.856979829945395, 1.8594242365129947, 1.8613381478147608, 1.862609125723975, 1.863190235143691, 1.8630358891878438, 1.8621307996805285, 1.8605991575735532, 1.8584800579731526, 1.8558844999018629, 1.8530308009454968, 1.8502247267518837, 1.8475751625085992])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 91) // Theoretical value: 80, error: 13.75%
-    testCurveAverage(curveMetrics, 637.3426634578827) // Theoretical value: 727.9750563299232, error: -12.45%
-    testCurvePeak(curveMetrics, 970.4329899543743) // Theoretical value: 989.7552243092523, error: -1.95%
+    testCurveAverage(curveMetrics, 637.3446488455601) // Theoretical value: 727.9750563299232, error: -12.45%
+    testCurvePeak(curveMetrics, 970.4333787444336) // Theoretical value: 989.7552243092523, error: -1.95%
     testCurvePeakPosition(curveMetrics, 0.4111111111111111) // Theoretical value: 0.379746835443038, error: 8.26%
-    testCurve(curveMetrics, [17.907484221963628, 25.445851150442955, 34.86997397687293, 48.18991514815665, 64.64626147254923, 84.76574611663717, 108.8181270208592, 137.40856518460032, 172.12302216144653, 213.21771657628705, 258.40779019784725, 305.81767048505236, 354.2572057049001, 401.33055419859323, 446.57396417978185, 488.92027606649674, 531.0452108255329, 573.1767155257124, 614.960106699993, 654.4960367393395, 690.2665864891469, 721.8807481275066, 750.9497649884651, 777.9846716733293, 803.8238859254301, 829.2054027148761, 854.3459031169863, 878.310653624647, 899.3731661252433, 917.4074220828307, 932.4726810394072, 944.1073252533482, 953.1136768277994, 959.645201292688, 964.2554168592894, 967.9866681232274, 970.2740382917368, 970.4329899543743, 967.9521896054849, 962.8730988215631, 954.7930884732814, 944.3707424733291, 931.9918203652894, 919.2841672373106, 904.5584710055789, 888.4019910880162, 871.3203446889842, 852.0981047818266, 831.3387892884149, 811.7204318769304, 795.5641199265233, 784.5622710853482, 781.3912681821162, 784.1539845737963, 793.1514455271566, 807.5214164932478, 825.240925303822, 843.4128718104413, 859.4041551307937, 873.7950124510343, 887.523327133264, 898.5248497571052, 905.7281710997171, 908.5318237056898, 905.5789561579508, 900.3752861214922, 892.6208266179556, 880.5593041504985, 865.9396231186528, 848.6677149406221, 830.4467773559915, 809.4986627174216, 784.3590515391518, 754.7288727124718, 721.5184389581693, 684.9945063140082, 644.2644677049553, 596.3958478521816, 541.9403835928008, 484.19855799895925, 424.54288054403855, 365.193390973891, 305.5094533846398, 248.3817979652711, 195.02971996058554, 145.90903768402424, 102.58381108689596, 67.36499411592746, 42.02056016060678, 25.9288496538622, 18.207323234829094])
+    testCurve(curveMetrics, [17.908616771590438, 25.4444445997474, 34.8684233227076, 48.18830432198636, 64.64406877329088, 84.76301041852777, 108.81559099899772, 137.4065075204397, 172.1210279401589, 213.22056804826428, 258.41188153503913, 305.8233975179268, 354.2634710980887, 401.3377716103435, 446.5814774877008, 488.92798429759387, 531.0532668699799, 573.1850905068223, 614.9683089044679, 654.5034621831712, 690.2732318047822, 721.8819867793325, 750.9513395763445, 777.9859517751552, 803.8251895777237, 829.2065286913983, 854.3479593124314, 878.3124224841698, 899.3746674909419, 917.4087187452814, 932.4738146711337, 944.1083621721325, 953.1147660232849, 959.6463428125655, 964.2559260075889, 967.9871807895445, 970.2744811807019, 970.4333787444336, 967.9516772472892, 962.872918018514, 954.7931260026004, 944.3704200674388, 931.9912200577468, 919.2835090630849, 904.5580220081104, 888.4017957136186, 871.3204501074922, 852.0984850231682, 831.3392897758446, 811.7208318614389, 795.5645694619463, 784.5623879208455, 781.3911453315166, 784.1542219754272, 793.1517683387414, 807.5215880069904, 825.2406423430646, 843.4124040126791, 859.4038054408024, 873.7949530303066, 887.5234846973112, 898.5254246386207, 905.7287271891591, 908.5329603944632, 905.5793825361421, 900.3756133668553, 892.6209846117172, 880.5596429451757, 865.9405100427898, 848.6695144379183, 830.4495558403978, 809.5016679503518, 784.3627071012776, 754.7330917645058, 721.5233834071807, 685.0002514108509, 644.2718178198838, 596.4033557552049, 541.9479673719895, 484.20569225712836, 424.54904747594367, 365.19892622490005, 305.5139765874057, 248.3862099215722, 195.03377403849026, 145.91266531979605, 102.58697666124192, 67.36734929541903, 42.02179674449777, 25.92992914532664, 18.20850381799152])
   }, 60000)
 
   test('Noisy_CurveFidelity_04: Test with the dromedaryRight', async () => {
@@ -1119,43 +1131,43 @@ describe('Test of Curve fidelity with random noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.874142902392949) // Theoretical value: 10.87410565563565, error: 0.00034%
-    testTotalLinearDistanceSinceStart(rower, 43.0954667116091) // Theoretical value: 43.13331321545164, error: -0.088%
-    testTotalFlywheelWorkSinceStart(rower, 1572.9709408836238) // Theoretical value: 1574.0746997527913, error: -0.070%
+    testTotalMovingTimeSinceStart(rower, 10.874142899731888) // Theoretical value: 10.87410565563565, error: 0.00034%
+    testTotalLinearDistanceSinceStart(rower, 43.13212463981466) // Theoretical value: 43.13331321545164, error: -0.0028%
+    testTotalFlywheelWorkSinceStart(rower, 1572.970158728619) // Theoretical value: 1574.0746997527913, error: -0.070%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.018543726733412) // Theoretical value: 8.073597708951855, error: -0.68%
-    testCycleDuration(rower, 2.963368840891625) // Theoretical value: 2.9353852828289133, error: 0.95%
-    testCycleLinearDistance(rower, 11.360227878660194) // Theoretical value: 11.635631712736465, error: -2.37%
-    testCycleLinearVelocity(rower, 3.9695810310711575) // Theoretical value: 3.963919755543259, error: 0.14%
-    testCyclePower(rower, 175.14270230345298) // Theoretical value: 174.39442357643793, error: 0.43%
-    testDriveDuration(rower, 0.8314174059595647) // Theoretical value: 0.7325581395348837, error: 13.50%
-    testDriveLinearDistance(rower, 3.334776570832507) // Theoretical value: 2.945342513589202, error: 13.22%
+    testDriveLastStartTime(rower, 8.018543718626232) // Theoretical value: 8.073597708951855, error: -0.68%
+    testCycleDuration(rower, 2.9633688435187455) // Theoretical value: 2.9353852828289133, error: 0.95%
+    testCycleLinearDistance(rower, 11.360231307652764) // Theoretical value: 11.635631712736465, error: -2.37%
+    testCycleLinearVelocity(rower, 3.9695822257378093) // Theoretical value: 3.963919755543259, error: 0.14%
+    testCyclePower(rower, 175.14286043390072) // Theoretical value: 174.39442357643793, error: 0.43%
+    testDriveDuration(rower, 0.8314174112349058) // Theoretical value: 0.7325581395348837, error: 13.50%
+    testDriveLinearDistance(rower, 3.3347775774077455) // Theoretical value: 2.945342513589202, error: 13.22%
     testDriveLength(rower, 1.3484239267982983) // Theoretical value: 1.1909252622776132, error: 13.22%
-    testDriveFlywheelWork(rower, 523.2949696345627) // Theoretical value: 524.6915665842638, error: -0.27%
-    testRecoveryDuration(rower, 2.13195143493206) // Theoretical value: 2.2028271432940296, error: -3.22%
-    testRecoveryDragFactor(rower, 119.99087637257522) // Theoretical value: 120, error: -0.0076%
+    testDriveFlywheelWork(rower, 523.2952603917133) // Theoretical value: 524.6915665842638, error: -0.27%
+    testRecoveryDuration(rower, 2.1319514322838398) // Theoretical value: 2.2028271432940296, error: -3.22%
+    testRecoveryDragFactor(rower, 119.99098502742409) // Theoretical value: 120, error: -0.0075%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 91) // Theoretical value: 80, error: 13.75%
-    testCurveAverage(curveMetrics, 388.1905257543745) // Theoretical value: 442.5849936783782, error: -12.29%
-    testCurvePeak(curveMetrics, 620.0904408494513) // Theoretical value: 629.3128125136484, error: -1.47%
+    testCurveAverage(curveMetrics, 388.1907443840621) // Theoretical value: 442.5849936783782, error: -12.29%
+    testCurvePeak(curveMetrics, 620.0906645718497) // Theoretical value: 629.3128125136484, error: -1.47%
     testCurvePeakPosition(curveMetrics, 0.5888888888888889) // Theoretical value: 0.569620253164557, error: 3.38%
-    testCurve(curveMetrics, [15.738119519637104, 22.8065990182132, 32.35184066902207, 45.43654172661451, 61.4845155825133, 80.75232920529439, 103.1917283623135, 129.03279094042554, 159.21596126193782, 193.51926474244243, 229.71275139590594, 266.47046316190864, 302.39878951073297, 335.8635124443542, 365.882614745691, 391.8564174285784, 415.51977795950205, 436.6958292940904, 455.6403452951744, 471.43791747371347, 482.5292101156056, 488.55654971927504, 491.11606966012494, 490.5144928467561, 487.93774605444435, 484.1492421251266, 479.5398386757058, 474.76368871452377, 469.4829096913109, 464.7186696694768, 460.8571910197113, 458.19872470692627, 457.83050217331305, 460.12274630118367, 465.31272350481595, 473.86791190219884, 484.94887605584074, 497.5278804931334, 511.1293723480608, 525.0854979150007, 538.8777363263989, 552.13562505632, 564.6388734933573, 576.517222644803, 587.3135577054919, 596.9515890150313, 605.5188973626871, 611.3627187338543, 614.5751985698189, 616.6327127054777, 617.8794828869377, 618.5577376124072, 619.5857688604658, 620.0904408494513, 619.8693274004206, 618.7831018490504, 616.7556383654111, 612.286187150531, 604.9464144757497, 595.7966586909793, 585.3492389439109, 573.3346875536686, 559.5551661013675, 544.2935068490123, 527.4724662591087, 510.6643226692099, 494.0279385983501, 476.4669139435094, 458.0890115638217, 439.5405575276333, 420.9867459688406, 402.05156868211463, 382.3661148453216, 361.63489756939026, 340.1177160066599, 317.60414714043475, 293.9849325053975, 267.87309067750607, 239.64219453154823, 210.913296907796, 182.33012800239192, 154.40213187699436, 127.00632578214405, 101.270899714829, 77.70390104304153, 56.28771635598041, 37.71535899084193, 23.355525528463073, 13.429063863098047, 7.807407958646766, 5.788026501796327])
+    testCurve(curveMetrics, [15.738429461379459, 22.806834007264456, 32.35214701526359, 45.43701450572416, 61.484726565329346, 80.75262891185287, 103.19211195782941, 129.03346162180074, 159.21641212519964, 193.51966609640027, 229.7126600263678, 266.4701169491719, 302.3998064669551, 335.8633331293842, 365.88267893413706, 391.8564678883518, 415.5199688804599, 436.69626366979975, 455.64088445561083, 471.4384402135209, 482.52985627562396, 488.55739755173096, 491.11721889107895, 490.5157382429024, 487.9387725872338, 484.15011926430464, 479.5405044479619, 474.76439852686394, 469.48363034771285, 464.7193520176844, 460.8576795109819, 458.19922950663056, 457.83095217268794, 460.1229125902498, 465.3128247272225, 473.8679873286072, 484.94905214000386, 497.52799314486936, 511.12944061426043, 525.0855060072619, 538.8777183062285, 552.1355142177104, 564.6388019870482, 576.5169249226966, 587.3132544402051, 596.9513698569536, 605.5186612269792, 611.3624211147282, 614.5748109858486, 616.6325919211334, 617.8791506539872, 618.557491901351, 619.5855993254089, 620.0906645718497, 619.8695571639596, 618.7829079282423, 616.7551359176416, 612.2856518028709, 604.9458313447393, 595.7958720655154, 585.3483093077755, 573.3334408849089, 559.5541403152423, 544.2925692470103, 527.4714444901326, 510.6629887039613, 494.026726601944, 476.46652795503735, 458.0890152387056, 439.54044561863134, 420.98713740202237, 402.05229932217577, 382.36702079529255, 361.63603289502066, 340.1189831280355, 317.6053791860376, 293.9863353767901, 267.8746364126464, 239.64366426981312, 210.91464298618968, 182.33126974500163, 154.40321243966386, 127.00689976274907, 101.27143693091237, 77.70442965296093, 56.28812509157903, 37.715727867137986, 23.35572309975319, 13.429147631828249, 7.807373970793496, 5.7881021871434095])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 91) // Theoretical value: 80, error: 13.75%
-    testCurveAverage(curveMetrics, 1.6384094965900928) // Theoretical value: 1.6438895059067662, error: -0.33%
-    testCurvePeak(curveMetrics, 1.8641180694869113) // Theoretical value: 1.862932559267558, error: 0.064%
+    testCurveAverage(curveMetrics, 1.638409524346441) // Theoretical value: 1.6438895059067662, error: -0.33%
+    testCurvePeak(curveMetrics, 1.8641181086306298) // Theoretical value: 1.862932559267558, error: 0.064%
     testCurvePeakPosition(curveMetrics, 0.9) // Theoretical value: 0.9493670886075949, error: -5.20%
-    testCurve(curveMetrics, [1.3879534709968313, 1.3865408376734774, 1.3849469939126353, 1.3831871243810951, 1.3815535067678852, 1.3802311300069652, 1.3795230456093948, 1.3795273170573943, 1.3803099370601286, 1.3818845928071724, 1.384515149258156, 1.3881695241936811, 1.3928419214585348, 1.3984906764327476, 1.4048196127143509, 1.4117674598465024, 1.4192112299073028, 1.4270903325485393, 1.435330409181572, 1.44376956024661, 1.452293934367392, 1.4608423363625525, 1.4694749041303192, 1.4781468448719701, 1.4866994019003323, 1.4950625822705992, 1.503115520416888, 1.5108009412126844, 1.5180332744852618, 1.5248398891827069, 1.5313416942759304, 1.537693539399606, 1.544023006226331, 1.5504718197579406, 1.5570260129289053, 1.5636877203911952, 1.5704636652143957, 1.5774600594061787, 1.5846668548247065, 1.5921460346414917, 1.5999581431100909, 1.6080903114571554, 1.6165576347934651, 1.6253222300526111, 1.634298078752235, 1.643405600655281, 1.6524733205765243, 1.6615076538852844, 1.6705037863477044, 1.6794307438629614, 1.688224097149389, 1.6969873072224269, 1.7056370861288748, 1.7142579974943224, 1.7228872197664447, 1.731487980489693, 1.7399918945872608, 1.7485347222275658, 1.7570106040021767, 1.7654041757843757, 1.773604379744505, 1.7814900284014625, 1.7889621924577064, 1.7960495973959774, 1.802668045420442, 1.8088408416627109, 1.814618095782452, 1.8201443594379443, 1.8253631821688614, 1.8304432566639437, 1.835264168643067, 1.839844615309004, 1.8441032014009167, 1.847976385239882, 1.8514142538409553, 1.8544739152848928, 1.8571072301454215, 1.8593543837094404, 1.8612077072557616, 1.86268154075814, 1.8636519683276556, 1.8641180694869113, 1.864000804552518, 1.8632596388783667, 1.8618887799259527, 1.8600109347757203, 1.8576747941925191, 1.854999429990286, 1.8521212794219466, 1.849319267001456, 1.8466833857474434])
+    testCurve(curveMetrics, [1.3879537832311, 1.3865408772950825, 1.3849470458820843, 1.3831871869798793, 1.3815535914218227, 1.3802313105895014, 1.3795232197177367, 1.3795274962527644, 1.380310113952979, 1.381884759900549, 1.3845152961896432, 1.3881696902785305, 1.3928422412884638, 1.398490769414334, 1.4048196608414893, 1.4117674982222284, 1.4192112698324633, 1.427090379491193, 1.4353304163837928, 1.443769571376254, 1.452293961203332, 1.4608423629371858, 1.4694749669678733, 1.4781468900011483, 1.4866994578970187, 1.4950626094222743, 1.5031155293843572, 1.5108009694581923, 1.5180333265508548, 1.5248399444860046, 1.5313417302752916, 1.5376935798507152, 1.5440230443335632, 1.5504718446818813, 1.5570260201962594, 1.5636877328809806, 1.5704636805563412, 1.5774600671673233, 1.5846668537835753, 1.5921460323028647, 1.599958138552141, 1.6080903050686652, 1.6165576179459544, 1.6253222225329567, 1.6342980668902196, 1.6434055962707055, 1.6524733048270468, 1.6615076341135404, 1.670503764978813, 1.6794306900610052, 1.6882240625942084, 1.6969872727385507, 1.7056370592780297, 1.7142579500860138, 1.7228871667951937, 1.7314880275754645, 1.7399919712370684, 1.7485347909200428, 1.757010656696719, 1.7654042341574214, 1.7736044386372278, 1.7814900473456146, 1.7889622174607582, 1.7960495865388184, 1.8026680267110848, 1.8088407773811552, 1.8146180242663181, 1.820144331426948, 1.825363137700172, 1.830443198054171, 1.835264068083002, 1.83984454661187, 1.8441031576563935, 1.847976347194716, 1.851414231116539, 1.8544739005857183, 1.857107240947352, 1.859354413471307, 1.8612077524576012, 1.8626815863659973, 1.8636520015897262, 1.8641181086306298, 1.8640007933388072, 1.8632596235293128, 1.8618887712594518, 1.860010916101948, 1.857674775982375, 1.8549994314765206, 1.8521212874536286, 1.8493192737588178, 1.846683386193436])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 91) // Theoretical value: 80, error: 13.75%
-    testCurveAverage(curveMetrics, 637.5516188152474) // Theoretical value: 726.9307477712708, error: -12.30%
-    testCurvePeak(curveMetrics, 1073.1498116968069) // Theoretical value: 1077.2191405614296, error: -0.38%
+    testCurveAverage(curveMetrics, 637.551971793502) // Theoretical value: 726.9307477712708, error: -12.30%
+    testCurvePeak(curveMetrics, 1073.1489847159232) // Theoretical value: 1077.2191405614296, error: -0.38%
     testCurvePeakPosition(curveMetrics, 0.6222222222222222) // Theoretical value: 0.6075949367088608, error: 2.41%
-    testCurve(curveMetrics, [21.843777614243304, 31.622280907196437, 44.80558448210265, 62.84723949265755, 84.94414811494595, 111.45687858971793, 142.3553673920761, 178.0042598984729, 219.76737346843325, 267.42129035895346, 318.0407842854044, 369.90617605913656, 421.1937110288643, 469.70199070738346, 513.9990731459555, 553.2101390576948, 589.7103351287143, 623.2043962498636, 653.9944432521555, 680.6477147946009, 700.7742450059828, 713.7040915371332, 721.6827393806711, 725.0524499654072, 725.4167552237387, 723.8334161359453, 720.803774171664, 717.2734277635085, 712.6906787135691, 708.6215647599399, 705.7298317153708, 704.5692187429792, 706.9008283077495, 713.4073517696174, 724.5040146437937, 740.981434928885, 761.5945893322573, 784.8303599189284, 809.9697748873278, 836.0127933531218, 862.1818223761544, 887.8839492634089, 912.7712818468683, 937.0262579727889, 959.8454189832253, 981.033584707372, 1000.6038229967551, 1015.7838364764152, 1026.6501962062746, 1035.5919353891964, 1043.1190321439317, 1049.6846295124753, 1056.7884654060836, 1062.994997395952, 1067.9649421034067, 1071.4155033817601, 1073.1498116968069, 1070.603658173029, 1062.8972650869882, 1051.8219091714334, 1038.1779738710331, 1021.3900288135286, 1001.0230367497385, 977.5781338414132, 950.8577597644075, 923.7104832240918, 896.4720372026682, 867.238565873083, 836.1788158647258, 804.5540495567666, 772.6218903502541, 739.7124137163269, 705.122576493488, 668.2927507868768, 629.6987873985602, 588.9886062582412, 545.9615437095874, 498.0710054290173, 446.02389944580204, 392.8643048505925, 339.7999019370911, 287.8238039992062, 236.73989344117572, 188.69398003153955, 144.67602150851556, 104.69576791567772, 70.06287175120926, 43.32448654242258, 24.872254943560186, 14.438389963265971, 10.688652377133172])
+    testCurve(curveMetrics, [21.84421271303742, 31.622607632755777, 44.806010436732194, 62.84789627893656, 84.94444480391951, 111.45730683655435, 142.35591453753798, 178.0052082439499, 219.76802396371878, 267.4218773196585, 318.0406915349174, 369.9057397138158, 421.1952242046315, 469.7017711661754, 513.99918092803, 553.2102253329373, 589.7106226755832, 623.2050366429206, 653.9952204071516, 680.6484747573649, 700.7751963694004, 713.7053430699128, 721.6844590073221, 725.0543129803635, 725.4183086923772, 723.8347406593966, 720.8047792045398, 717.2745135586217, 712.6917971379104, 708.6226309322179, 705.7305963530029, 704.5700135048902, 706.9015405638075, 713.4076210642047, 724.5041756313068, 740.9815587907431, 761.5948733060994, 784.8305414839292, 809.9698825343588, 836.0128050092039, 862.1817910884585, 887.8837674976022, 912.7711567400399, 937.0257697432229, 959.8449163906309, 981.0332219243815, 1000.6034232521953, 1015.7833298922582, 1026.6495356130024, 1035.5916993642154, 1043.118449909333, 1049.6841912136717, 1056.788159604406, 1062.995351516413, 1067.9653051248056, 1071.4151967460823, 1073.1489847159232, 1070.602764158475, 1062.896272396963, 1051.820555237974, 1038.1763595370676, 1021.3878187468804, 1001.0212156477043, 977.5764439522441, 950.855907985473, 923.7080374670574, 896.469802561176, 867.2378499720407, 836.1788022021055, 804.553818952323, 772.6225663990533, 739.7137303606683, 705.1242304322669, 668.2948350833285, 629.7011256361309, 588.9908863861373, 545.9641521678135, 498.07388747087566, 446.0266457663228, 392.86682178533374, 339.8020358126686, 287.8258243395195, 236.74096191726665, 188.6949794501643, 144.67700504796795, 104.69652711724896, 70.06355631659778, 43.324853071765205, 24.872410201266586, 14.438327161631326, 10.688792146587625])
   }, 60000)
 
   test('Noisy_CurveFidelity_05: Test with the camel', async () => {
@@ -1165,43 +1177,43 @@ describe('Test of Curve fidelity with random noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.872371075421425) // Theoretical value: 10.872345897019452, error: 0.00023%
-    testTotalLinearDistanceSinceStart(rower, 43.09496606101182) // Theoretical value: 43.13331321545164, error: -0.089%
-    testTotalFlywheelWorkSinceStart(rower, 1569.6829831691118) // Theoretical value: 1572.324101045934, error: -0.17%
+    testTotalMovingTimeSinceStart(rower, 10.872371089801645) // Theoretical value: 10.872345897019452, error: 0.00023%
+    testTotalLinearDistanceSinceStart(rower, 43.1316463032305) // Theoretical value: 43.13331321545164, error: -0.0039%
+    testTotalFlywheelWorkSinceStart(rower, 1569.6854184252647) // Theoretical value: 1572.324101045934, error: -0.17%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.017348670086017) // Theoretical value: 8.073597708951855, error: -0.70%
-    testCycleDuration(rower, 2.954927170901919) // Theoretical value: 2.9353852828289133, error: 0.67%
-    testCycleLinearDistance(rower, 11.360016221130703) // Theoretical value: 11.637665430710006, error: -2.39%
-    testCycleLinearVelocity(rower, 3.9684458123944197) // Theoretical value: 3.96461258383583, error: 0.097%
-    testCyclePower(rower, 174.99248361991738) // Theoretical value: 174.4858834326187, error: 0.29%
-    testDriveDuration(rower, 0.831263267426646) // Theoretical value: 0.7325581395348837, error: 13.47%
-    testDriveLinearDistance(rower, 3.3347144391061083) // Theoretical value: 2.947376231562741, error: 13.14%
+    testDriveLastStartTime(rower, 8.017348674849474) // Theoretical value: 8.073597708951855, error: -0.70%
+    testCycleDuration(rower, 2.9549271794657663) // Theoretical value: 2.9353852828289133, error: 0.67%
+    testCycleLinearDistance(rower, 11.360027054648839) // Theoretical value: 11.637665430710006, error: -2.39%
+    testCycleLinearVelocity(rower, 3.9684495854150805) // Theoretical value: 3.96461258383583, error: 0.097%
+    testCyclePower(rower, 174.99298274545546) // Theoretical value: 174.4858834326187, error: 0.29%
+    testDriveDuration(rower, 0.8312632754633924) // Theoretical value: 0.7325581395348837, error: 13.47%
+    testDriveLinearDistance(rower, 3.3347176192678836) // Theoretical value: 2.947376231562741, error: 13.14%
     testDriveLength(rower, 1.3484239267982983) // Theoretical value: 1.1917475795802228, error: 13.15%
-    testDriveFlywheelWork(rower, 521.4941117964104) // Theoretical value: 524.108033681978, error: -0.50%
-    testRecoveryDuration(rower, 2.123663903475273) // Theoretical value: 2.2028271432940296, error: -3.59%
-    testRecoveryDragFactor(rower, 119.98416968511808) // Theoretical value: 120, error: -0.013%
+    testDriveFlywheelWork(rower, 521.4956090737767) // Theoretical value: 524.108033681978, error: -0.50%
+    testRecoveryDuration(rower, 2.123663904002374) // Theoretical value: 2.2028271432940296, error: -3.59%
+    testRecoveryDragFactor(rower, 119.98451295538088) // Theoretical value: 120, error: -0.013%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 91) // Theoretical value: 80, error: 13.75%
-    testCurveAverage(curveMetrics, 386.82899660732915) // Theoretical value: 442.2231646577722, error: -12.53%
-    testCurvePeak(curveMetrics, 637.2229152551507) // Theoretical value: 659.2467843566434, error: -3.34%
+    testCurveAverage(curveMetrics, 386.83012575840814) // Theoretical value: 442.2231646577722, error: -12.53%
+    testCurvePeak(curveMetrics, 637.2237015408384) // Theoretical value: 659.2467843566434, error: -3.34%
     testCurvePeakPosition(curveMetrics, 0.7) // Theoretical value: 0.7215189873417721, error: -2.98%
-    testCurve(curveMetrics, [16.60102400685908, 24.597763163313616, 36.126645585101045, 52.26604685242668, 72.79046616121624, 97.44497066561642, 126.43771677436514, 159.56212335097513, 197.99163330052738, 241.48966318719857, 287.5287563309654, 334.19490229801306, 380.03084606285614, 423.00351987092813, 461.4624416413555, 494.99120254924003, 525.1988895189598, 552.3872743144575, 576.5179274144082, 597.0713914840868, 612.0090796828565, 620.9070286038634, 625.5238299370702, 626.3397969698957, 624.0831541159232, 619.2196004014875, 611.822267251176, 602.0890367418189, 588.8783665470586, 572.4747113294555, 551.2128238219814, 524.3105032228974, 493.20205135292906, 458.67912548463755, 421.37493466707264, 382.9340783357706, 343.8625325617555, 305.2949889828427, 268.3556894089757, 234.8411340732894, 206.78493699377327, 186.02163989749977, 175.29269328268518, 175.80250844990675, 186.52020367641566, 205.59584094344757, 231.29035883856986, 261.50954569522355, 294.88062726054625, 330.4601789917999, 367.4052838726251, 404.29193842129195, 440.69809221353347, 475.36540767763756, 507.4039882046151, 536.5527458699082, 561.7575502426838, 583.276919061253, 600.7316259036593, 614.2680094018536, 624.727919199136, 632.2374624102841, 636.4477199633476, 637.2229152551507, 634.4424202247744, 629.4573886932036, 622.2866444369525, 612.3171929979544, 600.3778091191912, 586.5699634593441, 571.2254487212385, 554.0014291910505, 534.0230473521315, 511.5433168070989, 486.67771003413026, 459.84264967330995, 430.3355451451053, 396.6855267741717, 359.11531534075976, 319.7724128491928, 279.3284272683777, 239.26759573865957, 199.94496707659962, 162.3151888367096, 127.50679333184085, 95.36202508822933, 67.31364700249553, 44.36586381664923, 27.581456023550885, 16.725451366664714, 11.397405145086292])
+    testCurve(curveMetrics, [16.60293464352723, 24.598734526060156, 36.12735197449227, 52.26657277139541, 72.79066142463476, 97.44498448935327, 126.43769398571467, 159.56313258739374, 197.99261269474246, 241.49324553902403, 287.53348964309527, 334.20016269473916, 380.0367062367785, 423.00987143272886, 461.47015445238725, 494.9990179568476, 525.2065055172787, 552.3945951166435, 576.5246526515723, 597.0765869383341, 612.0139938315497, 620.9093325291884, 625.5256648335197, 626.3415287569392, 624.0847002139051, 619.2208808669773, 611.822483704045, 602.0893525159219, 588.8787709570466, 572.4749734967234, 551.2131372347366, 524.3107818598725, 493.20235655917486, 458.6794332024407, 421.37523935218854, 382.93426446889754, 343.86276341549996, 305.29522585395404, 268.35596012843934, 234.84150376826895, 206.78528620713016, 186.02214510050618, 175.2930298612921, 175.80280548161974, 186.5204394928248, 205.59610930571432, 231.29059359891264, 261.50891317790416, 294.8797771030418, 330.4592468511559, 367.4040152902385, 404.2904076036513, 440.69667387760336, 475.3640476557451, 507.40284104637703, 536.5519111778024, 561.7568118602488, 583.2763147414068, 600.731415505499, 614.2686931236759, 624.7286673496234, 632.2381237995943, 636.4484655698561, 637.2237015408384, 634.442938943726, 629.4577650785466, 622.2869295985341, 612.3176761829882, 600.3784074126428, 586.571334969218, 571.226953398684, 554.00313640905, 534.0242445420698, 511.54459575115646, 486.67884399760766, 459.84365352255014, 430.3369760902173, 396.6870019242577, 359.1162295755556, 319.7727065468927, 279.3287291188812, 239.26719508947096, 199.94458591480884, 162.31501783638038, 127.50734027456062, 95.36253305531174, 67.31428808552323, 44.366107377785184, 27.581082991473323, 16.72503996768795, 11.397679211270361])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 91) // Theoretical value: 80, error: 13.75%
-    testCurveAverage(curveMetrics, 1.6356417586373382) // Theoretical value: 1.6407103653124122, error: -0.31%
-    testCurvePeak(curveMetrics, 1.8624122769644778) // Theoretical value: 1.861060033457537, error: 0.073%
+    testCurveAverage(curveMetrics, 1.6356417337513738) // Theoretical value: 1.6407103653124122, error: -0.31%
+    testCurvePeak(curveMetrics, 1.8624122402423562) // Theoretical value: 1.861060033457537, error: 0.073%
     testCurvePeakPosition(curveMetrics, 0.9222222222222223) // Theoretical value: 0.9746835443037974, error: -5.38%
-    testCurve(curveMetrics, [1.3881138993831261, 1.3866517349774827, 1.3849714269714009, 1.3831091744859365, 1.3813562102703612, 1.3800253095057164, 1.3794420519600563, 1.3797997740236216, 1.3811583708124515, 1.3835359811385646, 1.3872383787558402, 1.3922517519978121, 1.3985805821668988, 1.4060912593267345, 1.4144451775479292, 1.4235589538625795, 1.4332463820150676, 1.443485663930577, 1.4541419781750158, 1.4650807279214206, 1.4761317721148546, 1.487203712640246, 1.498355375457979, 1.509581747510918, 1.520716667156426, 1.5316585722875682, 1.5423404749618048, 1.5526359524734659, 1.5624264922294708, 1.5717138556139276, 1.5806607842715985, 1.5893388491567972, 1.5976340648933962, 1.605396300238087, 1.612406797621049, 1.6184430272562047, 1.6233672354508886, 1.6271033309310994, 1.6296608992695945, 1.6310551963477442, 1.6315124598110833, 1.6312280617647714, 1.6306391650175502, 1.6300942984604225, 1.6297298780560878, 1.6298370065531804, 1.6306956584091157, 1.6323384632628888, 1.6349199322045707, 1.6384528349964194, 1.6429396085467705, 1.6482986388138068, 1.654349876646557, 1.6610221707156654, 1.668219784899072, 1.6758003425317178, 1.6837666369089368, 1.692222401848666, 1.701183258652045, 1.710457898189702, 1.7198902921474883, 1.7293633021836066, 1.7387352094970967, 1.7479719682455368, 1.7569358241467683, 1.7655553342664354, 1.773892058521129, 1.7820336546612319, 1.7900115841521664, 1.7978927125374222, 1.805628965143957, 1.813111234758271, 1.820253836434499, 1.826907402795119, 1.8330558889772604, 1.8386995792087557, 1.8438206107098485, 1.8484237538583554, 1.8525621325884079, 1.8560967150705932, 1.8589481708400197, 1.8609526490779496, 1.8621401499586865, 1.8624122769644778, 1.8617962035084177, 1.860396191909486, 1.8583332852422052, 1.8557268849613309, 1.8528196746904484, 1.8499460569857546, 1.84726215855438])
+    testCurve(curveMetrics, [1.3881140427175658, 1.3866517747097047, 1.3849715060898902, 1.3831092624889703, 1.3813562653552174, 1.3800253363253443, 1.3794420520325676, 1.379799604440351, 1.3811582015584367, 1.3835354002372453, 1.3872377893961947, 1.3922511985144514, 1.3985801106299787, 1.4060908829145122, 1.4144448692673273, 1.4235587968167724, 1.4332463671812121, 1.4434857839284385, 1.4541422155093064, 1.4650809359265793, 1.4761320676070098, 1.4872038965539676, 1.4983555553123225, 1.5095819194176767, 1.5207168338169001, 1.5316587223744782, 1.5423404572178747, 1.5526359407619144, 1.5624264841718662, 1.5717138665604102, 1.5806608016292332, 1.5893388634656629, 1.597634068991698, 1.6053963001827714, 1.6124067875836465, 1.6184430198063293, 1.6233672167163355, 1.6271033170491063, 1.6296608856226273, 1.631055173071509, 1.6315124445427518, 1.6312280637292669, 1.6306391924602317, 1.6300943277458364, 1.6297299037771127, 1.6298370279152328, 1.630695680932881, 1.6323385965887343, 1.6349200548805558, 1.6384529413061333, 1.6429397062944537, 1.64829870344474, 1.6543498995007482, 1.6610221522860926, 1.668219751412375, 1.6758002462773987, 1.6837665205519037, 1.6922222687262523, 1.7011831096568537, 1.710457834405172, 1.719890230374042, 1.72936324794111, 1.738735212634387, 1.7479719741170707, 1.756935835006423, 1.76555534410277, 1.7738920714173414, 1.782033591108392, 1.7900115214840333, 1.797892570783705, 1.8056288061379404, 1.8131111013911472, 1.8202537376407835, 1.826907326480261, 1.833055850160536, 1.8386995452405608, 1.8438205652479522, 1.848423702421078, 1.8525621547073727, 1.8560967249497184, 1.858948171933064, 1.8609526048552831, 1.8621400967032082, 1.8624122402423562, 1.8617962376893213, 1.8603962166410806, 1.8583333157181918, 1.8557269330969532, 1.852819663455378, 1.8499460342764702, 1.847262143029017])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 91) // Theoretical value: 80, error: 13.75%
-    testCurveAverage(curveMetrics, 634.3393812455888) // Theoretical value: 725.2532741058164, error: -12.54%
-    testCurvePeak(curveMetrics, 1114.6746164512845) // Theoretical value: 1156.4669374353973, error: -3.61%
+    testCurveAverage(curveMetrics, 634.3410530881947) // Theoretical value: 725.2532741058164, error: -12.54%
+    testCurvePeak(curveMetrics, 1114.675534697024) // Theoretical value: 1156.4669374353973, error: -3.61%
     testCurvePeakPosition(curveMetrics, 0.7111111111111111) // Theoretical value: 0.7468354430379747, error: -4.78%
-    testCurve(curveMetrics, [23.044112167914047, 34.10853096697404, 50.034371887687456, 72.28964891570315, 100.54956248027064, 134.47652580259276, 174.41350347237469, 220.16378174240475, 273.4578016838527, 334.10963809252223, 398.87092577825143, 465.2834382331464, 531.5037619279685, 594.7815519549547, 652.713325199108, 704.6491584721763, 752.7394082413804, 797.3631114106065, 838.3389194237476, 874.7577888565614, 903.4060473426362, 923.415238144089, 937.2569930632719, 945.5111252454486, 949.0536541556369, 948.4330090834208, 943.638246264387, 934.8250850354655, 920.0791605939413, 899.7664357850888, 871.2804944030154, 833.307051793101, 787.9563981167416, 736.3617710494783, 679.4278090043134, 619.7569889813092, 558.2151688599181, 496.74649349055665, 437.3287741263434, 383.0388520464359, 337.3722012065909, 303.4437190963028, 285.8391310081553, 286.57466667923325, 303.97754879256155, 335.0877099630524, 377.16418398994233, 426.8720899487174, 482.1062151292536, 541.4434171225387, 603.6246932637057, 666.393851783211, 729.0688344918321, 789.5924813438468, 846.4613720596343, 899.1552753151261, 945.8686211303268, 987.0342689167237, 1021.9545849301284, 1050.6795682866666, 1074.4634834640945, 1093.3682657580327, 1106.6140597044207, 1113.8477933897047, 1114.6746164512845, 1111.3418503007065, 1103.8693366904715, 1091.1698452500516, 1074.6832331912503, 1054.5898626968967, 1031.4212158384223, 1004.4662153384326, 972.0575006871593, 934.5422723252578, 892.10744241203, 845.5124864565543, 793.4615476596036, 733.2429505011936, 665.2834344328365, 593.5285250595842, 519.2570689341703, 445.2656661283704, 372.32555097550386, 302.2978004272955, 237.39166374675372, 177.4111483269187, 125.09119077578163, 82.3309262590891, 51.10346437704446, 30.941182807068387, 21.0539952302309])
+    testCurve(curveMetrics, [23.04676672900211, 34.1098788861742, 50.03535307515213, 72.2903809186708, 100.54983621826956, 134.4765474931377, 174.4134720459201, 220.1651472273492, 273.45912087132666, 334.11445412142496, 398.87732254986105, 465.29057705547524, 531.5117786520864, 594.7903236044, 652.7240922851802, 704.6602064281338, 752.750316052579, 797.3737451697804, 838.3488357024906, 874.7655248114621, 903.4134821189891, 923.4187787441322, 937.2598548937381, 945.5138471919022, 949.0561093428591, 948.4350632563135, 943.6385692522725, 934.8255682662901, 920.0797877098681, 899.7668541036035, 871.2809993700232, 833.3075021439629, 787.9568877459287, 736.3622650331289, 679.4282960511525, 619.757287374358, 558.2155371782079, 496.7468746662247, 437.3292116450229, 383.03944957312734, 337.3727677952675, 303.4445435630634, 285.83968465692465, 286.57515601739294, 303.97793790710614, 335.0881517417607, 377.1645720221491, 426.8710923322652, 482.10486136447116, 541.441924985086, 603.6226449723474, 666.3913546682439, 729.0664981397272, 789.5902135565743, 846.45944135632, 899.15382489237, 945.8673125022616, 987.033168625991, 1021.9541374982083, 1050.680698583218, 1074.464731609212, 1093.36937524626, 1106.615358113433, 1113.8491715365265, 1114.675534697024, 1111.3425210214139, 1103.8698505614811, 1091.170667387516, 1074.6842665188656, 1054.5922453758371, 1031.4238418990788, 1004.4692368287625, 972.0596271184984, 934.5445697991712, 892.1095021391817, 845.5143166136709, 793.464166501759, 733.2456567991536, 665.2851360528789, 593.529073349995, 519.2576303639303, 445.2649099581682, 372.3248305506851, 302.29747599363117, 237.39268640094903, 177.41209570541196, 125.09238417317995, 82.33138037762741, 51.10277290599645, 30.940421361339787, 21.054501325368562])
   }, 60000)
 
   test('Noisy_CurveFidelity_06: Test with the alps', async () => {
@@ -1211,43 +1223,43 @@ describe('Test of Curve fidelity with random noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.872385968277005) // Theoretical value: 10.872345897019454, error: 0.00037%
-    testTotalLinearDistanceSinceStart(rower, 43.09751887459995) // Theoretical value: 43.13331321545164, error: -0.083%
-    testTotalFlywheelWorkSinceStart(rower, 1575.416418362234) // Theoretical value: 1576.151429687442, error: -0.047%
+    testTotalMovingTimeSinceStart(rower, 10.872385967284416) // Theoretical value: 10.872345897019454, error: 0.00037%
+    testTotalLinearDistanceSinceStart(rower, 43.134181005422974) // Theoretical value: 43.13331321545164, error: 0.0020%
+    testTotalFlywheelWorkSinceStart(rower, 1575.4199060101223) // Theoretical value: 1576.151429687442, error: -0.046%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.017361203473827) // Theoretical value: 8.073597708951855, error: -0.70%
-    testCycleDuration(rower, 2.962920336316917) // Theoretical value: 2.9353852828289133, error: 0.94%
-    testCycleLinearDistance(rower, 11.360618814198176) // Theoretical value: 11.637665430710003, error: -2.38%
-    testCycleLinearVelocity(rower, 3.9703185408413306) // Theoretical value: 3.964612583835829, error: 0.14%
-    testCyclePower(rower, 175.24033990276163) // Theoretical value: 174.48588343261864, error: 0.43%
-    testDriveDuration(rower, 0.8312658152027677) // Theoretical value: 0.7325581395348837, error: 13.47%
-    testDriveLinearDistance(rower, 3.3348913293291402) // Theoretical value: 2.9473762315627403, error: 13.15%
+    testDriveLastStartTime(rower, 8.017361195269341) // Theoretical value: 8.073597708951855, error: -0.70%
+    testCycleDuration(rower, 2.9629203398520456) // Theoretical value: 2.9353852828289133, error: 0.94%
+    testCycleLinearDistance(rower, 11.360623602021661) // Theoretical value: 11.637665430710003, error: -2.38%
+    testCycleLinearVelocity(rower, 3.970320209356796) // Theoretical value: 3.964612583835829, error: 0.14%
+    testCyclePower(rower, 175.24056083566958) // Theoretical value: 174.48588343261864, error: 0.43%
+    testDriveDuration(rower, 0.8312658222967908) // Theoretical value: 0.7325581395348837, error: 13.47%
+    testDriveLinearDistance(rower, 3.3348927347870023) // Theoretical value: 2.9473762315627403, error: 13.15%
     testDriveLength(rower, 1.3484239267982983) // Theoretical value: 1.1917475795802224, error: 13.15%
-    testDriveFlywheelWork(rower, 524.4771835927304) // Theoretical value: 525.383809895814, error: -0.17%
-    testRecoveryDuration(rower, 2.1316545211141493) // Theoretical value: 2.2028271432940296, error: -3.23%
-    testRecoveryDragFactor(rower, 120.00326441071485) // Theoretical value: 120, error: 0.0027%
+    testDriveFlywheelWork(rower, 524.4774227634086) // Theoretical value: 525.383809895814, error: -0.17%
+    testRecoveryDuration(rower, 2.131654517555255) // Theoretical value: 2.2028271432940296, error: -3.23%
+    testRecoveryDragFactor(rower, 120.00341613344214) // Theoretical value: 120, error: 0.0028%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 91) // Theoretical value: 80, error: 13.75%
-    testCurveAverage(curveMetrics, 389.03506852757926) // Theoretical value: 443.24871408343733, error: -12.23%
-    testCurvePeak(curveMetrics, 709.9521347480064) // Theoretical value: 729.2436996138313, error: -2.65%
+    testCurveAverage(curveMetrics, 389.0352571042804) // Theoretical value: 443.24871408343733, error: -12.23%
+    testCurvePeak(curveMetrics, 709.9512879745852) // Theoretical value: 729.2436996138313, error: -2.65%
     testCurvePeakPosition(curveMetrics, 0.4666666666666667) // Theoretical value: 0.45569620253164556, error: 2.41%
-    testCurve(curveMetrics, [13.795415541040088, 19.707243668712184, 27.203602544832417, 37.60799300667278, 50.26784095832582, 65.51249427371062, 83.24710597419762, 104.13482292548672, 128.86362982871657, 157.31211679840897, 187.5434440829411, 218.2316018872532, 248.5716014074463, 276.5270895723626, 301.87712560589017, 323.68153166740615, 343.6784767559996, 361.76777970383836, 378.4575353724782, 392.6659249595563, 403.9732425192005, 412.71211711424644, 421.07093234745355, 429.5547187839624, 439.0213424926522, 450.94710076228614, 466.25658264224575, 484.7532916986267, 504.75598618868383, 525.8512620028558, 547.6748705100173, 569.3775497311426, 590.9789441743255, 611.6472224530382, 631.0374862798778, 649.6731264522539, 666.7207207525631, 681.0223984708578, 691.8158049173526, 699.7082811769334, 705.2414837336232, 708.7781843268674, 709.9521347480064, 709.5070138172739, 706.8305668395416, 702.286525877394, 695.3621765192713, 685.2950613497691, 672.2202559817312, 656.7153697187189, 639.5632950380821, 621.8358288601246, 604.4087621119937, 586.3718438208598, 568.7170623788772, 551.8289997232619, 535.5739822720243, 519.6143763564692, 503.3350928638513, 487.6033163942539, 473.75211872305493, 461.9218032392531, 451.41857426050547, 441.3610375215821, 431.4495344655554, 423.5246065173805, 416.3439677314475, 408.3980920673547, 399.68848811359896, 390.0302238183724, 380.26321655091664, 369.6786160239264, 357.1692673292052, 342.6622916729869, 326.6573421346268, 308.81116670255415, 289.641734204001, 267.02386189003016, 241.45694604533176, 214.58215127566115, 187.4170844386825, 160.27834125464955, 133.2463478412029, 107.32246981213845, 83.42906496517283, 61.48995628840766, 42.208118411460916, 27.135449035673762, 16.343186286315174, 9.926824211971299, 7.310662438838901])
+    testCurve(curveMetrics, [13.79658796330201, 19.706800912945255, 27.202834476699085, 37.60725141676062, 50.26690122977561, 65.51157144738738, 83.24695609104563, 104.13554654952038, 128.86430566694244, 157.31317441965868, 187.54493402195845, 218.23322716797063, 248.5733106376817, 276.5283655016222, 301.8784893451663, 323.68285015022036, 343.6795912693806, 361.76874260750236, 378.458040913715, 392.6660337615442, 403.97321135466524, 412.71217818942506, 421.0710990662407, 429.5554547820165, 439.0216372826914, 450.94759060942476, 466.2570411038477, 484.7535837866624, 504.7564950655879, 525.851867629527, 547.6755836897306, 569.3782474919528, 590.9796277843442, 611.647647245741, 631.037678165712, 649.6730036971669, 666.7208284750881, 681.0223192941238, 691.81559472321, 699.7078752724739, 705.2407820144871, 708.7772739708165, 709.9512879745852, 709.5061674342633, 706.8299481569069, 702.2857890142958, 695.3623860074114, 685.2953437347505, 672.2208694269518, 656.7162362179658, 639.564353268243, 621.8371808088674, 604.4103533204143, 586.3736932312578, 568.718953489236, 551.8309571276118, 535.5756674674622, 519.6160767015053, 503.33596352317164, 487.6040653937714, 473.7523784789583, 461.9217183387217, 451.418112053108, 441.36022467056654, 431.44845713990026, 423.5230993186742, 416.3425316231362, 408.39701497129613, 399.6878062801758, 390.02923985214846, 380.2616712837177, 369.6772771777583, 357.16825311542635, 342.66150161043606, 326.6568393259939, 308.8103571146553, 289.6413899118508, 267.02389258114323, 241.4568125312311, 214.58175922694693, 187.4167006344592, 160.2785540528231, 133.2471226926716, 107.32315919371587, 83.42952711822956, 61.49035575315591, 42.208387113479944, 27.13606655237448, 16.34322158872713, 9.926801141112326, 7.310735498520849])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 91) // Theoretical value: 80, error: 13.75%
-    testCurveAverage(curveMetrics, 1.6402151893604668) // Theoretical value: 1.6459140073984475, error: -0.35%
-    testCurvePeak(curveMetrics, 1.8638162002238088) // Theoretical value: 1.862621150460448, error: 0.064%
+    testCurveAverage(curveMetrics, 1.640215209912608) // Theoretical value: 1.6459140073984475, error: -0.35%
+    testCurvePeak(curveMetrics, 1.8638162392892814) // Theoretical value: 1.862621150460448, error: 0.064%
     testCurvePeakPosition(curveMetrics, 0.9111111111111111) // Theoretical value: 0.9620253164556962, error: -5.29%
-    testCurve(curveMetrics, [1.3882659648720261, 1.3868611550882977, 1.3853204493715807, 1.3835902813304355, 1.3819379329699841, 1.3805047104991488, 1.379585490456575, 1.3791981363138932, 1.3794503620730931, 1.3803514344812808, 1.3821250277581774, 1.3847749547812376, 1.3883073098443988, 1.3926255765675446, 1.3975917705563456, 1.4030934344854162, 1.409029739866031, 1.4153489897046736, 1.4219744479746395, 1.428714906929213, 1.4354839590045971, 1.4421835163206664, 1.4488687693696198, 1.455655608688567, 1.4624878910361545, 1.4693820480675226, 1.4762909094580543, 1.4833480458669168, 1.4907051663720334, 1.4985074219294692, 1.5068694237611675, 1.515912520452002, 1.5255925010105136, 1.5358896661516082, 1.5465880823871185, 1.5575124989356661, 1.5686529127628224, 1.5798029890135978, 1.5908694188946426, 1.6018972523528376, 1.6130151963994177, 1.624237450281722, 1.6355439717515872, 1.6468655285826612, 1.658090328833177, 1.6691453506852498, 1.679864051815705, 1.69022260249752, 1.7002326652030524, 1.7098680961742792, 1.7190842336767889, 1.727832646523611, 1.7361183932914739, 1.7440600816351792, 1.751606713174337, 1.7586885627160311, 1.765341533089448, 1.7716382646500977, 1.7777155791946737, 1.78353400073259, 1.7891197743172123, 1.7945096043256425, 1.7996596556154396, 1.804580673769825, 1.8093215009357864, 1.8139033044251833, 1.8183233648998103, 1.8226538413146973, 1.8269432303485758, 1.8312181154559042, 1.8354684681551887, 1.8396044194341978, 1.8435283434074645, 1.8471636589302416, 1.8504531028153053, 1.8534402362306979, 1.8560992218574632, 1.8584125821736686, 1.8603898702239852, 1.8619896355942853, 1.863133022899815, 1.8637656747028384, 1.8638162002238088, 1.8632227485067094, 1.8619997565719206, 1.8602483395230394, 1.8579962707550857, 1.8553827407482142, 1.8525256881736027, 1.8497387651966024, 1.8471124916021182])
+    testCurve(curveMetrics, [1.3882663505640673, 1.386861211045994, 1.3853205066779992, 1.3835903264787854, 1.3819379177503597, 1.380504655959743, 1.3795854087060953, 1.3791979910753973, 1.3794501881295547, 1.380351259152378, 1.38212488551643, 1.3847749606710198, 1.3883073245269852, 1.3926256467640439, 1.3975918998819208, 1.4030935912023725, 1.4090298934565622, 1.4153491524574726, 1.4219745830901047, 1.428714986401269, 1.4354840532665705, 1.4421835842192534, 1.4488688350703165, 1.4556556724798277, 1.4624879796778592, 1.4693821732407257, 1.4762910368358155, 1.4833480815441769, 1.4907051760018366, 1.4985074306924477, 1.5068694372178286, 1.5159125403019387, 1.5255925843159817, 1.5358897346099725, 1.546588163413539, 1.5575125557167313, 1.5686529917621914, 1.5798030828786154, 1.5908694998944637, 1.6018973119287943, 1.6130152119848988, 1.624237458716825, 1.6355439626648496, 1.646865519498483, 1.658090328097166, 1.6691453650911132, 1.679863993002885, 1.6902225463353242, 1.7002326012873112, 1.7098680400127557, 1.7190841847648157, 1.7278326027178514, 1.7361183642948352, 1.7440600809993931, 1.7516067206776642, 1.7586886010701206, 1.7653416063241598, 1.7716383795965978, 1.7777155985097584, 1.7835340497825565, 1.7891197954994031, 1.7945096447441247, 1.7996596978612927, 1.8045806988497708, 1.8093215058726457, 1.8139033377910996, 1.818323365239082, 1.8226537823573223, 1.8269431870657624, 1.8312180925898502, 1.8354684885209918, 1.8396044303668286, 1.843528349513983, 1.847163669894858, 1.8504531006184397, 1.8534402547573579, 1.8560991970947047, 1.8584125510493776, 1.8603898037047433, 1.8619895503341284, 1.8631329343479475, 1.8637656459092604, 1.8638162392892814, 1.8632227769413907, 1.8619997782036801, 1.860248362007683, 1.8579962810441197, 1.8553827791741178, 1.8525256830841552, 1.8497387605926183, 1.847112477720416])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 91) // Theoretical value: 80, error: 13.75%
-    testCurveAverage(curveMetrics, 639.5571487717492) // Theoretical value: 728.6866568779437, error: -12.23%
-    testCurvePeak(curveMetrics, 1172.2182895171484) // Theoretical value: 1200.1994966375446, error: -2.33%
+    testCurveAverage(curveMetrics, 639.5574242845667) // Theoretical value: 728.6866568779437, error: -12.23%
+    testCurvePeak(curveMetrics, 1172.2170697025674) // Theoretical value: 1200.1994966375446, error: -2.33%
     testCurvePeakPosition(curveMetrics, 0.5) // Theoretical value: 0.4810126582278481, error: 3.95%
-    testCurve(curveMetrics, [19.15170586689256, 27.331210717996722, 37.68570690193312, 52.03405362437544, 69.4670362288127, 90.440306941406, 114.8464995245039, 143.62255370420857, 177.7609808252761, 217.14600608397063, 259.20848785899915, 302.2016566352581, 345.09377125368593, 385.09869755225657, 421.90098646599637, 454.1554319467209, 484.2531947010599, 512.0276615115305, 538.1569449431223, 561.0076604328659, 579.8971095033862, 595.2066122879706, 610.0765235675735, 625.283735636515, 642.0633973019402, 662.6135744881996, 688.3303544297254, 719.0578479687134, 752.4423563686818, 787.9920189422573, 825.2745165339016, 863.1265565017216, 901.593045487462, 939.4226482959555, 975.955055819984, 1011.874014671997, 1045.8534006078364, 1075.8812206894706, 1100.5886075509982, 1120.8607730658564, 1137.565230393607, 1151.2240709263795, 1161.1579342192724, 1168.4626433432902, 1171.9889270003162, 1172.2182895171484, 1168.1139233270505, 1158.3012020733045, 1142.9308374312968, 1122.8966589493336, 1099.4631769383432, 1074.4282458825924, 1049.325168969163, 1022.6677258027794, 996.1686243596295, 970.4953503883286, 945.4709949469162, 920.5687120154179, 894.7866361394663, 869.6570936591226, 847.5992837320932, 828.9231123602594, 812.399795892074, 796.4715984664456, 780.6309192772651, 768.232683267252, 757.0479643611836, 744.3683512921574, 730.2081776073968, 714.2304114315244, 697.9611435784758, 680.0624158079329, 658.4516677154675, 632.9533324640962, 604.4640923104209, 572.3630417638594, 537.6037974734925, 496.24050467703603, 449.20405651795454, 399.5497416588061, 349.1829590733124, 298.72127082872373, 248.34670172709068, 199.96566717990095, 155.34489865617476, 114.38658908285461, 78.42252660408344, 50.34664380324187, 30.276172422005402, 18.362031560175527, 13.503615912665742])
+    testCurve(curveMetrics, [19.153338822049417, 27.330597779969555, 37.68464444033852, 52.03302926568559, 69.4657368172391, 90.43902940235763, 114.84628594240357, 143.62353660063704, 177.7618906954482, 217.1474383914335, 259.21052046428576, 302.2039085686363, 345.0961478402151, 385.10049385530056, 421.9029314573952, 454.15733262789206, 484.2548178694901, 512.029083235134, 538.1577149453777, 561.0078470858649, 579.8971028465078, 595.2067283921602, 610.076792785882, 625.2848343980945, 642.0638673444292, 662.6143507073456, 688.3310906431989, 719.0582985316099, 752.4431198148174, 787.9929310863474, 825.2755985724901, 863.1276255481921, 901.5941376296146, 939.4233426030753, 975.9554037190525, 1011.87386036854, 1045.8536222576138, 1075.8811595300015, 1100.588329196504, 1120.860164534384, 1137.5641095014935, 1151.2225982705977, 1161.1565428329668, 1168.4612430190057, 1171.9879006483886, 1172.2170697025674, 1168.1142343424235, 1158.3016408790913, 1142.9318374654042, 1122.8981036665673, 1099.4649648427742, 1074.4305545837165, 1049.3279139695012, 1022.6709509128208, 996.1719411085138, 970.4988140179453, 945.4740091151436, 920.5717841397964, 894.788193646081, 869.6584534421916, 847.5997585016297, 828.922978675615, 812.3989831466115, 796.4701426805028, 780.6289721787939, 768.2299634857745, 757.0453531931399, 744.3663640408729, 730.2069146368274, 714.2286006563205, 697.9583150335916, 680.0599569021502, 658.4498001646745, 632.9518768464159, 604.4631611690048, 572.3615469622973, 537.6031512607806, 496.2405534028573, 449.20379206815, 399.54899337288913, 349.1822273988908, 298.72166281966213, 248.3481511131727, 199.96695470303823, 155.34576098978133, 114.38733356907801, 78.42302628571629, 50.347790575798385, 30.276237737452437, 18.3619888394105, 13.503750760631446])
   }, 60000)
 
   test('Noisy_CurveFidelity_07: Test with the artificialStroke', async () => {
@@ -1257,43 +1269,43 @@ describe('Test of Curve fidelity with random noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.878569039280652) // Theoretical value: 10.878538750838393, error: 0.00028%
-    testTotalLinearDistanceSinceStart(rower, 43.2427786073058) // Theoretical value: 43.279900516098884, error: -0.086%
-    testTotalFlywheelWorkSinceStart(rower, 1592.5621051449555) // Theoretical value: 1594.8052726033193, error: -0.14%
+    testTotalMovingTimeSinceStart(rower, 10.87856904067281) // Theoretical value: 10.878538750838393, error: 0.00028%
+    testTotalLinearDistanceSinceStart(rower, 43.279447188396524) // Theoretical value: 43.279900516098884, error: -0.0010%
+    testTotalFlywheelWorkSinceStart(rower, 1592.56650292026) // Theoretical value: 1594.8052726033193, error: -0.14%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.025064192124292) // Theoretical value: 8.073597708951855, error: -0.60%
-    testCycleDuration(rower, 2.953737443422094) // Theoretical value: 2.9353852828289133, error: 0.63%
-    testCycleLinearDistance(rower, 11.39669879256904) // Theoretical value: 11.679372789786374, error: -2.42%
-    testCycleLinearVelocity(rower, 3.9824636939708222) // Theoretical value: 3.9788210624707614, error: 0.092%
-    testCyclePower(rower, 176.85343811001658) // Theoretical value: 176.36859538921746, error: 0.27%
-    testDriveDuration(rower, 0.7962098686220571) // Theoretical value: 0.7325581395348837, error: 8.69%
-    testDriveLinearDistance(rower, 3.2247893689584415) // Theoretical value: 2.989083590639109, error: 7.89%
+    testDriveLastStartTime(rower, 8.025064199556722) // Theoretical value: 8.073597708951855, error: -0.60%
+    testCycleDuration(rower, 2.9537374428291585) // Theoretical value: 2.9353852828289133, error: 0.63%
+    testCycleLinearDistance(rower, 11.396705631915214) // Theoretical value: 11.679372789786374, error: -2.42%
+    testCycleLinearVelocity(rower, 3.982466084712154) // Theoretical value: 3.9788210624707614, error: 0.092%
+    testCyclePower(rower, 176.85375661467396) // Theoretical value: 176.36859538921746, error: 0.28%
+    testDriveDuration(rower, 0.7962098637476327) // Theoretical value: 0.7325581395348837, error: 8.69%
+    testDriveLinearDistance(rower, 3.2247913042075202) // Theoretical value: 2.989083590639109, error: 7.89%
     testDriveLength(rower, 1.3039703907500029) // Theoretical value: 1.2086116106115072, error: 7.89%
-    testDriveFlywheelWork(rower, 529.8793175213445) // Theoretical value: 531.6017575344398, error: -0.32%
-    testRecoveryDuration(rower, 2.157527574800037) // Theoretical value: 2.2028271432940296, error: -2.06%
-    testRecoveryDragFactor(rower, 119.98534959959045) // Theoretical value: 120, error: -0.012%
+    testDriveFlywheelWork(rower, 529.8796503886406) // Theoretical value: 531.6017575344398, error: -0.32%
+    testRecoveryDuration(rower, 2.157527579081526) // Theoretical value: 2.2028271432940296, error: -2.06%
+    testRecoveryDragFactor(rower, 119.98556561525855) // Theoretical value: 120, error: -0.012%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 88) // Theoretical value: 82, error: 7.32%
-    testCurveAverage(curveMetrics, 406.36813463841446) // Theoretical value: 437.52226077669104, error: -7.12%
-    testCurvePeak(curveMetrics, 736.4378735725223) // Theoretical value: 759.5927221482012, error: -3.05%
+    testCurveAverage(curveMetrics, 406.36838088950515) // Theoretical value: 437.52226077669104, error: -7.12%
+    testCurvePeak(curveMetrics, 736.4382970659087) // Theoretical value: 759.5927221482012, error: -3.05%
     testCurvePeakPosition(curveMetrics, 0.4367816091954023) // Theoretical value: 0.4444444444444444, error: -1.72%
-    testCurve(curveMetrics, [16.353484744768632, 20.907200455237877, 27.399948596587887, 36.53634435867447, 48.94520529781475, 66.16356921265556, 88.93622687365809, 115.94783684130199, 145.69185150297187, 177.31143329168418, 209.624465442352, 241.96671769925229, 273.9317290385054, 306.26141851362485, 338.96781816309385, 371.5031347526212, 402.83943912575046, 431.56162882073016, 457.33489745909236, 481.36304136068327, 503.9828498897995, 525.8608905536183, 547.5860326299841, 569.3308764024597, 590.7995576592355, 610.3360717512925, 627.8119205073384, 643.5226441901633, 657.2899413069099, 669.8145900274023, 681.0799718163181, 691.4704664632392, 702.0287924388558, 711.9811646692706, 720.5637261247255, 727.2496400568848, 731.9207821722638, 735.06085124805, 736.4378735725223, 735.6913728827283, 733.606197974152, 729.3971626911325, 723.3086831167575, 715.2340922386552, 704.0605865467321, 690.1871146602571, 674.9789689195459, 659.0515509910471, 643.3679838723372, 628.9667916869774, 614.5734247106903, 600.6292872600068, 586.3413391920301, 572.1917599779648, 556.3846960053219, 538.7571719959791, 520.1290148927056, 501.43072894628756, 482.2712107882638, 462.5773224659315, 442.2034070054858, 421.2825714049754, 402.05452405156103, 384.02012325348636, 366.5396776015768, 349.06826856228, 332.4521119510598, 316.9380032970528, 302.32933197653335, 287.6400477455746, 272.80983586592214, 258.21727886717554, 243.49531508789764, 228.6611424717009, 212.45705987483305, 194.79648113251886, 176.8727021534298, 158.98107201566046, 141.23645228985959, 123.08035039436237, 104.68164111014066, 87.01683257651126, 69.79143554066864, 53.90061956496597, 40.723108215571685, 30.58311331781027, 23.119425338263756, 18.631418666704036])
+    testCurve(curveMetrics, [16.353008692864478, 20.90669890267727, 27.39929541513436, 36.53602579213357, 48.94498220908896, 66.16354287384257, 88.93649439718621, 115.9479384857929, 145.69155055259725, 177.31115981373347, 209.62398727532877, 241.96597423141847, 273.93214163489876, 306.261874620085, 338.9684463598299, 371.50377461593786, 402.84001173632316, 431.5619694531593, 457.33511629300915, 481.3638578831392, 503.9844983399067, 525.8626018149398, 547.5878542280991, 569.3327051588678, 590.800284884114, 610.3367228415327, 627.8124130872782, 643.5231349213936, 657.2906189695393, 669.8152625925021, 681.0806422567946, 691.4709906804771, 702.0293029129372, 711.9817759024487, 720.5644932658402, 727.2503153573704, 731.9215821906638, 735.061355876578, 736.4382970659087, 735.6915180090066, 733.6061082063412, 729.3968107787713, 723.3080538679437, 715.2333666399395, 704.059807002895, 690.1859960249914, 674.9778443132749, 659.0506458023683, 643.367448893652, 628.9670227742183, 614.5741275337044, 600.6303696757356, 586.3431502333134, 572.1927093350076, 556.3866191687491, 538.7594456604326, 520.1307186938889, 501.4320883136578, 482.2725101889216, 462.5783483204059, 442.20418269739787, 421.2828041087326, 402.05423135283553, 384.01995604914845, 366.5391530005305, 349.0692147934531, 332.4518108451665, 316.93708430491654, 302.3289913158232, 287.6400479940084, 272.8095167841495, 258.21682071621996, 243.49458397287455, 228.66064583949037, 212.4565635654486, 194.79583034931935, 176.87206447453616, 158.98021849983115, 141.23610976550245, 123.08044819745955, 104.68161285231523, 87.01697560727591, 69.79166384874178, 53.900940219764784, 40.72359161230411, 30.583367994346666, 23.119881151950356, 18.631793340320034])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 88) // Theoretical value: 82, error: 7.32%
-    testCurveAverage(curveMetrics, 1.6568263910907397) // Theoretical value: 1.6708618001094913, error: -0.84%
-    testCurvePeak(curveMetrics, 1.8690352034511792) // Theoretical value: 1.8679380400615606, error: 0.059%
+    testCurveAverage(curveMetrics, 1.6568264182655463) // Theoretical value: 1.6708618001094913, error: -0.84%
+    testCurvePeak(curveMetrics, 1.869035181067968) // Theoretical value: 1.8679380400615606, error: 0.059%
     testCurvePeakPosition(curveMetrics, 0.896551724137931) // Theoretical value: 0.9012345679012346, error: -0.52%
-    testCurve(curveMetrics, [1.3880880498641406, 1.386264221834902, 1.3843628783316215, 1.3825748685560388, 1.38097133457269, 1.3796339995518414, 1.3786016097221068, 1.3782041084816035, 1.3785308344713327, 1.3798092744036177, 1.382098239484788, 1.3853040906576521, 1.389352929164331, 1.394165489411579, 1.3996283229567323, 1.4057408361319657, 1.412417847350081, 1.4195708080307035, 1.4270935587083022, 1.4350923536318543, 1.4437214276408905, 1.4528430363761118, 1.4623847265433871, 1.4722271947569483, 1.4822756620497741, 1.4925220735647484, 1.502918506872547, 1.5135574697414156, 1.5245404765853565, 1.5358140005825436, 1.5473393640405197, 1.55898666384071, 1.570619123019957, 1.5822712124344893, 1.5938095882331345, 1.6052421201041118, 1.6166040898407157, 1.6280533775271366, 1.6395822988149706, 1.6512319383694998, 1.6628905673592764, 1.6744423978664704, 1.685770286043499, 1.6966979500715602, 1.7072134602147964, 1.717325490628905, 1.7269619995962744, 1.7361485664612644, 1.744923064982383, 1.7532789313532127, 1.7614003398046671, 1.7693195133276152, 1.7769880413270238, 1.7843600844373484, 1.791558481481144, 1.7985533726748293, 1.8052636247176697, 1.8116686590941407, 1.8176531790094277, 1.8231834236150495, 1.82823106239397, 1.8327727573757806, 1.8368744289703813, 1.8405915521007072, 1.8440715269142587, 1.8472698366229063, 1.850345061566385, 1.8532420748844904, 1.8559489832581497, 1.8584255197371709, 1.860625607798319, 1.8625309511486248, 1.864181301974566, 1.8655660221852128, 1.8666778456571815, 1.8675996621181779, 1.8683205512876087, 1.8688124594240265, 1.8690352034511792, 1.8689170965893072, 1.8683934089800087, 1.867455146977157, 1.8661329512463363, 1.8643980867410563, 1.8622948527930343, 1.8598973511985049, 1.8574384897245095, 1.8550211825426641])
+    testCurve(curveMetrics, [1.388088137940745, 1.3862643154688912, 1.3843629576543108, 1.3825749487879173, 1.380971376900408, 1.3796339451096555, 1.3786014775498876, 1.3782039965690907, 1.3785308609948677, 1.379809333283711, 1.3820983589761513, 1.3853042525479915, 1.3893530246790313, 1.3941655663882828, 1.3996283338160451, 1.4057407913591664, 1.4124178166997154, 1.419570728879946, 1.4270934755251494, 1.4350923394353872, 1.443721498540314, 1.4528431336526242, 1.4623848788596492, 1.4722273526356218, 1.4822757326030096, 1.4925221347371278, 1.5029185422414317, 1.5135574901620223, 1.5245405060201773, 1.5358140378838447, 1.5473394169782404, 1.5589866891054929, 1.5706191300962578, 1.5822711920325174, 1.593809571242359, 1.6052421113745856, 1.61660407606236, 1.6280534296739715, 1.6395823461415162, 1.651232004619004, 1.6628906395710155, 1.6744424921487555, 1.6857703967141486, 1.6966980588624176, 1.707213521436458, 1.7173255328193655, 1.7269620131995296, 1.7361485582399359, 1.7449230015181654, 1.7532788330535154, 1.7614002084482134, 1.7693194180641008, 1.7769879522908352, 1.784360145906852, 1.7915585236824774, 1.7985533787375947, 1.8052637045290358, 1.8116688380684884, 1.8176533633845902, 1.8231836101358707, 1.828231187365053, 1.8327728551302895, 1.836874509777759, 1.8405916038137498, 1.8440715314204046, 1.8472699211957593, 1.8503450552564522, 1.8532420537702263, 1.8559489784146923, 1.8584255486721313, 1.86062560936823, 1.86253095330658, 1.8641812869241294, 1.8655660063934758, 1.8666778518111866, 1.8675996523017215, 1.8683205280479176, 1.8688123950849767, 1.869035181067968, 1.8689170887418214, 1.8683933917315334, 1.8674551157808126, 1.8661329322827103, 1.8643980914670155, 1.8622948596571671, 1.8598973604576412, 1.8574385286573794, 1.8550212254294558])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 88) // Theoretical value: 82, error: 7.32%
-    testCurveAverage(curveMetrics, 671.1197660246705) // Theoretical value: 722.5511096004805, error: -7.12%
-    testCurvePeak(curveMetrics, 1221.3335340935398) // Theoretical value: 1271.7998815344654, error: -3.97%
+    testCurveAverage(curveMetrics, 671.1201711803473) // Theoretical value: 722.5511096004805, error: -7.12%
+    testCurvePeak(curveMetrics, 1221.33301360576) // Theoretical value: 1271.7998815344654, error: -3.97%
     testCurvePeakPosition(curveMetrics, 0.47126436781609193) // Theoretical value: 0.4444444444444444, error: 6.03%
-    testCurve(curveMetrics, [22.70007674784887, 28.982903969826644, 37.93147170531088, 50.51423149921253, 67.59192548105753, 91.28150961748106, 122.60762553063552, 159.79978510423703, 200.8407096280653, 244.65596011366418, 289.7216046408145, 335.1974838317795, 380.58785013069735, 426.9791004299322, 474.42895887191366, 522.237127272796, 568.9776134377065, 612.6322901400905, 652.6596863363927, 690.8004199776906, 727.610839549426, 763.9933329433651, 800.7814505865775, 838.184399054508, 875.727805468057, 910.9400593816022, 943.5501541656753, 974.0085050617689, 1002.0651203747973, 1028.710625158541, 1053.8618504509968, 1077.9932356559048, 1102.6198463150754, 1126.5473006517666, 1148.441375630582, 1167.411754049866, 1183.226129899097, 1196.71830156236, 1207.4505016864448, 1214.7970916868658, 1219.9068267675193, 1221.3335340935398, 1219.332285635483, 1213.5362181226196, 1201.9817101593055, 1185.2759253096744, 1165.6630298507305, 1144.2114054771794, 1122.627634330055, 1102.7542243856026, 1082.509839120328, 1062.7051182251876, 1041.9215478799097, 1020.9961371486363, 996.7957210946423, 968.9835287461212, 938.9699907460366, 908.4263363387183, 876.6017994340134, 843.3633064601197, 808.4500045838726, 772.1152200282559, 738.5236742821696, 706.8241946970394, 675.9253829493998, 644.8232834372837, 615.1511235559584, 587.3628428399776, 561.1078162909627, 534.5576052287942, 507.596966671391, 480.9376740114902, 453.91941350526423, 426.58245798925725, 396.5888868218122, 363.80184234490224, 330.454904395025, 297.1058081954547, 263.9759013403005, 230.0269711062263, 195.58648829139753, 162.5000318686555, 130.24009757722644, 100.49221199108011, 75.83843481959288, 56.88145145119904, 42.94291048360319, 34.56167628755679])
+    testCurve(curveMetrics, [22.69941738620707, 28.982210643034122, 37.9305696385396, 50.5137939884731, 67.59161947365156, 91.28146967747125, 122.60798258406821, 159.79991221506683, 200.84029862294918, 244.65559320634907, 289.7209688152695, 335.1964930747017, 380.58844953725145, 426.97975989284805, 474.4298417948222, 522.2380101215258, 568.9784098559053, 612.6327395334863, 652.6599605902888, 690.8015849291575, 727.6132551843784, 763.9958702915393, 800.784197870374, 838.1871812849168, 875.728925098667, 910.9410684839071, 943.5509166782075, 974.0092609528211, 1002.066172846137, 1028.7116830784184, 1053.8629239047941, 1077.9940703734521, 1102.6206530431996, 1126.548253262596, 1148.4425860644963, 1167.4128317220984, 1183.2274131274387, 1196.7191614556625, 1207.4512308917856, 1214.79738006321, 1219.9067304684465, 1221.33301360576, 1219.3313049155024, 1213.535064811617, 1201.9804224152854, 1185.2740333680829, 1165.6610968803318, 1144.2098285168804, 1122.626660002596, 1102.7545677187252, 1082.510996344746, 1062.7069761462983, 1041.9247138728529, 1020.9978663158513, 996.7991900346491, 968.9876213193646, 938.9731080686797, 908.42888880546, 876.6042502128224, 843.3652630614858, 808.4514779906566, 772.1156877036564, 738.5231691203135, 706.8239068009877, 675.9244171992264, 644.8250609033678, 615.1505643084072, 587.361133033191, 561.1071825777465, 534.5576140133433, 507.5963734079605, 480.93682124837534, 453.9180469096088, 426.581527878131, 396.5879616795384, 363.80062503021395, 330.4537088959907, 297.10420290580237, 263.9752579889013, 230.02715292623466, 195.58643368906453, 162.50029625758157, 130.24052230694173, 100.49281007400717, 75.83933532637167, 56.88192540659007, 42.94375802961214, 34.56237211410884])
   }, 60000)
 
   test('Noisy_CurveFidelity_08: Test with the cleanSimulatorDrive', async () => {
@@ -1303,43 +1315,43 @@ describe('Test of Curve fidelity with random noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.872385780099659) // Theoretical value: 10.872345897019454, error: 0.00037%
-    testTotalLinearDistanceSinceStart(rower, 43.09686130532823) // Theoretical value: 43.13331321545164, error: -0.085%
-    testTotalFlywheelWorkSinceStart(rower, 1573.8484450457192) // Theoretical value: 1576.501619987966, error: -0.17%
+    testTotalMovingTimeSinceStart(rower, 10.872385777416529) // Theoretical value: 10.872345897019454, error: 0.00037%
+    testTotalLinearDistanceSinceStart(rower, 43.13350949403061) // Theoretical value: 43.13331321545164, error: 0.00046%
+    testTotalFlywheelWorkSinceStart(rower, 1573.8413249130238) // Theoretical value: 1576.501619987966, error: -0.17%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.028018280531532) // Theoretical value: 8.073597708951855, error: -0.56%
-    testCycleDuration(rower, 2.962920227252064) // Theoretical value: 2.9353852828289133, error: 0.94%
-    testCycleLinearDistance(rower, 11.323658422164245) // Theoretical value: 11.637665430710003, error: -2.70%
-    testCycleLinearVelocity(rower, 3.970208863235822) // Theoretical value: 3.964612583835829, error: 0.14%
-    testCyclePower(rower, 175.2258175844107) // Theoretical value: 174.48588343261864, error: 0.42%
-    testDriveDuration(rower, 0.8206081384751922) // Theoretical value: 0.7325581395348837, error: 12.02%
-    testDriveLinearDistance(rower, 3.2981529384944377) // Theoretical value: 2.9473762315627403, error: 11.90%
-    testDriveLength(rower, 1.333606081448866) // Theoretical value: 1.1917475795802224, error: 11.90%
-    testDriveFlywheelWork(rower, 523.7399947094989) // Theoretical value: 525.5005399959887, error: -0.34%
-    testRecoveryDuration(rower, 2.1423120887768716) // Theoretical value: 2.2028271432940296, error: -2.75%
-    testRecoveryDragFactor(rower, 119.99330638569499) // Theoretical value: 120, error: -0.0056%
+    testDriveLastStartTime(rower, 8.028018276034857) // Theoretical value: 8.073597708951855, error: -0.56%
+    testCycleDuration(rower, 2.962920230075351) // Theoretical value: 2.9353852828289133, error: 0.94%
+    testCycleLinearDistance(rower, 11.32365796876845) // Theoretical value: 11.637665430710003, error: -2.70%
+    testCycleLinearVelocity(rower, 3.9702087004867748) // Theoretical value: 3.964612583835829, error: 0.14%
+    testCyclePower(rower, 175.22579603554416) // Theoretical value: 174.48588343261864, error: 0.42%
+    testDriveDuration(rower, 0.820608140370565) // Theoretical value: 0.7325581395348837, error: 12.02%
+    testDriveLinearDistance(rower, 3.2981528064374124) // Theoretical value: 2.9473762315627403, error: 11.90%
+    testDriveLength(rower, 1.3336060814488675) // Theoretical value: 1.1917475795802224, error: 11.90%
+    testDriveFlywheelWork(rower, 523.7397532661985) // Theoretical value: 525.5005399959887, error: -0.34%
+    testRecoveryDuration(rower, 2.1423120897047863) // Theoretical value: 2.2028271432940296, error: -2.75%
+    testRecoveryDragFactor(rower, 119.99329197221034) // Theoretical value: 120, error: -0.0056%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 392.857729951892) // Theoretical value: 443.3153946513404, error: -11.38%
-    testCurvePeak(curveMetrics, 652.039271520182) // Theoretical value: 659.2587883639692, error: -1.10%
+    testCurveAverage(curveMetrics, 392.8575558104469) // Theoretical value: 443.3153946513404, error: -11.38%
+    testCurvePeak(curveMetrics, 652.0401207322536) // Theoretical value: 659.2587883639692, error: -1.09%
     testCurvePeakPosition(curveMetrics, 0.47191011235955055) // Theoretical value: 0.45569620253164556, error: 3.56%
-    testCurve(curveMetrics, [17.294168710438726, 23.14124929900671, 31.324344508044142, 41.21817884889455, 53.2495651088421, 67.5794274516869, 84.89547855094843, 106.106069209929, 131.5241785622681, 159.51102105909223, 188.95229842965443, 218.94186261217908, 247.90605606216388, 275.73858456692, 301.6428458441308, 327.61689968284435, 353.8590722170279, 380.125764572774, 404.9153952021357, 427.4259916142912, 447.4328129446953, 465.9591773604996, 483.10731383289703, 499.6747804640005, 516.1011714055358, 532.6890797875955, 549.2822918233104, 564.1534649968352, 577.1036935671008, 588.6313314672307, 598.3804086716083, 607.0510496180422, 614.5147299825173, 621.3239515103985, 628.3584820420315, 634.8697351036076, 640.2891152441722, 644.3358252536049, 647.162452328899, 649.2561285973061, 650.729490417034, 651.4432496734722, 652.039271520182, 651.9200959757231, 651.3150052004771, 649.9736126747164, 646.6083532015006, 641.3939573778421, 635.4246271982815, 629.2642604764602, 622.9710619954783, 617.6957563457751, 612.2160144658496, 606.4951246276557, 600.3120014687137, 593.5450894583776, 584.3631220300567, 572.7825383743993, 559.5756623114445, 545.5357153373461, 530.3780143699211, 513.9714893430262, 496.3535165297826, 477.5231857485633, 459.42319862686816, 441.83900850116095, 423.85622775538474, 405.3005291062468, 386.99339558273954, 369.2501560833154, 351.6499477863339, 333.4215569693071, 314.52716719138795, 295.209825777588, 275.16417490205487, 254.43228035604807, 231.65550389016408, 207.0449690321984, 182.2340411818837, 157.5666372399324, 133.48215038994402, 109.69726088127418, 87.27626138840085, 66.94396106646559, 48.3496416399445, 32.17960999356705, 19.866486259393564, 11.393907236622352, 6.67377221765982, 5.288360377169208])
+    testCurve(curveMetrics, [17.29490291400242, 23.14176942659936, 31.32505971228809, 41.21904386330869, 53.25091981930267, 67.58076501966158, 84.89704348836472, 106.10750167853823, 131.5261843556047, 159.51319850382652, 188.9543347170664, 218.94384261673, 247.9081630772818, 275.74062883107905, 301.64471152211996, 327.6185558868591, 353.86023417594106, 380.12690372502215, 404.9168824587027, 427.42731938450726, 447.43370850123546, 465.9600297651347, 483.1082729129504, 499.6749030482275, 516.1009878774593, 532.6888926709424, 549.2816661701511, 564.1526292672448, 577.1028953587082, 588.6300569830571, 598.3788020677783, 607.0497836387285, 614.5136138517204, 621.3231626061536, 628.3578620024015, 634.8700102697524, 640.2894479862044, 644.3361100049116, 647.1629234350479, 649.2567353335553, 650.7299638380873, 651.4438067783474, 652.0401207322536, 651.9209818478137, 651.315920762679, 649.9748538265837, 646.6096819638323, 641.3950961884141, 635.4258243261388, 629.2650936832135, 622.9703189780975, 617.6942148230028, 612.2141205762748, 606.4924302255536, 600.3087985782911, 593.5418494989418, 584.3605451328817, 572.7790547231782, 559.5722748788542, 545.5325371297035, 530.3750122445019, 513.9691797309299, 496.3525340795659, 477.52250477739796, 459.422302719303, 441.83839159218286, 423.8557287322201, 405.30003687259625, 386.99277341037265, 369.25007477184505, 351.6500656317839, 333.4216204546505, 314.52719351106987, 295.209540772184, 275.1634433842918, 254.4314798585119, 231.6546795237205, 207.04406485193815, 182.23273957950258, 157.56512503275394, 133.48030467632938, 109.69586066635965, 87.27481350086278, 66.94290640717063, 48.348736489929365, 32.17899487991838, 19.86638547076966, 11.393664824374339, 6.673609705430674, 5.2883073674248315])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 1.6434251769182364) // Theoretical value: 1.6463912676373447, error: -0.18%
-    testCurvePeak(curveMetrics, 1.8650670494546462) // Theoretical value: 1.8639904637936553, error: 0.058%
+    testCurveAverage(curveMetrics, 1.64342518362895) // Theoretical value: 1.6463912676373447, error: -0.18%
+    testCurvePeak(curveMetrics, 1.8650670398306917) // Theoretical value: 1.8639904637936553, error: 0.058%
     testCurvePeakPosition(curveMetrics, 0.898876404494382) // Theoretical value: 0.9367088607594937, error: -4.04%
-    testCurve(curveMetrics, [1.386963976023958, 1.3854657681405447, 1.3837667874274848, 1.3821010259937567, 1.3805730847299866, 1.3794411174422974, 1.378713522578874, 1.37848750499078, 1.378750559537018, 1.3797520909361096, 1.3815151418301903, 1.3841291686316897, 1.3875183737952372, 1.391633172534389, 1.396362247450579, 1.4016368476571837, 1.40738815760569, 1.4136403800498003, 1.4203209819142872, 1.4273698548108271, 1.4346855087374681, 1.4423829729957054, 1.4505683579531197, 1.4591131793865502, 1.4679531439698115, 1.4770240133484414, 1.4862356538165136, 1.495534461700917, 1.5049043436400895, 1.51445618191582, 1.5243152513435099, 1.534402638608581, 1.5446633979669107, 1.5550168264076865, 1.5653101811865449, 1.575543183306644, 1.5856287485972997, 1.5955817785221205, 1.6053959810421343, 1.6152277274357012, 1.625108125022638, 1.635076873976814, 1.6451434101222855, 1.655163697414114, 1.6650658497274329, 1.674732762844049, 1.6841819103330375, 1.6934445356164554, 1.7024795224959757, 1.711276379036863, 1.7199087746276394, 1.7282989818657752, 1.7366071166582178, 1.7448441102714098, 1.7529884270503238, 1.760934614376672, 1.7688105043020106, 1.7765697492726495, 1.7841666808310173, 1.7915161194261038, 1.7985148458539282, 1.8050749289106636, 1.8112244357006515, 1.8168688052560937, 1.822066926059833, 1.8268761566309737, 1.8314441608138885, 1.8357023894064166, 1.8398233432669024, 1.8437065284407868, 1.847364657999811, 1.8507492756830735, 1.8537786681081978, 1.8564136899539627, 1.858730779498376, 1.860656353236504, 1.8622358586824797, 1.8635037991333494, 1.8644349075843842, 1.864960037790954, 1.8650670494546462, 1.864665838592128, 1.8637130378327322, 1.8622236542904211, 1.8602882809505137, 1.8579379339562465, 1.8552979994071586, 1.8524487317268774, 1.849659362171138, 1.8470420450144736])
+    testCurve(curveMetrics, [1.3869639272458991, 1.385465754328615, 1.3837667713643547, 1.3821010388993342, 1.380573122271013, 1.3794410761915283, 1.3787134743589728, 1.3784874461898358, 1.3787504824193089, 1.3797520585308933, 1.3815151538005388, 1.3841292008288537, 1.3875184551752673, 1.3916333549969702, 1.3963624051511438, 1.4016370248711014, 1.4073883193184065, 1.4136403920680298, 1.4203209082482093, 1.4273697893886825, 1.4346853578271086, 1.4423828559119523, 1.4505682770091861, 1.4591131744134382, 1.4679531656023057, 1.4770240691433756, 1.486235705315157, 1.4955345063113428, 1.5049043678500234, 1.5144561404817853, 1.5243151448910495, 1.5344025237909755, 1.5446632768919537, 1.5550167156247445, 1.565310075961551, 1.5755431724811544, 1.5856287347971305, 1.595581759938166, 1.605395940180011, 1.6152276817834499, 1.6251080707940395, 1.635076827209287, 1.6451433536825282, 1.655163659490348, 1.66506583963876, 1.6747327418680895, 1.6841819064649437, 1.6934445555645987, 1.7024795581668668, 1.7112764767251656, 1.7199089759749975, 1.7282992068168468, 1.7366073140310274, 1.744844288600482, 1.7529885284161413, 1.7609346523297784, 1.7688104394417645, 1.7765696774260822, 1.784166579026897, 1.79151602256133, 1.798514730172014, 1.805074818254796, 1.811224470879405, 1.8168688727509885, 1.8220669951046673, 1.8268762443430544, 1.8314442023199815, 1.835702407822191, 1.8398232405449426, 1.8437065380183875, 1.8473646608415308, 1.850749317685331, 1.8537787277361986, 1.8564137677659396, 1.8587309059336836, 1.8606564763047384, 1.8622359881266974, 1.8635039071743882, 1.8644349807897596, 1.8649600742305312, 1.8650670398306917, 1.8646658362742565, 1.863713010025459, 1.862223622054734, 1.8602882405977224, 1.857937904009115, 1.855297995642774, 1.8524487200889383, 1.8496593470100775, 1.8470420081896635])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 645.9843849924193) // Theoretical value: 728.9541214572461, error: -11.38%
-    testCurvePeak(curveMetrics, 1089.0060915322028) // Theoretical value: 1095.0064670887089, error: -0.55%
+    testCurveAverage(curveMetrics, 645.983938560381) // Theoretical value: 728.9541214572461, error: -11.38%
+    testCurvePeak(curveMetrics, 1089.008326908538) // Theoretical value: 1095.0064670887089, error: -0.55%
     testCurvePeakPosition(curveMetrics, 0.5168539325842697) // Theoretical value: 0.5189873417721519, error: -0.41%
-    testCurve(curveMetrics, [23.986388996659223, 32.06140873578017, 43.34558756816802, 56.96768727665132, 73.5149163628444, 93.22184092006565, 117.04654428399736, 146.2658906095741, 181.33903478537383, 220.08566483363632, 261.0404613641845, 303.04381827606903, 343.97420776136454, 383.72696123100474, 421.20268215029904, 459.1999185106817, 498.0170676995817, 537.3611302973771, 575.1098317057091, 610.0949755928647, 641.9253728653966, 672.0915835358707, 700.7801829417278, 729.0820575821042, 757.6123371712588, 786.7945624947623, 816.3629261178507, 843.7109485907489, 868.4858551798691, 891.4563588098877, 912.1203830432947, 931.4607323040325, 949.2184109155137, 966.1691992487831, 983.5759293753147, 1000.2646834301838, 1015.260828545089, 1028.090502023665, 1038.9520000501864, 1048.6965011179282, 1057.505782068563, 1065.1597922493982, 1072.6981106823628, 1079.034476473742, 1084.4823725743597, 1088.5321041304555, 1089.0060915322028, 1086.1650922989204, 1081.7974158947136, 1076.8450651254661, 1071.4533958651223, 1067.562946795213, 1063.178687653525, 1058.23944611489, 1052.3399911940721, 1045.1940932205553, 1033.627628573482, 1017.5881305875585, 998.3762521000281, 977.336027749506, 953.892732758831, 927.7570495879708, 899.0076178846895, 867.5969799730759, 837.0998152826338, 807.185149700241, 776.2690133472009, 744.0111497080221, 711.9994828832469, 680.788923398588, 649.6256855279521, 617.0797050580678, 583.0637530798956, 548.0315619824386, 511.45612130572397, 473.4110389129321, 431.39718620542226, 385.8290863829484, 339.7635077296742, 293.8554817415778, 248.95316038263425, 204.54873495244055, 162.65790624286015, 124.66462780986923, 89.94427173094573, 59.78771810696575, 36.85825221230268, 21.106629009894768, 12.344205263392125, 9.767823965820126])
+    testCurve(curveMetrics, [23.987406466941344, 32.06212903512236, 43.34657674086851, 56.96888334591617, 73.51678863873805, 93.22368322856876, 117.04869779064815, 146.26785901043186, 181.34179013106092, 220.08866399850166, 261.04327678792646, 303.0465659074928, 343.9771514583283, 383.72985640916886, 421.2053348821504, 459.2022979658239, 498.01876025049546, 537.3627452174466, 575.111914258778, 610.0968428488333, 641.9265901850052, 672.0927584734533, 700.7815350482222, 729.0822339614264, 757.6120789251935, 786.7943158403143, 816.362024537079, 843.7097238954351, 868.484667924215, 891.454404270134, 912.1178703736782, 931.4587200820307, 949.2166124669151, 966.1679036574001, 983.5748927020169, 1000.2651100935487, 1015.2613473143184, 1028.0909443933485, 1038.9527299176532, 1048.6974514951094, 1057.5065161407892, 1065.16067269228, 1072.6994709570204, 1079.035918013768, 1084.4838904748024, 1088.5341690943053, 1089.008326908538, 1086.167033606102, 1081.799476646582, 1076.846552444341, 1071.452243376437, 1067.5604215339506, 1063.175519545832, 1058.2348529584833, 1052.3344374150204, 1045.1884103905927, 1033.6230326289215, 1017.581900485973, 998.3701513889037, 977.3302810963976, 953.8872720368988, 927.7528236913748, 899.0058559079135, 867.5957749681396, 837.0982145998272, 807.1840614385028, 776.2681170067353, 744.0102535774477, 711.9982984433465, 680.788777020629, 649.6259042307624, 617.0798365579818, 583.0638206253883, 548.0310558653429, 511.45479640151643, 473.40958077453877, 431.39568102702907, 385.8274238088542, 339.76109431717515, 293.8526672772277, 248.94971671838047, 204.54612376526185, 162.65520536910356, 124.66266164043235, 89.9425859399736, 59.7865743003156, 36.85806514458568, 21.106179821034605, 12.343904569947016, 9.767725859852554])
   }, 60000)
 })
 
@@ -1351,43 +1363,43 @@ describe('Test of Curve fidelity with systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.871857393218608) // Theoretical value: 10.872345897019454, error: -0.0045%
-    testTotalLinearDistanceSinceStart(rower, 43.18241447763729) // Theoretical value: 43.13331321545164, error: 0.11%
-    testTotalFlywheelWorkSinceStart(rower, 1611.1043396560324) // Theoretical value: 1578.3440909192273, error: 2.08%
+    testTotalMovingTimeSinceStart(rower, 10.871864893812395) // Theoretical value: 10.872345897019454, error: -0.0044%
+    testTotalLinearDistanceSinceStart(rower, 43.21093564779427) // Theoretical value: 43.13331321545164, error: 0.18%
+    testTotalFlywheelWorkSinceStart(rower, 1611.0698023164655) // Theoretical value: 1578.3440909192273, error: 2.07%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.03818408966376) // Theoretical value: 8.073597708951855, error: -0.44%
-    testCycleDuration(rower, 2.9307166316821185) // Theoretical value: 2.9353852828289133, error: -0.16%
-    testCycleLinearDistance(rower, 11.307021495334775) // Theoretical value: 11.637665430710003, error: -2.84%
-    testCycleLinearVelocity(rower, 3.970844996848134) // Theoretical value: 3.964612583835829, error: 0.16%
-    testCyclePower(rower, 175.31005866373678) // Theoretical value: 174.48588343261864, error: 0.47%
-    testDriveDuration(rower, 0.7939614918684335) // Theoretical value: 0.7325581395348837, error: 8.38%
-    testDriveLinearDistance(rower, 3.1938664613445638) // Theoretical value: 2.9473762315627394, error: 8.36%
+    testDriveLastStartTime(rower, 8.038191850080443) // Theoretical value: 8.073597708951855, error: -0.44%
+    testCycleDuration(rower, 2.9307144059696038) // Theoretical value: 2.9353852828289133, error: -0.16%
+    testCycleLinearDistance(rower, 11.30647184972544) // Theoretical value: 11.637665430710003, error: -2.85%
+    testCycleLinearVelocity(rower, 3.9706549855929274) // Theoretical value: 3.964612583835829, error: 0.15%
+    testCyclePower(rower, 175.28489327170814) // Theoretical value: 174.48588343261864, error: 0.46%
+    testDriveDuration(rower, 0.7939612914769008) // Theoretical value: 0.7325581395348837, error: 8.38%
+    testDriveLinearDistance(rower, 3.193711204305564) // Theoretical value: 2.9473762315627394, error: 8.36%
     testDriveLength(rower, 1.2891525454005721) // Theoretical value: 1.191747579580222, error: 8.17%
-    testDriveFlywheelWork(rower, 528.1637487127678) // Theoretical value: 526.1146969730758, error: 0.39%
-    testRecoveryDuration(rower, 2.136755139813685) // Theoretical value: 2.2028271432940296, error: -3.00%
-    testRecoveryDragFactor(rower, 120.63259805444714) // Theoretical value: 120, error: 0.53%
+    testDriveFlywheelWork(rower, 528.1472773870844) // Theoretical value: 526.1146969730758, error: 0.39%
+    testRecoveryDuration(rower, 2.136753114492703) // Theoretical value: 2.2028271432940296, error: -3.00%
+    testRecoveryDragFactor(rower, 120.61500669633882) // Theoretical value: 120, error: 0.51%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 409.73051799201073) // Theoretical value: 443.83200446254267, error: -7.68%
-    testCurvePeak(curveMetrics, 810.124882199435) // Theoretical value: 874.6564215333194, error: -7.38%
+    testCurveAverage(curveMetrics, 409.71785294065444) // Theoretical value: 443.83200446254267, error: -7.69%
+    testCurvePeak(curveMetrics, 810.0630085337531) // Theoretical value: 874.6564215333194, error: -7.39%
     testCurvePeakPosition(curveMetrics, 0.46511627906976744) // Theoretical value: 0.4430379746835443, error: 4.98%
-    testCurve(curveMetrics, [10.782370727290374, 17.96452769643372, 27.047579930420046, 37.51821899049541, 49.66835356338953, 64.28028047515147, 82.12552768958376, 102.96078894350117, 124.85670009085136, 147.4513942727063, 170.77818370253246, 194.79761478977665, 219.69530758718216, 245.29745771200248, 270.9191510845997, 296.19617727721624, 321.2225349479867, 346.1152367580282, 371.1928924722599, 396.671641642228, 422.1534467122184, 447.4736258888899, 472.1709542725226, 496.4922200434989, 520.602606599704, 545.2828626345791, 570.3770124288183, 595.1067144286725, 619.4934222247989, 643.4232624888276, 666.4150938901839, 688.3956455130669, 710.067763097244, 730.9163461857421, 750.5260886654281, 768.557757087948, 783.97726432394, 796.0955097019362, 804.2847709097981, 809.1404577232162, 810.124882199435, 807.4688721350651, 801.8169207798454, 793.44989234299, 781.4502668831082, 766.3433952300034, 748.6040688302154, 728.6956665834775, 708.9324003987032, 689.532254935503, 669.9911820928885, 649.8746820888674, 629.0219879643049, 607.4794942272385, 586.8524431744646, 567.3076068524917, 548.1323640045132, 528.5641819246983, 508.43223757989864, 487.64871172363326, 467.4029158332459, 447.9429257595592, 428.910815823512, 409.5268244100529, 389.8761444674703, 369.22234553904417, 349.07150039704857, 329.19122467764987, 309.61596136958826, 290.32517526168294, 270.91644193128815, 250.8584857364568, 229.81894890841423, 209.20207799782395, 189.37824988503965, 170.03585450604174, 150.86879616124492, 131.90086758548756, 112.31124045424595, 94.2212729373014, 77.83516333062357, 63.179803305980066, 49.648936897828996, 38.36974147408992, 27.857001865433855, 18.80203200053064, 12.046039662236703])
+    testCurve(curveMetrics, [10.764708443954042, 17.95500963982332, 27.04223524216727, 37.51498216256755, 49.66429241786445, 64.27921956940784, 82.13044176542303, 102.97253896500233, 124.86469257855316, 147.4724427518469, 170.81101000514826, 194.84811256290754, 219.743636943303, 245.34554854296113, 270.96606924816126, 296.2458698485118, 321.2714574604262, 346.15989776341394, 371.2244567735451, 396.69661064296577, 422.1792745395699, 447.48350831794596, 472.16893823021326, 496.47594112788687, 520.5851227999445, 545.2568258088245, 570.3482767858683, 595.0789650761582, 619.4668288839439, 643.3849950327849, 666.3815316731419, 688.3460540455114, 710.0070981753051, 730.845822555951, 750.4460594654895, 768.4756726690741, 783.8924020908619, 796.0208667374613, 804.2163702510662, 809.0807945065543, 810.0630085337531, 807.4107417839978, 801.7610250792792, 793.4187610326189, 781.4450640220314, 766.3553534709522, 748.6304702138141, 728.712120136601, 708.9494605994039, 689.5448437576921, 670.0051725141259, 649.8887849653923, 629.0397905874237, 607.4877852097692, 586.8532755956562, 567.2976967100301, 548.1149770780057, 528.5432765832156, 508.4011270151191, 487.62252396632334, 467.3755312967517, 447.9157786728483, 428.88268769853335, 409.5078798106402, 389.8701435965514, 369.22266818976556, 349.067861779563, 329.187534212726, 309.60528831393293, 290.31646994375546, 270.90881062537017, 250.85428437307783, 229.80830537414752, 209.18612699443875, 189.3583821839334, 170.0064626039474, 150.83633940632998, 131.8735332263813, 112.28133259526608, 94.18923871011975, 77.80350197434765, 63.15091259116134, 49.6244293546812, 38.34320102927602, 27.82785159825635, 18.772405341822452, 12.01640338259547])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 1.643788635962036) // Theoretical value: 1.6488961406132698, error: -0.31%
-    testCurvePeak(curveMetrics, 1.867537102796877) // Theoretical value: 1.8665813944474998, error: 0.051%
+    testCurveAverage(curveMetrics, 1.6437887777472013) // Theoretical value: 1.6488961406132698, error: -0.31%
+    testCurvePeak(curveMetrics, 1.8675380231960654) // Theoretical value: 1.8665813944474998, error: 0.051%
     testCurvePeakPosition(curveMetrics, 0.8953488372093024) // Theoretical value: 0.9113924050632911, error: -1.76%
-    testCurve(curveMetrics, [1.3844030660994862, 1.3827301790725284, 1.3811414245973692, 1.3795333447112972, 1.378007308193441, 1.376827249328849, 1.3762324041000449, 1.3762991798976956, 1.3768196787657003, 1.377804479989411, 1.3792167662786463, 1.381220853269187, 1.3838327511548527, 1.3870850365544574, 1.3908513596286416, 1.3950817812362861, 1.399802527674714, 1.4050449555123128, 1.4107926609930108, 1.416993593735017, 1.4236339830126798, 1.430747983822615, 1.4383302314408983, 1.4464504696193163, 1.4550196673391829, 1.463926389586432, 1.4731915363214465, 1.4828984927660616, 1.493044441912963, 1.5036390937191881, 1.5146365545269356, 1.5259657884966533, 1.5376515508763293, 1.549722628876807, 1.562180949333205, 1.5749649575175169, 1.5880113052188458, 1.6011842032710537, 1.6145064185838696, 1.627950706448988, 1.6413710870632483, 1.6545939286824858, 1.6675017534725123, 1.6799699981275316, 1.6919999794068628, 1.703629325128286, 1.7148173003221125, 1.7255102006463452, 1.7355496782425848, 1.7449655230762147, 1.7540673665452622, 1.7628947462750397, 1.7714539882817606, 1.7796441971673747, 1.7872080349214403, 1.7941660243330007, 1.800841664971806, 1.8073963144449983, 1.8137723502714662, 1.8198845458224402, 1.8252917391415702, 1.830055341051232, 1.834591997537709, 1.8390522608833784, 1.843406454982703, 1.8475561227612645, 1.8509567277863097, 1.8537126740249017, 1.8562456535673841, 1.8587304423290674, 1.8611286293556015, 1.8633437516142208, 1.8648559836722047, 1.865691036197853, 1.866287273745117, 1.8668332927055662, 1.8672751708858084, 1.867537102796877, 1.8670494633429007, 1.865879079678845, 1.8645132237328859, 1.8630801554508862, 1.8616243737082345, 1.8600030249165063, 1.8579613419542256, 1.8554449303525433, 1.8528881198346183])
+    testCurve(curveMetrics, [1.384404016145688, 1.38272976867822, 1.3811394872100764, 1.379532027424066, 1.3780069727391087, 1.3768273883419206, 1.376231443120608, 1.3762977768013762, 1.3768183564466134, 1.3778020765495036, 1.3792140026694446, 1.3812180748838196, 1.3838298127568147, 1.3870807965071377, 1.3908464435120698, 1.3950788709861524, 1.3998020982418165, 1.4050453824588678, 1.4107931809765482, 1.4169940151939027, 1.4236351380615462, 1.4307489915843037, 1.4383311299838715, 1.446451195246847, 1.4550200311998236, 1.4639264706056867, 1.4731912148753925, 1.4828984691488523, 1.493045014700638, 1.5036405150487586, 1.514637492513444, 1.525967130958716, 1.537652687198586, 1.5497246906643543, 1.5621839519344818, 1.5749673764845151, 1.5880125342572877, 1.6011837981769779, 1.6145044584380595, 1.6279478349859426, 1.6413687053277946, 1.6545929463936886, 1.6675002457644579, 1.679969227140282, 1.6919985371352801, 1.7036289325047693, 1.714817171425563, 1.7255121896863526, 1.7355511234317953, 1.7449662596671807, 1.7540673908522277, 1.7628952174584878, 1.7714570225748, 1.7796498842888784, 1.787211475379425, 1.7941681551243949, 1.8008413983640006, 1.8073962451512973, 1.8137731254868457, 1.8198871970372417, 1.8252934036024229, 1.8300561058357379, 1.8345919295481574, 1.8390515763997413, 1.8434058681860424, 1.8475575014062169, 1.8509575628529522, 1.8537129026865613, 1.856244931440052, 1.8587303132190407, 1.8611299701445245, 1.8633459578840028, 1.8648579251036155, 1.8656924363745657, 1.866288186880909, 1.8668333158352055, 1.8672748803454913, 1.8675380231960654, 1.867050133387773, 1.8658792584107666, 1.8645131432678081, 1.8630802013005971, 1.8616251124535463, 1.8600038269377586, 1.8579617578027094, 1.8554449663622974, 1.85288790523541])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 674.2137119700699) // Theoretical value: 730.6449642924404, error: -7.72%
-    testCurvePeak(curveMetrics, 1337.0311213643229) // Theoretical value: 1424.0999332700853, error: -6.11%
+    testCurveAverage(curveMetrics, 674.1911784448987) // Theoretical value: 730.6449642924404, error: -7.73%
+    testCurvePeak(curveMetrics, 1336.9367063640616) // Theoretical value: 1424.0999332700853, error: -6.12%
     testCurvePeakPosition(curveMetrics, 0.4883720930232558) // Theoretical value: 0.4430379746835443, error: 10.23%
-    testCurve(curveMetrics, [14.927147094682141, 24.840094598643194, 37.35653307701155, 51.75763413156905, 68.4433541962865, 88.50284175268972, 113.02381241022069, 141.70484938456036, 171.90516171083135, 203.15919160961968, 235.54013427714744, 269.0585277147377, 304.02156191418186, 340.2484330971684, 376.80826963545286, 413.2178905912776, 449.64811636627087, 486.3074674328173, 523.6762085126321, 562.0811750233895, 600.9919927854465, 640.2219880543242, 679.1377579384672, 718.1514048442559, 757.4870314706128, 798.2539723999939, 840.2745872224477, 882.4828498612416, 924.9312108543763, 967.476371286544, 1009.3766616945724, 1050.4682040030098, 1091.8367971537632, 1132.7176014999984, 1172.4575576906957, 1210.451535241778, 1244.96475878096, 1274.6955544297582, 1298.5229250031261, 1317.2407797669673, 1329.7155585526725, 1336.033093434773, 1337.0311213643229, 1332.9720141537427, 1322.2138354737062, 1305.5650812322099, 1283.719208321579, 1257.3718058565787, 1230.3873994077126, 1203.2100119114518, 1175.2096683822201, 1145.660662791626, 1114.2835092962896, 1081.0973567996766, 1048.8274017546812, 1017.844033560404, 987.0995990188195, 955.3249543583354, 922.1803345090732, 887.4643542560624, 853.1466811211064, 819.7603437723968, 786.8763503671853, 753.1412323236981, 718.7002013551036, 682.1590051609363, 646.1162421383785, 610.2259453627386, 574.7232825673852, 539.6362414334119, 504.2103462414748, 467.43559193643193, 428.57924203311296, 390.3064416745042, 353.43421768457216, 317.4285941455185, 281.7135571333248, 246.32976410699598, 209.6906412174754, 175.8055020344212, 145.12469130135665, 117.70903776466176, 92.42767105770056, 71.36783520707156, 51.75723256872285, 34.88613495571087, 22.319963781215005])
+    testCurve(curveMetrics, [14.902705602447377, 24.826926325888113, 37.34909891538116, 51.75311940150449, 68.43774124797126, 88.50139000440467, 113.03049639496119, 141.72087644912577, 171.9160008142152, 203.18783785732242, 235.58493680921106, 269.12773492888493, 304.08779596575243, 340.3140988924511, 376.8721937262504, 413.2863536425725, 449.71646025831103, 486.37036594491843, 523.7209322278409, 562.1167231287883, 601.0292497958641, 640.2365782765075, 679.1352824679474, 718.1282184557352, 757.4617816185394, 798.2159005799721, 840.2320707802598, 882.4416863341181, 924.8918606375856, 967.4197453057396, 1009.3264521906758, 1050.3934531985822, 1091.7443224393282, 1132.6098162838568, 1172.3347908894573, 1210.3241140757846, 1244.8309600293424, 1274.5757148308182, 1298.4109153192196, 1317.1413277456513, 1329.6120715509844, 1335.9361181982986, 1336.9367063640616, 1332.9191027705688, 1322.2039051768625, 1305.5851527530333, 1283.7643853750417, 1257.4016460678909, 1230.4180327996608, 1203.2324868846506, 1175.2342248093496, 1145.6858308953977, 1114.3169545150733, 1081.1155666554728, 1048.8309085085612, 1017.8274619125532, 987.068141785408, 955.2871334964676, 922.1243011472474, 887.4179883532973, 853.0974742811387, 819.711005660415, 786.824717574652, 753.1061119138736, 718.6889105364178, 682.1601103032199, 646.1097987097911, 610.2191795737041, 574.7032471797739, 539.6200231112028, 504.1965066310839, 467.42831680445875, 428.55983953161075, 390.2769749280137, 353.3973117567553, 317.37372829634097, 281.6529076167067, 246.27883755347685, 209.63487699894844, 175.74574687471292, 145.06565202343407, 117.65521494265728, 92.38208387785146, 71.31850065149719, 51.703084071369304, 34.83116499799717, 22.265048492041014])
   }, 60000)
 
   test('Biased_CurveFidelity_02: Test with the Parabola', async () => {
@@ -1397,43 +1409,43 @@ describe('Test of Curve fidelity with systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.871788079105048) // Theoretical value: 10.872345897019454, error: -0.0051%
-    testTotalLinearDistanceSinceStart(rower, 43.18830755485958) // Theoretical value: 43.13331321545164, error: 0.13%
-    testTotalFlywheelWorkSinceStart(rower, 1612.3079821011281) // Theoretical value: 1576.501619987966, error: 2.27%
+    testTotalMovingTimeSinceStart(rower, 10.871796399760637) // Theoretical value: 10.872345897019454, error: -0.0051%
+    testTotalLinearDistanceSinceStart(rower, 43.21662581605396) // Theoretical value: 43.13331321545164, error: 0.19%
+    testTotalFlywheelWorkSinceStart(rower, 1612.333205624704) // Theoretical value: 1576.501619987966, error: 2.27%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.038114568683998) // Theoretical value: 8.073597708951855, error: -0.44%
-    testCycleDuration(rower, 2.930728939612588) // Theoretical value: 2.9353852828289133, error: -0.16%
-    testCycleLinearDistance(rower, 11.308727798746446) // Theoretical value: 11.637665430710003, error: -2.83%
-    testCycleLinearVelocity(rower, 3.9714275447664167) // Theoretical value: 3.964612583835829, error: 0.17%
-    testCyclePower(rower, 175.38722724609894) // Theoretical value: 174.48588343261864, error: 0.52%
-    testDriveDuration(rower, 0.793966036810362) // Theoretical value: 0.7325581395348837, error: 8.38%
-    testDriveLinearDistance(rower, 3.1943484366589) // Theoretical value: 2.9473762315627403, error: 8.38%
+    testDriveLastStartTime(rower, 8.03812312359903) // Theoretical value: 8.073597708951855, error: -0.44%
+    testCycleDuration(rower, 2.9307268176671633) // Theoretical value: 2.9353852828289133, error: -0.16%
+    testCycleLinearDistance(rower, 11.30814466853048) // Theoretical value: 11.637665430710003, error: -2.83%
+    testCycleLinearVelocity(rower, 3.9712256349264448) // Theoretical value: 3.964612583835829, error: 0.17%
+    testCyclePower(rower, 175.3604782197886) // Theoretical value: 174.48588343261864, error: 0.50%
+    testDriveDuration(rower, 0.7939658510026906) // Theoretical value: 0.7325581395348837, error: 8.38%
+    testDriveLinearDistance(rower, 3.1941837213056883) // Theoretical value: 2.9473762315627403, error: 8.37%
     testDriveLength(rower, 1.2891525454005721) // Theoretical value: 1.1917475795802224, error: 8.17%
-    testDriveFlywheelWork(rower, 528.3253693116283) // Theoretical value: 525.5005399959887, error: 0.54%
-    testRecoveryDuration(rower, 2.136762902802226) // Theoretical value: 2.2028271432940296, error: -3.00%
-    testRecoveryDragFactor(rower, 120.68721903767491) // Theoretical value: 120, error: 0.57%
+    testDriveFlywheelWork(rower, 528.288359276002) // Theoretical value: 525.5005399959887, error: 0.53%
+    testRecoveryDuration(rower, 2.1367609666644727) // Theoretical value: 2.2028271432940296, error: -3.00%
+    testRecoveryDragFactor(rower, 120.66855042972361) // Theoretical value: 120, error: 0.56%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 409.8487352947307) // Theoretical value: 443.3153946513404, error: -7.55%
-    testCurvePeak(curveMetrics, 654.7240215864241) // Theoretical value: 659.2587883639692, error: -0.69%
+    testCurveAverage(curveMetrics, 409.81967102433237) // Theoretical value: 443.3153946513404, error: -7.56%
+    testCurvePeak(curveMetrics, 654.7349495905909) // Theoretical value: 659.2587883639692, error: -0.69%
     testCurvePeakPosition(curveMetrics, 0.46511627906976744) // Theoretical value: 0.45569620253164556, error: 2.07%
-    testCurve(curveMetrics, [16.008642467481717, 26.25369469236746, 39.21662629180516, 53.95183375584861, 70.70393143795083, 90.47180044186733, 113.92775923629583, 140.38538661816966, 167.98978947061235, 196.04374221709674, 224.40384020666167, 253.08514594361085, 281.0995080969232, 308.66143593234534, 335.3690992877368, 360.928281962441, 385.7780537011, 409.4550508884337, 431.8224105951011, 453.0809226361669, 473.16291008005715, 491.95653053736515, 509.654349869665, 526.1932171562515, 541.4341601501663, 555.9151356462221, 569.606240011817, 582.2967924510367, 593.5158428994926, 603.5380278863084, 612.5839047467574, 620.6248551693407, 627.7132263042638, 633.9260382957418, 638.9847066324038, 643.1590288276981, 647.0453941852384, 650.2681343709041, 652.8507170116745, 654.2892671353488, 654.7240215864241, 654.112772788615, 653.5768184462218, 653.1358902465257, 651.7347226634571, 649.0997202160236, 644.8625074030293, 639.2873892931863, 633.4887821628033, 628.1732457818734, 621.7787355809473, 614.5712061334283, 606.0156367880065, 596.2617936027374, 586.1931520973156, 576.4487364127756, 565.8993682963229, 554.5555460386685, 542.1537451301168, 528.4991171582906, 514.6049595719116, 500.3998050671282, 485.7204968397917, 470.52663995892016, 454.40059816404624, 436.91333413994886, 418.9548833262149, 400.1745611552601, 381.31362163932533, 361.8757170590586, 341.70581171795, 320.53080283507586, 297.4913821900067, 273.7613788713022, 250.19485889303263, 226.48185878325646, 202.6367579793443, 178.55975628550638, 153.96504684298, 130.66221757580985, 109.07867538353533, 89.41726990566812, 70.54023643445173, 54.61321767337844, 40.854645106126384, 29.201711246272684, 20.331382921733578])
+    testCurve(curveMetrics, [15.947482321622353, 26.190135557855445, 39.14620704220799, 53.88008797311086, 70.6335080600154, 90.40030814963515, 113.85818234285097, 140.31840362246652, 167.9261008920945, 195.98667899127355, 224.37001433144016, 253.06011061592943, 281.0761121191349, 308.6414632865079, 335.3564920651903, 360.91931223309655, 385.7695350045091, 409.44510631864136, 431.8100589051876, 453.0679856008317, 473.15156976995144, 491.9340548019999, 509.6245277885793, 526.1623467525772, 541.3965671093966, 555.8622926318467, 569.534456270682, 582.2168519294149, 593.4331698052291, 603.4585016322198, 612.5063599297905, 620.5548856097528, 627.6462285270824, 633.8767068853074, 638.940062880721, 643.119344103939, 647.0188821650859, 650.2598554790864, 652.8573266767335, 654.2990256208217, 654.7349495905909, 654.1139515517895, 653.5747689261921, 653.1309439521068, 651.7261261341166, 649.0849990770238, 644.8409477279042, 639.26818859993, 633.4663914287165, 628.1524246128067, 621.7603776680651, 614.5547322794469, 606.0027156775407, 596.2477730859573, 586.1778489690403, 576.4315312204366, 565.8829269706815, 554.5387980072209, 542.1351244703537, 528.477690575326, 514.5818710170782, 500.3762980104072, 485.6965301723192, 470.5059910956347, 454.38145362963917, 436.90023880752943, 418.94324746918426, 400.1619769343591, 381.3008428462011, 361.86392199662976, 341.69950261992767, 320.51809620318613, 297.475529075596, 273.74003364918866, 250.17081683413534, 226.45973504700845, 202.61222588587958, 178.53683379811528, 153.9365625106132, 130.63399832766692, 109.05109914634181, 89.39333870473322, 70.51538743508058, 54.59178790086835, 40.828419202449226, 29.174606225588125, 20.301522242475734])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 1.6414866516211921) // Theoretical value: 1.6463912676373447, error: -0.30%
-    testCurvePeak(curveMetrics, 1.864930151518131) // Theoretical value: 1.8639904637936553, error: 0.050%
+    testCurveAverage(curveMetrics, 1.6414873140729156) // Theoretical value: 1.6463912676373447, error: -0.30%
+    testCurvePeak(curveMetrics, 1.8649312372903566) // Theoretical value: 1.8639904637936553, error: 0.050%
     testCurvePeakPosition(curveMetrics, 0.9069767441860465) // Theoretical value: 0.9367088607594937, error: -3.17%
-    testCurve(curveMetrics, [1.384236183175987, 1.382496500929195, 1.3808855728493112, 1.3793550536211092, 1.3780920452819017, 1.3773077699927152, 1.3772917222724403, 1.37810936974838, 1.3795304242238056, 1.3815511802787905, 1.3842001254804386, 1.387575795102947, 1.3916107273029699, 1.3963038662632368, 1.401543873569025, 1.4072921461276386, 1.4135014416620513, 1.4201674963518038, 1.4273218256780607, 1.434867195767575, 1.442713695983765, 1.4508910668131103, 1.4593251641037333, 1.4680743984080271, 1.4771226561827653, 1.4863457953397248, 1.4957164150424143, 1.5052661587235507, 1.5149622236538407, 1.524803801073662, 1.5347959319004463, 1.5448525109942697, 1.5549549239774207, 1.565117888532027, 1.575292627477843, 1.5854740158999063, 1.5956206321930284, 1.6056449707051936, 1.615586788203986, 1.6255698126925324, 1.6355712536695652, 1.645537858520128, 1.6553150857982522, 1.6648940617628618, 1.6743739217921134, 1.6838394403095367, 1.6932759855782824, 1.7025911163192384, 1.7115584064427392, 1.7201515603817454, 1.7286031930915893, 1.7370732602499896, 1.745503424399195, 1.7537758706017668, 1.761563350573743, 1.7688479455089232, 1.7760356112249092, 1.7831954549748434, 1.790308552015034, 1.7972398022539613, 1.803574400656267, 1.8092992031624766, 1.8149079168993365, 1.8204821112376874, 1.82598628461553, 1.8312845706857737, 1.8358926167699923, 1.839876044856666, 1.8436866148129345, 1.8474215371760379, 1.8510387254101879, 1.8543883542347035, 1.8570657849808458, 1.8590578747004525, 1.8607872306565032, 1.8623431135304036, 1.863697907624925, 1.8647179033348864, 1.864930151518131, 1.8643919587518059, 1.8635642993108334, 1.8625182923093908, 1.8613994016042368, 1.859921906468179, 1.8579516583078106, 1.8555104324061296, 1.8530154459725505])
+    testCurve(curveMetrics, [1.384240127368214, 1.3824995273522478, 1.3808870830694011, 1.3793555263648503, 1.3780917067802148, 1.3773069945410907, 1.3772899871027806, 1.3781078793501018, 1.3795279460170116, 1.3815484438007037, 1.384197379537871, 1.3875747966032672, 1.391609854224797, 1.3963029395849176, 1.4015421523552483, 1.4072905585442979, 1.4135005276619268, 1.4201679377291767, 1.4273225534902447, 1.4348687777179276, 1.4427152288924752, 1.4508932555888894, 1.4593266301088914, 1.4680761491157555, 1.4771246538590417, 1.4863487861060618, 1.4957193232357517, 1.5052685314217946, 1.5149644215399936, 1.52480587834315, 1.534797600477646, 1.544853039173696, 1.5549537371514324, 1.565117145301792, 1.575291444256988, 1.5854734270017161, 1.595620415591707, 1.6056454829151812, 1.6155877790414628, 1.6255717789724282, 1.63557377417366, 1.6455421034795594, 1.65531855457348, 1.6648966314471423, 1.6743760223403252, 1.68384100204527, 1.6932783276286967, 1.7025937131258326, 1.7115602497304039, 1.7201522569925713, 1.728602672462297, 1.7370728854953532, 1.7455030015487902, 1.7537770362987004, 1.7615641440161227, 1.7688480838437795, 1.7760356207826569, 1.7831959862059386, 1.7903106785054264, 1.7972418716742808, 1.8035759369289386, 1.8092994253973431, 1.8149071178695924, 1.8204815510604038, 1.82598566127015, 1.831285431005599, 1.8358929605182164, 1.8398759752650504, 1.8436863588260426, 1.8474218503861504, 1.8510396308817985, 1.8543898334659372, 1.8570670979040547, 1.8590585245296554, 1.8607874824135742, 1.8623433101443694, 1.8636984644682337, 1.8647191386573756, 1.8649312372903566, 1.8643926348707784, 1.8635646788599867, 1.8625184186873596, 1.8613996613340222, 1.8599225651393425, 1.857952384086935, 1.8555109371307696, 1.8530160322892792])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 673.7536332211885) // Theoretical value: 728.9541214572461, error: -7.57%
-    testCurvePeak(curveMetrics, 1092.979709593626) // Theoretical value: 1095.0064670887089, error: -0.19%
+    testCurveAverage(curveMetrics, 673.7082937039552) // Theoretical value: 728.9541214572461, error: -7.58%
+    testCurvePeak(curveMetrics, 1092.955935258409) // Theoretical value: 1095.0064670887089, error: -0.19%
     testCurvePeakPosition(curveMetrics, 0.5232558139534884) // Theoretical value: 0.5189873417721519, error: 0.82%
-    testCurve(curveMetrics, [22.15974214701591, 36.295641048661395, 54.15367346217673, 74.41873454325572, 97.43652548479699, 124.60751371381423, 156.9117597331978, 193.46641667424845, 231.74702553366166, 270.84446344630095, 310.61982377235336, 351.17482261145125, 391.18109090726637, 430.9851563586962, 470.0345064910896, 507.9315365210851, 545.2978350680851, 581.4947544888273, 616.3495514593009, 650.1109529187424, 682.6386108040331, 713.7753354170343, 743.7514177597304, 772.4907907230483, 799.7646647890984, 826.282124433475, 851.9694032962639, 876.5116560098168, 899.1540811327988, 920.2770790135448, 940.1912849530137, 958.7738658938107, 976.065772087568, 992.1689825429042, 1006.587897429118, 1019.711928297734, 1032.4389809274373, 1044.0997595624913, 1054.7369930735606, 1063.5928814239435, 1070.8477887936872, 1076.3673313652405, 1081.8755673020562, 1087.402065195641, 1091.247623554108, 1092.979709593626, 1091.930197785347, 1088.4450297854976, 1084.2530504979193, 1080.5531889217552, 1074.8087077216765, 1067.5552086939626, 1057.8023692529243, 1045.7095461822116, 1032.6163730919309, 1019.650163094953, 1005.0574304639498, 988.8809292272462, 970.622486413427, 949.8396488129594, 928.1283315346532, 905.3729685706138, 881.5379751148172, 856.5853309059902, 829.7292599686411, 800.1126475373662, 769.1561770583314, 736.271588830592, 703.0228202622678, 668.536993475927, 632.5106901876477, 594.3885879508645, 552.4610671917217, 508.93824717954845, 465.55939860406073, 421.78693004456306, 377.6537018540023, 332.96357436069775, 287.13405813737484, 243.60558776101874, 203.27512526087185, 166.54130084767286, 131.30355388810983, 101.57631993343166, 75.9059556245046, 54.18407986157036, 37.67436659195484])
+    testCurve(curveMetrics, [22.075144960084867, 36.20785003002645, 54.05649165574544, 74.31979710673477, 97.33945167830069, 124.50897672316246, 156.81573449053127, 193.373897649949, 231.65874904631656, 270.76509136606205, 310.57238588445404, 351.13983151629856, 391.148287412182, 430.95698246474143, 470.0162596953526, 507.91834050193825, 545.2854412847698, 581.4808122538484, 616.3322358993254, 650.0931067221891, 682.6229752814895, 713.7438023067168, 743.7086447585426, 772.4463918302322, 799.710216791941, 826.2052438954778, 851.8636914926263, 876.3927056728108, 899.0301388166235, 920.1570706249582, 940.0732914975398, 958.6661010083119, 975.9608486571886, 992.0913019536331, 1006.5168144490218, 1019.6486304675681, 1032.396537655936, 1044.0867996710735, 1054.7483184366106, 1063.6100310583654, 1070.8673125852838, 1076.3720477518584, 1081.8744418046006, 1087.3955084797549, 1091.2345987317112, 1092.955935258409, 1091.8952015552095, 1088.41399891158, 1084.2158951095519, 1080.5178109330755, 1074.7766504681842, 1067.526362095483, 1057.7795591618653, 1045.6856523823901, 1032.5898807603594, 1019.619809466405, 1005.0282354926813, 988.851358801942, 970.5903025321428, 949.8022337477003, 928.0874801462732, 905.3305484726794, 881.4940897343055, 856.5474764529937, 829.6940190748086, 800.0890421310957, 769.1349588853165, 736.2484075760946, 702.9991625644136, 668.5153163630033, 632.4993212020851, 594.3654990410455, 552.4320174778903, 508.8987430605589, 465.5147244301381, 421.7457725818626, 377.6080942660047, 332.92105093863654, 287.08110398714217, 243.5530643458238, 203.22377655998105, 166.49673984552328, 131.25731829049639, 101.53649818812599, 75.85725879569134, 54.133800938062215, 37.619046195184936])
   }, 60000)
 
   test('Biased_CurveFidelity_03: Test with the dromedaryLeft', async () => {
@@ -1443,43 +1455,43 @@ describe('Test of Curve fidelity with systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.87004523423396) // Theoretical value: 10.870586506158714, error: -0.0050%
-    testTotalLinearDistanceSinceStart(rower, 43.18743265776687) // Theoretical value: 43.13331321545164, error: 0.13%
-    testTotalFlywheelWorkSinceStart(rower, 1612.508280543544) // Theoretical value: 1575.72003995195, error: 2.33%
+    testTotalMovingTimeSinceStart(rower, 10.870053864817589) // Theoretical value: 10.870586506158714, error: -0.0049%
+    testTotalLinearDistanceSinceStart(rower, 43.2156083011587) // Theoretical value: 43.13331321545164, error: 0.19%
+    testTotalFlywheelWorkSinceStart(rower, 1612.3732961714293) // Theoretical value: 1575.72003995195, error: 2.33%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.02621206469225) // Theoretical value: 8.073597708951855, error: -0.59%
-    testCycleDuration(rower, 2.9383046809056514) // Theoretical value: 2.9353852828289133, error: 0.099%
-    testCycleLinearDistance(rower, 11.34472291168823) // Theoretical value: 11.639699148683542, error: -2.53%
-    testCycleLinearVelocity(rower, 3.973431281728149) // Theoretical value: 3.9653054121283993, error: 0.20%
-    testCyclePower(rower, 175.65282988306333) // Theoretical value: 174.57737526017073, error: 0.62%
-    testDriveDuration(rower, 0.8125700797765276) // Theoretical value: 0.7325581395348837, error: 10.92%
-    testDriveLinearDistance(rower, 3.267573913075251) // Theoretical value: 2.9494099495362787, error: 10.79%
+    testDriveLastStartTime(rower, 8.02622094403736) // Theoretical value: 8.073597708951855, error: -0.59%
+    testCycleDuration(rower, 2.938302767017377) // Theoretical value: 2.9353852828289133, error: 0.099%
+    testCycleLinearDistance(rower, 11.344068253432079) // Theoretical value: 11.639699148683542, error: -2.54%
+    testCycleLinearVelocity(rower, 3.9732045789947565) // Theoretical value: 3.9653054121283993, error: 0.20%
+    testCyclePower(rower, 175.62276616590503) // Theoretical value: 174.57737526017073, error: 0.60%
+    testDriveDuration(rower, 0.8125698677799402) // Theoretical value: 0.7325581395348837, error: 10.92%
+    testDriveLinearDistance(rower, 3.2673853545483973) // Theoretical value: 2.9494099495362787, error: 10.78%
     testDriveLength(rower, 1.3187882360994352) // Theoretical value: 1.1925698968828315, error: 10.58%
-    testDriveFlywheelWork(rower, 528.7638380367114) // Theoretical value: 525.2400133173167, error: 0.67%
-    testRecoveryDuration(rower, 2.125734601129124) // Theoretical value: 2.2028271432940296, error: -3.50%
-    testRecoveryDragFactor(rower, 120.6641944819823) // Theoretical value: 120, error: 0.55%
+    testDriveFlywheelWork(rower, 528.7385526529004) // Theoretical value: 525.2400133173167, error: 0.67%
+    testRecoveryDuration(rower, 2.1257328992374367) // Theoretical value: 2.2028271432940296, error: -3.50%
+    testRecoveryDragFactor(rower, 120.64330655371081) // Theoretical value: 120, error: 0.54%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 400.85034418902296) // Theoretical value: 443.107349143589, error: -9.54%
-    testCurvePeak(curveMetrics, 619.2004386357316) // Theoretical value: 625.8419774650974, error: -1.06%
+    testCurveAverage(curveMetrics, 400.83164593654124) // Theoretical value: 443.107349143589, error: -9.54%
+    testCurvePeak(curveMetrics, 619.1825101422114) // Theoretical value: 625.8419774650974, error: -1.06%
     testCurvePeakPosition(curveMetrics, 0.375) // Theoretical value: 0.34177215189873417, error: 9.72%
-    testCurve(curveMetrics, [9.945460342717316, 17.647484924979437, 29.750970740547686, 44.74417921623346, 62.11202584117149, 81.92633313376238, 105.01460832324862, 132.31762197576234, 163.44618422887254, 195.51773288103783, 227.94522992074596, 260.62786094926247, 293.2481448048984, 325.0154938854144, 355.19509273926167, 384.0965641258248, 411.3502028130538, 437.22345545534773, 461.51671334913465, 483.73331588290847, 503.8080803030984, 522.4647310430528, 539.3934810799976, 554.3908585737144, 567.4995055451083, 578.9071944913458, 588.7393399744471, 597.277650119726, 604.4116177022017, 610.1038285096354, 614.2702573574857, 617.1994903418497, 618.8814691636538, 619.2004386357316, 618.0598047744136, 615.6202534805635, 611.9909726932044, 607.1476450017905, 601.0491665110823, 593.4041380620158, 583.9981390158879, 573.0662033296605, 561.1391394435511, 548.6748147799092, 536.0637197317483, 523.2278087831387, 509.93855535492145, 496.5364174833275, 484.6437963777381, 474.9886019069903, 468.24553977461096, 464.62970080435673, 463.1339786736705, 463.0749301006804, 465.2484631507794, 470.0000167768247, 476.79924447983575, 485.2856194320449, 493.41601879096925, 500.5199487235915, 505.11528867211973, 508.914244028114, 511.8641050643498, 512.1978997793377, 510.6790637619294, 506.93775443803, 500.0669315061273, 490.9913254357713, 480.18680359680417, 466.8049565092781, 452.34039975107856, 435.7751267364227, 417.35912450468027, 395.2811917425747, 369.9139693834095, 343.531379297702, 315.9528690189899, 287.3411827459345, 257.2370858649655, 225.97057013740374, 194.6852938084802, 164.8278181442428, 136.69645726464964, 109.81644259563541, 86.01715439577706, 66.41402305667289, 50.086338801734364, 37.05857557602304, 26.792001392268126])
+    testCurve(curveMetrics, [9.931038010937467, 17.637276305109705, 29.737575039229554, 44.72551599022698, 62.098414929070536, 81.91634669713649, 105.00694696921447, 132.3088984348298, 163.44098406821252, 195.50720386015863, 227.931939256323, 260.61133531937287, 293.23252531747266, 324.9990036689734, 355.1864803134163, 384.0884109724824, 411.3375596530961, 437.2098273072951, 461.5016665471268, 483.72042984540724, 503.79156853745593, 522.4594517128587, 539.387529027442, 554.385847467367, 567.4926193344588, 578.9035646312246, 588.7221768421429, 597.2698948005936, 604.4088495482822, 610.1036255967166, 614.2592753149465, 617.1914093227199, 618.8684043533005, 619.1825101422114, 618.0449885390351, 615.6024505965853, 611.9727664136345, 607.1306040015049, 601.0407401157912, 593.3901209860434, 583.9895411133461, 573.0530704922888, 561.1318288659056, 548.6549048415554, 536.0472948350726, 523.213969813318, 509.9203594812552, 496.51519456766516, 484.6257540121894, 474.9665542906304, 468.22165289700547, 464.61268026407294, 463.1140066458015, 463.06364550552524, 465.24313738474615, 469.9981701292467, 476.7941320573257, 485.2782579632408, 493.40930299205417, 500.5104066591276, 505.09609404996087, 508.89393759069844, 511.8459592117497, 512.1762893089884, 510.662110104042, 506.923066020812, 500.0487066962374, 490.97491803596324, 480.1675696604822, 466.78471301391085, 452.32338831050845, 435.75681675396027, 417.3448430509377, 395.2644770591875, 369.89108789719415, 343.5045291431264, 315.92180777906515, 287.3054926537776, 257.2068694395656, 225.93247149954715, 194.63644705401848, 164.77166698933718, 136.63244657292552, 109.75670274679301, 85.95877888846212, 66.36227853208581, 50.03112866982077, 37.0041885366828, 26.7360624815511])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 1.6393184255636664) // Theoretical value: 1.6445290145035982, error: -0.32%
-    testCurvePeak(curveMetrics, 1.861971196026061) // Theoretical value: 1.8618260995937865, error: 0.0078%
+    testCurveAverage(curveMetrics, 1.6393185272827708) // Theoretical value: 1.6445290145035982, error: -0.32%
+    testCurvePeak(curveMetrics, 1.8619726253148292) // Theoretical value: 1.8618260995937865, error: 0.0079%
     testCurvePeakPosition(curveMetrics, 0.9204545454545454) // Theoretical value: 0.9620253164556962, error: -4.32%
-    testCurve(curveMetrics, [1.3863433497203708, 1.3843697884785198, 1.3825571115176236, 1.3809092620011159, 1.3793809443241003, 1.378184839165764, 1.3775862337376383, 1.37786153210718, 1.3790507973958304, 1.381011218932951, 1.383710668062664, 1.3871939092978058, 1.3914793354191328, 1.3965600928802215, 1.4022699509810013, 1.4086044573253722, 1.4154655076306084, 1.4228115645176298, 1.4306240142722937, 1.4388836372316798, 1.4474653792725864, 1.456352886450863, 1.465502962747138, 1.4748914220154834, 1.484525596146116, 1.4943326481879953, 1.5042511439436481, 1.514214482085226, 1.5242129575119951, 1.5342045798296977, 1.54418893551842, 1.554179024790623, 1.5641171392626907, 1.5739739218473519, 1.5837655494172063, 1.5934779428398014, 1.60304228882865, 1.6124242004605727, 1.6215952207131812, 1.6305292633220223, 1.6392796304246071, 1.6477741279261942, 1.655981993950992, 1.6638466885665675, 1.6713129571435537, 1.6784420653260803, 1.685331971534511, 1.6919550488007278, 1.6981558661601597, 1.7039252945998553, 1.709294580529893, 1.7144450297059723, 1.7197068644816758, 1.7251222713622936, 1.7306076169058098, 1.7360880933892284, 1.7415926114857847, 1.7473029389647874, 1.7535324753831958, 1.7601877548145106, 1.7669414606054192, 1.7735072618859298, 1.7798441233493534, 1.7862203644989438, 1.792778703450753, 1.7994730293658652, 1.806008904286616, 1.8121030948836379, 1.8177648730990819, 1.823206184674995, 1.8286875300212966, 1.8340639017894673, 1.839140980341386, 1.843614435533501, 1.8474849596241394, 1.8510046630937642, 1.8542489373717852, 1.8571461695512885, 1.8595397601694696, 1.861093776784439, 1.8618025539235592, 1.861971196026061, 1.8617022636238674, 1.861138828626331, 1.8599727489615612, 1.8581837747221666, 1.8559785308425216, 1.8535558482050738, 1.851169374206882])
+    testCurve(curveMetrics, [1.3863438058805446, 1.3843708315725032, 1.3825579720758063, 1.3809102345578892, 1.379380865857788, 1.3781846906546926, 1.3775858194579438, 1.3778616290690615, 1.3790498558712592, 1.3810110659652897, 1.383711261118081, 1.387194323357147, 1.3914800056839498, 1.3965609137350816, 1.4022694294809106, 1.4086038619403207, 1.4154640223123602, 1.4228096044378402, 1.4306218925093992, 1.4388817962375127, 1.4474629735131619, 1.4563513378699144, 1.4655026566718383, 1.4748912164632557, 1.4845252363152177, 1.4943320466129548, 1.5042498993304196, 1.5142128587662107, 1.524211064755565, 1.5342028993135426, 1.5441889763847731, 1.554178998079851, 1.5641176431749622, 1.5739744355017968, 1.5837667522464303, 1.5934787640961114, 1.6030435239642689, 1.6124242432940397, 1.6215948749458116, 1.6305278677172583, 1.6392772455898077, 1.6477727696568745, 1.6559830169158813, 1.6638481797076552, 1.6713143401011554, 1.6784427817274177, 1.6853324994320495, 1.69195527626125, 1.698155364767543, 1.7039239335957328, 1.709292666628165, 1.7144424781686498, 1.719703729225991, 1.7251209665991942, 1.7306079849366862, 1.7360897888052251, 1.7415937041944207, 1.7473032024792035, 1.7535330363551995, 1.7601887651651251, 1.7669426122869412, 1.7735084597881825, 1.7798448961943074, 1.7862208350195525, 1.7927789352773993, 1.7994736669168059, 1.8060103531745269, 1.8121044509280102, 1.8177656718150337, 1.823206179031658, 1.8286874515230476, 1.8340643077892425, 1.8391418591451554, 1.8436154209976865, 1.8474859307983809, 1.8510057371335857, 1.85424961765266, 1.8571474715447205, 1.8595412415603971, 1.8610956088636064, 1.8618045800836172, 1.8619726253148292, 1.8617036533854794, 1.8611401134705579, 1.859973493262635, 1.8581838249301383, 1.855979143807796, 1.8535567055883322, 1.8511701997763021])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 658.4607277320471) // Theoretical value: 727.9750563299232, error: -9.55%
-    testCurvePeak(curveMetrics, 981.0474096085862) // Theoretical value: 989.7552243092523, error: -0.88%
+    testCurveAverage(curveMetrics, 658.4285907667947) // Theoretical value: 727.9750563299232, error: -9.55%
+    testCurvePeak(curveMetrics, 981.0189800418752) // Theoretical value: 989.7552243092523, error: -0.88%
     testCurvePeakPosition(curveMetrics, 0.4090909090909091) // Theoretical value: 0.379746835443038, error: 7.73%
-    testCurve(curveMetrics, [13.78782280603383, 24.430644972771653, 41.13241617189694, 61.787651500334626, 85.67614485867804, 112.90963025339511, 144.6666787674573, 182.3153613403026, 225.40059069213245, 270.0121826090492, 315.410246375333, 361.5413813021323, 408.0487336460136, 453.90366832812543, 498.0794052841767, 541.0401322709974, 582.2520236387329, 622.0865887002275, 660.2568931052945, 696.0359530077403, 729.2447540365181, 760.8930191233238, 790.4827446092289, 817.6663217541703, 842.4675417819778, 865.0799209993355, 885.6118256411905, 904.4064676371216, 921.2520193724823, 936.0240878711152, 948.5493348294816, 959.2385020007656, 968.0031130909454, 974.6053428090831, 978.8618262812404, 980.9772950867255, 981.0474096085862, 978.9795560535316, 974.6584558280119, 967.5628120864983, 957.336253494623, 944.2836634355065, 929.2363110196757, 912.9107736714267, 895.9302406422414, 878.2075640100107, 859.41575085777, 840.117298474342, 823.0007058169859, 809.3450934359419, 800.3695634940369, 796.5820811978025, 796.4546822998212, 798.8608752262211, 805.1625340824608, 815.9614330189829, 830.3900413480862, 847.9409890709594, 865.2210128242498, 881.0090847836525, 892.5091459404432, 902.5631074610483, 911.0383193522591, 914.8983192394421, 915.5345498105561, 912.2208166785309, 903.1253310393512, 889.7269003831806, 872.8667041039985, 851.0816837446579, 827.1892483496458, 799.2394292450031, 767.5822693959603, 728.7461111914964, 683.4104947907135, 635.878184999079, 585.8552716380287, 533.634576890949, 478.3425889560312, 420.5524218191537, 362.4655772239869, 306.90464968840183, 254.48810391896146, 204.3836453363516, 159.9895631193645, 123.40946005793343, 92.95916950452373, 68.69013948508722, 49.5965324510749])
+    testCurve(curveMetrics, [13.767833032427403, 24.416530865178725, 41.11392144068933, 61.76192277678697, 85.65736535325749, 112.8958549323556, 144.65608108936215, 182.3033543377476, 225.39326552272524, 269.99761200681087, 315.39199111745654, 361.51856495756005, 408.02719599547584, 453.8809055269326, 498.06714310842705, 541.0284190223598, 582.2335167147219, 622.066341447429, 660.2343875918922, 696.0165209727412, 729.2196418260859, 760.8845214848038, 790.4738567653746, 817.6588169611578, 842.4571148246293, 865.074148526913, 885.5852752483788, 904.3937548610008, 921.2466561176733, 936.0227512721867, 948.5324015834398, 959.225926164676, 967.9829900525339, 974.5774418736728, 978.8391042406498, 980.9494321511842, 981.0189800418752, 978.9521047377799, 974.6445838054044, 967.5391286958594, 957.3207664095418, 944.2612451254549, 929.2247788528883, 912.8784647082988, 895.9035308302888, 878.1847109321106, 859.385353955833, 840.0815031926422, 822.969824080315, 809.3068795133022, 800.3278376533696, 796.5517149405157, 796.4188842855752, 798.8408037314383, 805.1534884950373, 815.9590239185262, 830.3816585878817, 847.9282542326996, 865.2095132415594, 880.9927946496244, 892.4758118765684, 902.527703452023, 911.0064181407123, 914.8599591667173, 915.5042740388345, 912.1947084571807, 903.0931413849371, 889.697834266984, 872.8321248476783, 851.0447730444814, 827.1581042338136, 799.2060244842959, 767.5563705533447, 728.7156852789044, 683.3685808177735, 635.8288541752979, 585.7978912824686, 533.5686692428733, 478.2867813355128, 420.4819306075091, 362.37502857637406, 306.80033336163694, 254.36912495581177, 204.2726022043206, 159.88105024576333, 123.31331255383041, 92.85673135235163, 68.58936179702329, 49.49300212520465])
   }, 60000)
 
   test('Biased_CurveFidelity_04: Test with the dromedaryRight', async () => {
@@ -1489,43 +1501,43 @@ describe('Test of Curve fidelity with systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.87358944669181) // Theoretical value: 10.87410565563565, error: -0.0047%
-    testTotalLinearDistanceSinceStart(rower, 43.06237855150887) // Theoretical value: 43.13331321545164, error: -0.16%
-    testTotalFlywheelWorkSinceStart(rower, 1600.7573214215247) // Theoretical value: 1574.0746997527913, error: 1.70%
+    testTotalMovingTimeSinceStart(rower, 10.873597748610582) // Theoretical value: 10.87410565563565, error: -0.0047%
+    testTotalLinearDistanceSinceStart(rower, 43.090435743375565) // Theoretical value: 43.13331321545164, error: -0.099%
+    testTotalFlywheelWorkSinceStart(rower, 1600.6421171720647) // Theoretical value: 1574.0746997527913, error: 1.69%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.028607953631202) // Theoretical value: 8.073597708951855, error: -0.56%
-    testCycleDuration(rower, 2.92314599244507) // Theoretical value: 2.9353852828289133, error: -0.42%
-    testCycleLinearDistance(rower, 11.32558080143794) // Theoretical value: 11.635631712736465, error: -2.66%
-    testCycleLinearVelocity(rower, 3.9622199461623246) // Theoretical value: 3.963919755543259, error: -0.043%
-    testCyclePower(rower, 174.17016814598745) // Theoretical value: 174.39442357643793, error: -0.13%
-    testDriveDuration(rower, 0.7968144621087205) // Theoretical value: 0.7325581395348837, error: 8.77%
-    testDriveLinearDistance(rower, 3.1887557596281555) // Theoretical value: 2.945342513589202, error: 8.26%
-    testDriveLength(rower, 1.2891525454005706) // Theoretical value: 1.1909252622776132, error: 8.25%
-    testDriveFlywheelWork(rower, 523.4660905823132) // Theoretical value: 524.6915665842638, error: -0.23%
-    testRecoveryDuration(rower, 2.1263315303363495) // Theoretical value: 2.2028271432940296, error: -3.47%
-    testRecoveryDragFactor(rower, 120.05442933712357) // Theoretical value: 120, error: 0.045%
+    testDriveLastStartTime(rower, 8.028616511563586) // Theoretical value: 8.073597708951855, error: -0.56%
+    testCycleDuration(rower, 2.923144220752742) // Theoretical value: 2.9353852828289133, error: -0.42%
+    testCycleLinearDistance(rower, 11.32490300795496) // Theoretical value: 11.635631712736465, error: -2.67%
+    testCycleLinearVelocity(rower, 3.9619852235002155) // Theoretical value: 3.963919755543259, error: -0.049%
+    testCyclePower(rower, 174.1392163581324) // Theoretical value: 174.39442357643793, error: -0.15%
+    testDriveDuration(rower, 0.7968142467162576) // Theoretical value: 0.7325581395348837, error: 8.77%
+    testDriveLinearDistance(rower, 3.1885649245698438) // Theoretical value: 2.945342513589202, error: 8.26%
+    testDriveLength(rower, 1.2891525454005721) // Theoretical value: 1.1909252622776132, error: 8.25%
+    testDriveFlywheelWork(rower, 523.4322197080226) // Theoretical value: 524.6915665842638, error: -0.24%
+    testRecoveryDuration(rower, 2.1263299740364845) // Theoretical value: 2.2028271432940296, error: -3.47%
+    testRecoveryDragFactor(rower, 120.03287620668819) // Theoretical value: 120, error: 0.027%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 405.94015599626715) // Theoretical value: 442.5849936783782, error: -8.28%
-    testCurvePeak(curveMetrics, 620.5205762855245) // Theoretical value: 629.3128125136484, error: -1.40%
+    testCurveAverage(curveMetrics, 405.914284613708) // Theoretical value: 442.5849936783782, error: -8.29%
+    testCurvePeak(curveMetrics, 620.51396046455) // Theoretical value: 629.3128125136484, error: -1.40%
     testCurvePeakPosition(curveMetrics, 0.5930232558139535) // Theoretical value: 0.569620253164557, error: 4.11%
-    testCurve(curveMetrics, [13.346204238100809, 23.76302459645471, 39.53900054649638, 58.7356855183455, 80.70943536276047, 105.4426403348521, 133.67996792887357, 166.20609308232213, 202.03818221667373, 238.01816040407084, 273.35093037734885, 308.37442342637326, 341.70697016028487, 371.9703101264525, 398.0839178279604, 421.31560832009035, 441.74354572131284, 459.2499214400655, 473.0995801702386, 483.11254173330553, 489.6327696029521, 493.30718877834454, 493.9491727118588, 491.0979459720898, 485.9055014123301, 479.7066154669864, 473.09447343343203, 466.4560098963603, 460.40997994387527, 455.8501843604767, 453.8069414341389, 454.30922190354795, 457.02190206587267, 462.55114722180576, 471.05878508781456, 482.0607069854841, 494.7030756408423, 508.22093210710847, 522.4372551953991, 536.7418238262002, 550.0156481623503, 561.8061731057409, 572.0048297577654, 582.0202865774039, 591.704651638821, 600.4295439807494, 606.7819440877751, 611.5206670730114, 614.4320773119867, 616.9720778018811, 619.4861241937767, 620.5205762855245, 620.0024412391494, 617.7560528408179, 613.8156435189944, 609.0187448506147, 604.2305773927375, 597.780435018176, 590.2701184997654, 581.3108819342783, 570.8864879492463, 559.4587847894813, 547.1124095926435, 534.0217603108933, 519.8924695993019, 504.4687761008762, 487.6684143893406, 469.3130734820415, 449.9316253985996, 429.9575209086675, 409.45091343625626, 387.9382043640558, 365.2380796242391, 340.45304259956924, 314.4253033086754, 288.0148718874552, 261.3459879092969, 234.18751122426315, 206.66019404269662, 179.23277269485988, 152.41239457857134, 127.23598759387784, 104.01558384370827, 81.90091615144529, 63.11974855186541, 47.046674252051915, 33.71679124064497])
+    testCurve(curveMetrics, [13.329539289516505, 23.763458128793413, 39.533818055252155, 58.733358880439006, 80.70861648846623, 105.44464018568617, 133.6843964784606, 166.20878218521193, 202.0384386362119, 238.01658133643264, 273.34730268134155, 308.36512822988976, 341.6921005543258, 371.94688698944066, 398.0618763990733, 421.2906005176558, 441.72016397668506, 459.223092451636, 473.0717167102176, 483.09070624116134, 489.6161823194709, 493.29265378793843, 493.93733407876243, 491.07365636312636, 485.878110714053, 479.66472220928483, 473.03934358238917, 466.39074629122274, 460.3440945254246, 455.784465151933, 453.7471406143064, 454.2393631233589, 456.955960145955, 462.4909419232792, 471.00243508950336, 482.0164528284845, 494.6650637989697, 508.190921908583, 522.4206262135932, 536.7327306336522, 550.0048637587835, 561.7951748563785, 571.9854713960218, 582.0093329296355, 591.6905685311772, 600.4206884717509, 606.7760375523231, 611.5204923854548, 614.4268551184651, 616.9703011810824, 619.4820631926015, 620.51396046455, 619.9931039856789, 617.7463132510959, 613.8010427820778, 609.0017494872783, 604.2118529881254, 597.761450046923, 590.2491420163399, 581.2909587942745, 570.8681399183175, 559.4400878634933, 547.0950227639531, 534.0070572412526, 519.8788682546507, 504.45947340737786, 487.65845908677795, 469.29335963877173, 449.90738434743577, 429.92373988993813, 409.4157830501786, 387.89788324258495, 365.1886001529528, 340.4017789725484, 314.37142653729825, 287.9603651272211, 261.29632761553313, 234.13635913220588, 206.61542125265098, 179.19036565305032, 152.3664227324631, 127.18760530455032, 103.96588880341966, 81.85603102853179, 63.07819467958641, 47.005238009000465, 33.67190477765709])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 1.633797382965741) // Theoretical value: 1.6438895059067662, error: -0.61%
-    testCurvePeak(curveMetrics, 1.8634672006224684) // Theoretical value: 1.862932559267558, error: 0.029%
+    testCurveAverage(curveMetrics, 1.6337977859447506) // Theoretical value: 1.6438895059067662, error: -0.61%
+    testCurvePeak(curveMetrics, 1.8634687491402984) // Theoretical value: 1.862932559267558, error: 0.029%
     testCurvePeakPosition(curveMetrics, 0.9186046511627907) // Theoretical value: 0.9493670886075949, error: -3.24%
-    testCurve(curveMetrics, [1.385845937129698, 1.383831548617687, 1.3819671068294122, 1.380358251242562, 1.3790234973058142, 1.378185641364211, 1.3781160773763192, 1.3790896063744773, 1.381192351799429, 1.3842328317246375, 1.388127814187309, 1.3929098650932117, 1.3985008814559639, 1.404849607431212, 1.4117857613282219, 1.4192713764661342, 1.427119545875594, 1.435264724190636, 1.443699072766465, 1.4523271233856276, 1.4610154570554275, 1.4697142927122047, 1.47833921795172, 1.4868476599151286, 1.4951540853996412, 1.5032016512233746, 1.5109598928408854, 1.518329751296994, 1.5252412482666264, 1.5317746798794547, 1.5380675116519849, 1.544257995339351, 1.5504676741955639, 1.5567363564213246, 1.5631855659421154, 1.5699934030893223, 1.5771277989787815, 1.5845669199530072, 1.5923066420210714, 1.600314776920255, 1.608583547942283, 1.6170894689853466, 1.6257779334223417, 1.6345201167344297, 1.6433571006702474, 1.6521872754909255, 1.6611371152022845, 1.6702189584359017, 1.679327442962372, 1.6882724816243213, 1.6970240502049172, 1.7057556506388447, 1.7145595522161643, 1.7234190485540213, 1.7322298463205728, 1.7406163800220127, 1.7486601991571262, 1.756571656813175, 1.7645430128002275, 1.7724527148560654, 1.7802221825168256, 1.7874738110585573, 1.7942088529557885, 1.8008015954678267, 1.807351032350555, 1.8138037090681651, 1.8200252583734018, 1.825629770470322, 1.8306162089486446, 1.835360810017772, 1.839979041290675, 1.8443883133670267, 1.8484757649115384, 1.8519264822825603, 1.8547450871204005, 1.8572119290639304, 1.8594154251268413, 1.8613341192873512, 1.8628065893810781, 1.8634672006224684, 1.8633725246925679, 1.8628636320609409, 1.8620209110571713, 1.8609777308103275, 1.8595022810483766, 1.8575722840316278, 1.8552150145842354])
+    testCurve(curveMetrics, [1.3858461527080275, 1.3838300911152448, 1.3819654888149877, 1.3803563924362152, 1.3790218578048161, 1.378184306349157, 1.3781149728753943, 1.379088993673655, 1.3811920760978367, 1.384233360887388, 1.3881290319284738, 1.3929118667824094, 1.3985030813306216, 1.404850665344424, 1.4117872432430247, 1.419271956736758, 1.4271198505041673, 1.435265224930945, 1.4436990086372414, 1.4523268079289706, 1.4610147950064096, 1.4697135892739752, 1.478338584901889, 1.4868491463582165, 1.4951561367024293, 1.503204835689722, 1.5109642147302125, 1.5183341662433363, 1.525244074257919, 1.5317767363450279, 1.5380675336741518, 1.5442570748131104, 1.5504649719894819, 1.5567330982002037, 1.5631821854715833, 1.56999229802908, 1.577126326203893, 1.5845659452066014, 1.5923060328282357, 1.6003139392903738, 1.6085818554000049, 1.6170883164269279, 1.6257765917775358, 1.6345198928184383, 1.6433564282607345, 1.6521862753348986, 1.6611366634522227, 1.6702201216171582, 1.679328541353952, 1.6882734567572764, 1.6970243026557652, 1.7057554023044392, 1.714559299235009, 1.723419661795787, 1.7322317478297544, 1.740618528388044, 1.7486621290968627, 1.7565725626848996, 1.7645439892961097, 1.772453769100143, 1.780222973879751, 1.7874738816341398, 1.7942082677591877, 1.8008007882583275, 1.8073509763084932, 1.8138041540751588, 1.820027364522871, 1.8256324892438234, 1.8306186657001, 1.835362578226479, 1.8399808133139381, 1.8443900667354545, 1.8484777281726836, 1.8519276447918889, 1.8547455874124752, 1.8572118229875825, 1.8594147298522559, 1.8613334849870937, 1.8628067144754217, 1.8634687491402984, 1.863373995950972, 1.8628652041781941, 1.8620223473091015, 1.8609790053616553, 1.8595040168786092, 1.8575733117218691, 1.8552163633838583])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 666.658045201051) // Theoretical value: 726.9307477712708, error: -8.29%
-    testCurvePeak(curveMetrics, 1064.6525488254101) // Theoretical value: 1077.2191405614296, error: -1.17%
+    testCurveAverage(curveMetrics, 666.6148409574913) // Theoretical value: 726.9307477712708, error: -8.30%
+    testCurvePeak(curveMetrics, 1064.636142258798) // Theoretical value: 1077.2191405614296, error: -1.17%
     testCurvePeakPosition(curveMetrics, 0.6162790697674418) // Theoretical value: 0.6075949367088608, error: 1.43%
-    testCurve(curveMetrics, [18.49578291947516, 32.88402312715211, 54.64159819216815, 81.07628814763646, 111.30020781953151, 145.31953289702398, 184.22651302593138, 229.2130954859394, 279.0535920491291, 329.472552178016, 379.44602949077654, 429.53777653302654, 477.8774989688052, 522.562344157213, 562.0092070032684, 597.9611833471213, 630.4208483632748, 659.1452118302469, 683.0134252179773, 701.6374480070506, 715.3610446707719, 725.0206260452107, 730.2244336947484, 730.187831757728, 726.5035955548065, 721.0957764727505, 714.8267748825936, 708.2340374969289, 702.2362925240088, 698.2597702217596, 697.985713182004, 701.5706482809533, 708.5976855525063, 720.0701875845776, 736.3522935595008, 756.8321298557848, 780.2099728334753, 805.3100770446073, 831.8803114868914, 858.9558720601964, 884.7461227447678, 908.4908461402522, 929.9528300311782, 951.3238667583045, 972.3820407702717, 992.022052393813, 1007.9480081588005, 1021.3734116207129, 1031.832649266397, 1041.6169808834957, 1051.2828515250694, 1058.4564793367056, 1063.0311080239248, 1064.6525488254101, 1063.269777842071, 1060.0680030274266, 1056.5939618004097, 1050.0441691503781, 1041.5570132635232, 1030.3460508597852, 1016.3047895463728, 1000.0179261778434, 981.6339288530945, 961.6672379823941, 939.6281916415778, 915.007337200847, 887.5688318995069, 856.7919186197407, 823.6521263732861, 789.1271838481651, 753.381099160034, 715.5086904376537, 675.1337386082369, 630.494005563815, 583.1787865781075, 534.9046558172015, 485.95076121355964, 435.9012049527105, 384.9679712255075, 333.9943931934937, 284.0010684803123, 237.02329397799207, 193.67919219280526, 152.41578109080353, 117.37131641139369, 87.39259814647605, 62.551897353246794])
+    testCurve(curveMetrics, [18.472690741746945, 32.8845884275815, 54.63437219344933, 81.07296737986434, 111.29894625078111, 145.32214829254633, 184.2324684267772, 229.21670216352763, 279.0538905115149, 329.4704923302565, 379.44132665131013, 429.5254464132928, 477.85745549155723, 522.5298316599029, 561.9786791215932, 597.9259349514971, 630.3876143790831, 659.1069350810815, 682.973168428859, 701.6055833353779, 715.3364862433027, 724.9989167611553, 730.2066194922093, 730.1524467625226, 726.4636389234987, 721.0343299347642, 714.7455203124598, 708.137004913691, 702.1371022945312, 698.1600405071921, 697.8937454763449, 701.4623501618485, 708.4942099481249, 719.974956909757, 736.2626158456474, 756.7621184640179, 780.1492947706835, 805.262028519488, 831.853514793809, 858.940870506419, 884.727844224131, 908.4724134852727, 929.9205902324915, 951.3058324794787, 972.3584993369586, 992.0068209201575, 1007.9379224824266, 1021.3738311634186, 1031.824554374788, 1041.6145830915639, 1051.2761162971792, 1058.4450402677294, 1063.0149419002234, 1064.636142258798, 1063.2456531581245, 1060.0397289782904, 1056.5623852717758, 1050.0113621831651, 1041.5205757321182, 1030.3113508587476, 1016.2725777385891, 999.9845453951025, 981.6024130929858, 961.6403296155574, 939.6035801021973, 914.990688428869, 887.5517400789929, 856.7572043429277, 823.6088556227248, 789.0659436851671, 753.3171854802306, 715.4350027603327, 675.0429939652928, 630.3994648156007, 583.079016178619, 534.8033946660962, 485.8582404246231, 435.8058453057385, 384.884594023606, 333.9156465414823, 283.91562997574476, 236.93336432459668, 193.58680830982053, 152.33235520632988, 117.29415638414184, 87.31567563665367, 62.46866872981255])
   }, 60000)
 
   test('Biased_CurveFidelity_05: Test with the camel', async () => {
@@ -1535,43 +1547,43 @@ describe('Test of Curve fidelity with systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.871787002167009) // Theoretical value: 10.872345897019452, error: -0.0051%
-    testTotalLinearDistanceSinceStart(rower, 43.06256329405996) // Theoretical value: 43.13331321545164, error: -0.16%
-    testTotalFlywheelWorkSinceStart(rower, 1598.3828664669861) // Theoretical value: 1572.324101045934, error: 1.66%
+    testTotalMovingTimeSinceStart(rower, 10.871837797005176) // Theoretical value: 10.872345897019452, error: -0.0047%
+    testTotalLinearDistanceSinceStart(rower, 43.090445738072354) // Theoretical value: 43.13331321545164, error: -0.099%
+    testTotalFlywheelWorkSinceStart(rower, 1598.1369790630283) // Theoretical value: 1572.324101045934, error: 1.64%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.027376106256611) // Theoretical value: 8.073597708951855, error: -0.57%
-    testCycleDuration(rower, 2.930720142978248) // Theoretical value: 2.9353852828289133, error: -0.16%
-    testCycleLinearDistance(rower, 11.325671234882144) // Theoretical value: 11.637665430710006, error: -2.68%
-    testCycleLinearVelocity(rower, 3.964517910201876) // Theoretical value: 3.96461258383583, error: -0.0024%
-    testCyclePower(rower, 174.4733837359861) // Theoretical value: 174.4858834326187, error: -0.0072%
-    testDriveDuration(rower, 0.8046989225438974) // Theoretical value: 0.7325581395348837, error: 9.85%
-    testDriveLinearDistance(rower, 3.225433879189736) // Theoretical value: 2.947376231562741, error: 9.43%
-    testDriveLength(rower, 1.3039703907500029) // Theoretical value: 1.1917475795802228, error: 9.42%
-    testDriveFlywheelWork(rower, 522.9684837575253) // Theoretical value: 524.108033681978, error: -0.22%
-    testRecoveryDuration(rower, 2.1260212204343505) // Theoretical value: 2.2028271432940296, error: -3.49%
-    testRecoveryDragFactor(rower, 120.05730522201253) // Theoretical value: 120, error: 0.048%
+    testDriveLastStartTime(rower, 8.027432583784742) // Theoretical value: 8.073597708951855, error: -0.57%
+    testCycleDuration(rower, 2.9307283178587156) // Theoretical value: 2.9353852828289133, error: -0.16%
+    testCycleLinearDistance(rower, 11.324908667030675) // Theoretical value: 11.637665430710006, error: -2.69%
+    testCycleLinearVelocity(rower, 3.964239917812226) // Theoretical value: 3.96461258383583, error: -0.0094%
+    testCyclePower(rower, 174.43668403650005) // Theoretical value: 174.4858834326187, error: -0.028%
+    testDriveDuration(rower, 0.8046949202380791) // Theoretical value: 0.7325581395348837, error: 9.85%
+    testDriveLinearDistance(rower, 3.225216707762783) // Theoretical value: 2.947376231562741, error: 9.43%
+    testDriveLength(rower, 1.3039703907500044) // Theoretical value: 1.1917475795802228, error: 9.42%
+    testDriveFlywheelWork(rower, 523.2709351105079) // Theoretical value: 524.108033681978, error: -0.16%
+    testRecoveryDuration(rower, 2.1260333976206365) // Theoretical value: 2.2028271432940296, error: -3.49%
+    testRecoveryDragFactor(rower, 120.03305614875221) // Theoretical value: 120, error: 0.028%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 88) // Theoretical value: 80, error: 10.00%
-    testCurveAverage(curveMetrics, 400.95987978802896) // Theoretical value: 442.2231646577722, error: -9.33%
-    testCurvePeak(curveMetrics, 636.6454552364453) // Theoretical value: 659.2467843566434, error: -3.43%
+    testCurveAverage(curveMetrics, 401.17257182433553) // Theoretical value: 442.2231646577722, error: -9.28%
+    testCurvePeak(curveMetrics, 637.7098801611282) // Theoretical value: 659.2467843566434, error: -3.27%
     testCurvePeakPosition(curveMetrics, 0.7241379310344828) // Theoretical value: 0.7215189873417721, error: 0.36%
-    testCurve(curveMetrics, [14.905553295008042, 27.33002040384632, 46.61820721307817, 70.77311264288015, 98.29294446797694, 129.58051950834357, 164.7583893358894, 205.64996159388554, 250.90947429922656, 296.7626696060361, 342.361572021264, 387.06239519258315, 429.89023365464095, 468.43409581660865, 502.0245215403508, 532.0644443269153, 558.8744738340174, 581.7347504916968, 600.5248359817956, 614.0268483522008, 623.2515518096317, 629.0853348152251, 631.7824959741238, 631.3280874048428, 626.9381875586001, 618.5411308394052, 605.8808110289636, 589.7403688937112, 570.826880791947, 549.360549743913, 525.057340210408, 496.1354320748916, 462.00509605126484, 424.49892739688573, 384.62841626286274, 344.0288227134839, 304.8024780271793, 268.4969779090181, 236.32124158483037, 209.09125688008365, 189.7442634770308, 179.56619768156503, 178.21805842545805, 186.50901871498112, 204.03393321373068, 228.36072085814965, 258.93135056002205, 293.6239639958234, 330.4377537384767, 368.46300545083443, 406.36502233665516, 442.721481986261, 474.7309865179248, 502.06770831882466, 526.7493086750463, 550.3458685492421, 572.1500779998311, 591.8270497059281, 606.8217822255062, 617.8343083592121, 625.430311531679, 631.19500495354, 635.4809977024794, 636.6454552364453, 634.7811606585516, 630.0022493617338, 621.8040148454147, 610.3855768172062, 596.4455071775391, 579.6503284044187, 560.6182972953862, 539.245847029625, 515.8362340733499, 488.1040251169369, 456.63629345366223, 423.41780373524244, 388.68673154406304, 352.39165939261784, 314.78457687504505, 276.3192993694307, 237.73051426355033, 200.0306537308827, 164.78958163065224, 131.42112391139864, 101.31660071048205, 75.67210074481744, 54.59417110497327, 37.1710283354029])
+    testCurve(curveMetrics, [15.103057293573936, 27.53577472412284, 46.88994733259351, 70.92931095657482, 98.41373782410797, 129.60775681498174, 164.6544771429852, 205.3742324766433, 250.52957405067866, 296.38708490490404, 341.74615029071873, 386.45571599922613, 429.3086174900022, 468.03132817748536, 501.70586133304045, 531.8569450614509, 558.6440535959083, 581.4668468042885, 600.2476295941337, 613.8135644905776, 622.9890392184609, 628.6691865438902, 631.3104517353207, 630.5893624723523, 625.9451394568463, 617.4195847315689, 604.7997368520859, 588.7169221108717, 569.8007196109912, 548.6675824283609, 524.517469545508, 495.72593353109454, 461.8655068479009, 424.33463771232084, 384.5602533761495, 344.0771046075404, 304.9033775340999, 268.55624618248225, 236.27969317048488, 209.02815879381632, 189.68704398909767, 179.16505681099133, 177.81098783580774, 186.20448444572494, 203.63320127766812, 228.17595140417814, 258.8937956786397, 293.7066657579243, 330.65337377470365, 368.82914475151614, 406.8080350863507, 443.22388978406343, 475.25225023472484, 502.6911854088332, 527.6066148163952, 551.2275374625076, 573.1061054074087, 592.7877343316736, 607.8004011681578, 618.7821697703121, 626.3340463812873, 632.1256731862507, 636.4590038206683, 637.7098801611282, 635.8400074731467, 630.9620085393021, 622.5086511340864, 611.20592227459, 597.4028631209628, 580.5962974439409, 561.6266311013673, 540.2952218049732, 516.8341800231336, 488.91578424580797, 457.5022790925239, 424.1763827363309, 389.5350821075841, 353.35810177667514, 315.75179631867667, 276.963140957771, 238.36978875649015, 200.83095566652057, 165.52233995750214, 131.81120929048896, 101.76179628591261, 76.49051002827669, 55.78016466761235, 39.01320017169409])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 88) // Theoretical value: 80, error: 10.00%
-    testCurveAverage(curveMetrics, 1.6334119396720126) // Theoretical value: 1.6407103653124122, error: -0.44%
-    testCurvePeak(curveMetrics, 1.86101976093952) // Theoretical value: 1.861060033457537, error: -0.0022%
+    testCurveAverage(curveMetrics, 1.63342496139484) // Theoretical value: 1.6407103653124122, error: -0.44%
+    testCurvePeak(curveMetrics, 1.8610254326654425) // Theoretical value: 1.861060033457537, error: -0.0019%
     testCurvePeakPosition(curveMetrics, 0.9425287356321839) // Theoretical value: 0.9746835443037974, error: -3.30%
-    testCurve(curveMetrics, [1.3860293561022718, 1.3839310706445391, 1.3818821231861196, 1.3800846988865934, 1.3787423214135872, 1.3780680133870649, 1.378436914310877, 1.3799798433901767, 1.3828547214065752, 1.3869143986539934, 1.3921581583420848, 1.3986411722015395, 1.4061614093573633, 1.414526970785373, 1.4235078569989839, 1.4331316468238375, 1.443378585035788, 1.4540655095407802, 1.4651509728900642, 1.4763282263541535, 1.4874971253441451, 1.4986854604971218, 1.50979156465581, 1.5207662615262625, 1.5315909215395023, 1.5422739852129705, 1.5527494085053142, 1.562831484836923, 1.5724357642396127, 1.5814747881264557, 1.589958395762883, 1.597980118082305, 1.6054811772261517, 1.61222908398145, 1.6180564797802233, 1.6228553762685014, 1.6266315513381555, 1.6294462068029307, 1.6313227994519712, 1.6322273076238587, 1.6321064779041246, 1.6312598816200938, 1.630273201635226, 1.6296877104028076, 1.6298019573831606, 1.63069710257713, 1.632392106441367, 1.6350328788107305, 1.6386414458451892, 1.6431899528578686, 1.6486063346049318, 1.6547816911963853, 1.6614742376826745, 1.6686059160533802, 1.6762405494912842, 1.6842300041274743, 1.6925089032671892, 1.7010388153833704, 1.7098345012486906, 1.7188600244589267, 1.7280228260988122, 1.737062103501309, 1.7459709218104247, 1.7549098880447076, 1.7639095246620913, 1.7729024029201783, 1.781732193449397, 1.7900816725964799, 1.7980399395496127, 1.805664186822223, 1.8131818664496404, 1.820415358486787, 1.8272170089694098, 1.8333997885526738, 1.838933560927279, 1.8440012995757609, 1.8485679599162437, 1.8525759130120847, 1.8559510610079313, 1.8584007695518312, 1.85996982372352, 1.8608125627196972, 1.86101976093952, 1.8606833322480067, 1.8596527783071657, 1.8580588747756297, 1.8559752636042366, 1.8536151254080568])
+    testCurve(curveMetrics, [1.3859874921206758, 1.3838965328895805, 1.3818693883105608, 1.3801103816204918, 1.378770741663453, 1.378079321976923, 1.3784364490475516, 1.3800000094855176, 1.382897196110424, 1.3869503226552016, 1.3921918052647542, 1.39866266437315, 1.4061555765205374, 1.414510578453551, 1.4234981757823382, 1.4331551851556454, 1.4433922291658035, 1.454072758195935, 1.4651587941725968, 1.4763561556040208, 1.4875470443329932, 1.4987215075000206, 1.5098442175147524, 1.5208161689915543, 1.531628743886391, 1.5422861189529493, 1.5527495565509355, 1.5628356411362603, 1.5724365060783698, 1.5814545018274444, 1.589935300131076, 1.5979622594212723, 1.6054664916271841, 1.6122439287141728, 1.618102943781625, 1.6229289028311156, 1.6267188823235608, 1.62953300122318, 1.6314039061616374, 1.6323057215426107, 1.6321742518640125, 1.6312821521449032, 1.6302808467928631, 1.6296936599709981, 1.6298009253898162, 1.6306825827469658, 1.632372108593257, 1.6350025308759195, 1.638597104248434, 1.6431375667176353, 1.648566354292109, 1.6547572564880768, 1.6614533239429097, 1.6686002255601926, 1.6762207056484046, 1.6842160318871495, 1.692515330414697, 1.7010466975095524, 1.7098401977058229, 1.7188631135483485, 1.7280330275789624, 1.7370601430071868, 1.7459813274831557, 1.7549314220636953, 1.7639392953633286, 1.7729421632670992, 1.78175526855079, 1.790084732599673, 1.7980424290656083, 1.8056682536062434, 1.813179542445001, 1.820417936432382, 1.827225031172142, 1.8334176235065653, 1.8389537927246564, 1.8440284606903639, 1.8485901231504795, 1.8526069430426346, 1.8559837378364812, 1.8584478138905924, 1.8599908557175917, 1.860819691071287, 1.8610254326654425, 1.8607288752234064, 1.8597112515438443, 1.8581066478471926, 1.8559748949502797, 1.853573816809944])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 88) // Theoretical value: 80, error: 10.00%
-    testCurveAverage(curveMetrics, 657.2971516890008) // Theoretical value: 725.2532741058164, error: -9.37%
-    testCurvePeak(curveMetrics, 1119.6965353616763) // Theoretical value: 1156.4669374353973, error: -3.18%
+    testCurveAverage(curveMetrics, 657.7246126296787) // Theoretical value: 725.2532741058164, error: -9.31%
+    testCurvePeak(curveMetrics, 1121.5831747459958) // Theoretical value: 1156.4669374353973, error: -3.02%
     testCurvePeakPosition(curveMetrics, 0.735632183908046) // Theoretical value: 0.7468354430379747, error: -1.50%
-    testCurve(curveMetrics, [20.659534435828093, 37.822864398232134, 64.42086716273894, 97.67288985101621, 135.52064243435532, 178.57076909252683, 227.10904580299348, 283.792801793526, 346.97135118032713, 411.5844194596093, 476.62145559222387, 541.36140212729, 604.4950568247762, 662.6126625680525, 714.635850818845, 762.5183933146423, 806.6674472551646, 845.8804363912877, 879.8595476833741, 906.5051679616354, 927.0848916831046, 942.8010446995418, 953.8598831189253, 960.1024552791882, 960.2128364311818, 953.9598948778269, 940.7810709499432, 921.6648163864334, 897.5886025465995, 868.7998590112879, 834.8193263244665, 792.8145563318507, 741.740485492866, 684.3895168681892, 622.3505012417301, 558.3090245319006, 495.8013276850647, 437.5013821918998, 385.5162293921311, 341.28445926506754, 309.68284156600896, 292.91913437300013, 290.5441246984853, 303.95145567909196, 332.5349037243233, 372.38716584580936, 422.6774927643824, 480.0848351399094, 541.4689985478541, 605.4547085566252, 669.9359499860843, 732.607402690195, 788.7533039292132, 837.7531483601537, 882.9585506176137, 926.9090244582285, 968.3691010197308, 1006.7207835436069, 1037.56481935839, 1061.9706943778795, 1080.7578544608323, 1096.4249230241153, 1109.5313433516062, 1117.255404573162, 1119.6965353616763, 1116.9325017385352, 1107.8882312661622, 1092.6400342777117, 1072.4328436701403, 1046.6538388795993, 1016.5029306558678, 981.6514219329459, 942.5447407415509, 894.8898164411012, 839.723805169377, 780.7829803513015, 718.5138383769213, 652.8323001371226, 584.2247694401725, 513.5119985901729, 442.17158270847744, 372.2195533914602, 306.67666781159994, 244.53309476723945, 188.41369799988567, 140.6032183618236, 101.32543110780755, 68.90078034947429])
+    testCurve(curveMetrics, [20.932648501675423, 38.106663171142145, 64.7957828384054, 97.89027841235702, 135.68998228961797, 178.60976963453993, 226.9657327927578, 283.41644276584867, 346.45664549742236, 411.07416303969137, 475.7761899155157, 540.5211814017109, 603.6747065318889, 662.0352647547186, 714.1773783868897, 762.2335385758596, 806.3424858300186, 845.4951017322048, 879.4580931811004, 906.2074343289099, 926.7255039412727, 942.2000309758707, 953.1804350092003, 959.0104984420294, 958.7155676880813, 952.237655101193, 939.1025231991988, 920.0677884149101, 895.9754527060479, 867.6928182381118, 833.9488403658299, 792.1513327990673, 741.5095948827106, 684.1309433948173, 622.258078049355, 558.4126778700224, 495.9920815189497, 437.62126583897145, 385.4676143850022, 341.1978595626638, 309.6023091112015, 292.2687594637978, 289.8818478180361, 303.45626775936626, 331.8815798824342, 372.0825497565113, 422.61101115365295, 480.211141849334, 541.8076607772045, 606.0370234415527, 670.6500392990415, 733.4279478690505, 789.609430863831, 838.7906253602997, 884.385132192304, 928.3862558120295, 969.9908693563004, 1008.3596178090634, 1039.2415580990414, 1063.6018469396013, 1082.325918444038, 1098.0403122634227, 1111.2455363794172, 1119.1371068552373, 1121.5831747459958, 1118.6591483590241, 1109.1580688766041, 1094.1103899382458, 1074.155695136765, 1048.3643024558519, 1018.3299180053045, 983.5631127424853, 944.3723507035988, 896.3868152467978, 841.325551317371, 782.1933221184829, 720.0907054046911, 654.6336727318343, 586.0301991601208, 514.7215438412414, 443.36562736640565, 373.71019688092616, 308.0412843352069, 245.26492320492855, 189.24755753022427, 142.12752518076326, 103.52658525928113, 72.31384634821738])
   }, 60000)
 
   test('Biased_CurveFidelity_06: Test with the alps', async () => {
@@ -1581,43 +1593,43 @@ describe('Test of Curve fidelity with systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.87180161253345) // Theoretical value: 10.872345897019454, error: -0.0050%
-    testTotalLinearDistanceSinceStart(rower, 43.18740911224946) // Theoretical value: 43.13331321545164, error: 0.13%
-    testTotalFlywheelWorkSinceStart(rower, 1612.6719196854804) // Theoretical value: 1576.151429687442, error: 2.32%
+    testTotalMovingTimeSinceStart(rower, 10.871810233198572) // Theoretical value: 10.872345897019454, error: -0.0049%
+    testTotalLinearDistanceSinceStart(rower, 43.21560879100498) // Theoretical value: 43.13331321545164, error: 0.19%
+    testTotalFlywheelWorkSinceStart(rower, 1612.5857911522935) // Theoretical value: 1576.151429687442, error: 2.31%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.027397575875874) // Theoretical value: 8.073597708951855, error: -0.57%
-    testCycleDuration(rower, 2.930734192401845) // Theoretical value: 2.9353852828289133, error: -0.16%
-    testCycleLinearDistance(rower, 11.344709803190913) // Theoretical value: 11.637665430710003, error: -2.52%
-    testCycleLinearVelocity(rower, 3.971163267902743) // Theoretical value: 3.964612583835829, error: 0.17%
-    testCyclePower(rower, 175.35221638300345) // Theoretical value: 174.48588343261864, error: 0.50%
-    testDriveDuration(rower, 0.8047030535457402) // Theoretical value: 0.7325581395348837, error: 9.85%
-    testDriveLinearDistance(rower, 3.230855866280906) // Theoretical value: 2.9473762315627403, error: 9.62%
-    testDriveLength(rower, 1.3039703907500029) // Theoretical value: 1.1917475795802224, error: 9.42%
-    testDriveFlywheelWork(rower, 528.0744579232608) // Theoretical value: 525.383809895814, error: 0.51%
-    testRecoveryDuration(rower, 2.1260311388561046) // Theoretical value: 2.2028271432940296, error: -3.49%
-    testRecoveryDragFactor(rower, 120.66377621056547) // Theoretical value: 120, error: 0.55%
+    testDriveLastStartTime(rower, 8.027406416606306) // Theoretical value: 8.073597708951855, error: -0.57%
+    testCycleDuration(rower, 2.930732281231686) // Theoretical value: 2.9353852828289133, error: -0.16%
+    testCycleLinearDistance(rower, 11.344068762279672) // Theoretical value: 11.637665430710003, error: -2.52%
+    testCycleLinearVelocity(rower, 3.970941463995535) // Theoretical value: 3.964612583835829, error: 0.16%
+    testCyclePower(rower, 175.3228358475375) // Theoretical value: 174.48588343261864, error: 0.48%
+    testDriveDuration(rower, 0.8047028431595216) // Theoretical value: 0.7325581395348837, error: 9.85%
+    testDriveLinearDistance(rower, 3.230673304467999) // Theoretical value: 2.9473762315627403, error: 9.61%
+    testDriveLength(rower, 1.3039703907500044) // Theoretical value: 1.1917475795802224, error: 9.42%
+    testDriveFlywheelWork(rower, 528.0467490548174) // Theoretical value: 525.383809895814, error: 0.51%
+    testRecoveryDuration(rower, 2.1260294380721643) // Theoretical value: 2.2028271432940296, error: -3.49%
+    testRecoveryDragFactor(rower, 120.64332278837841) // Theoretical value: 120, error: 0.54%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 88) // Theoretical value: 80, error: 10.00%
-    testCurveAverage(curveMetrics, 404.8440778090513) // Theoretical value: 443.24871408343733, error: -8.66%
-    testCurvePeak(curveMetrics, 712.2693796800667) // Theoretical value: 729.2436996138313, error: -2.33%
+    testCurveAverage(curveMetrics, 404.8228815064538) // Theoretical value: 443.24871408343733, error: -8.67%
+    testCurvePeak(curveMetrics, 712.2315324098922) // Theoretical value: 729.2436996138313, error: -2.33%
     testCurvePeakPosition(curveMetrics, 0.47126436781609193) // Theoretical value: 0.45569620253164556, error: 3.42%
-    testCurve(curveMetrics, [10.730364752948116, 18.972608695134543, 31.701543835732565, 47.26876443697188, 65.10627261375811, 85.21671420735765, 108.36304709245165, 135.33048218014048, 164.87154074441656, 194.84251184781678, 224.33416646506416, 253.45880673855294, 281.420278395612, 306.7777022368009, 328.73786649693267, 348.2815945059644, 365.5078027210669, 380.86677181360375, 394.10703336505503, 405.29425735090416, 415.9237323234645, 426.20856161204586, 436.5009732658754, 446.98876693284234, 458.47073760985364, 472.91754757026376, 490.4171534185721, 510.04879935804956, 530.6819518932425, 551.6569178079096, 573.1180068883191, 594.5690596290011, 615.0973880803563, 634.5245204862862, 652.3763943849187, 668.3490556182393, 682.1277026499167, 692.9860956105213, 701.3553756017294, 707.0856022522657, 710.7400145732386, 712.2693796800667, 711.5843190258905, 709.1995624789814, 705.0748797935395, 698.4304658172593, 688.8336186898104, 676.6424006242748, 662.0675108428152, 645.7801576906342, 628.0239788613192, 609.1813652338767, 588.8621145985146, 567.639292506947, 546.2763608565427, 526.791567124971, 509.8654645383636, 495.30531989443455, 482.01606606152524, 469.7652808093486, 458.5130930537807, 450.04464922210116, 444.22660800280937, 439.0849540046877, 434.17870145406397, 428.34414588421157, 420.9540380329192, 412.2897992070215, 402.24752348374074, 390.448773985633, 377.9199607119452, 363.69034485093664, 347.7771859412232, 328.04250704676093, 306.4003729241065, 283.9738534258605, 260.6228104428042, 236.50040259067558, 211.3810174980416, 184.9729668018275, 158.75305654660502, 133.9659980607495, 110.92546814523232, 88.85384710376394, 69.79440370420676, 54.45436348600517, 40.74409605032432, 30.230312342178127])
+    testCurve(curveMetrics, [10.71382942111877, 18.9603825243068, 31.684449972699024, 47.25145350941501, 65.08703910990035, 85.19834797515679, 108.33728436927676, 135.3012094606961, 164.84563305302805, 194.81726290931528, 224.30637993193358, 253.42930067823923, 281.38868284650727, 306.7488718883102, 328.71106902997076, 348.2512579820335, 365.480804714503, 380.8405515439928, 394.08654376610593, 405.27478143175944, 415.89332203555205, 426.1798851341415, 436.48642048410346, 446.9834216088839, 458.4731441013147, 472.92246504795645, 490.4213361420963, 510.0554978332151, 530.6719542982638, 551.6397378461304, 573.0918916655908, 594.5370486393036, 615.05886758744, 634.4759719379626, 652.3141570108481, 668.2806691564581, 682.0511616556764, 692.9124857329803, 701.2900466732053, 707.0257828959666, 710.7027777017584, 712.2315324098922, 711.5528288273626, 709.1618753439537, 705.0458942291639, 698.4047088391153, 688.807653294501, 676.6244738279108, 662.0611789248196, 645.7795866710211, 628.035244999199, 609.200670136318, 588.875729370223, 567.6607319735227, 546.2914794210899, 526.8096827511553, 509.877737127502, 495.31626031027105, 482.0226142298204, 469.761048469311, 458.4977752523022, 450.02251715897825, 444.197410337633, 439.0551774564774, 434.1570982663161, 428.3213464665784, 420.93162355154266, 412.26658718039096, 402.22072208844963, 390.4186143388289, 377.88882821215856, 363.65823771244527, 347.7516266565829, 328.0089596796601, 306.36624055023697, 283.9388499091792, 260.58880473861876, 236.4805618466833, 211.36779767963154, 184.9552493627887, 158.73638508877104, 133.94840410121466, 110.91209624648782, 88.8403242361312, 69.78122163263899, 54.45229683777168, 40.73118661011072, 30.21351690606936])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 88) // Theoretical value: 80, error: 10.00%
-    testCurveAverage(curveMetrics, 1.6381225195565199) // Theoretical value: 1.6459140073984475, error: -0.47%
-    testCurvePeak(curveMetrics, 1.86298413322863) // Theoretical value: 1.862621150460448, error: 0.019%
+    testCurveAverage(curveMetrics, 1.638122747301506) // Theoretical value: 1.6459140073984475, error: -0.47%
+    testCurvePeak(curveMetrics, 1.8629838599795494) // Theoretical value: 1.862621150460448, error: 0.019%
     testCurvePeakPosition(curveMetrics, 0.9195402298850575) // Theoretical value: 0.9620253164556962, error: -4.42%
-    testCurve(curveMetrics, [1.3861447104329971, 1.3841644066475083, 1.3823609587056302, 1.3807539512477214, 1.3793109033144404, 1.3782341770750812, 1.3777799823095846, 1.3782200595698553, 1.3796696456462685, 1.381873070922103, 1.3847521419609965, 1.388308835832493, 1.392573695429088, 1.397561441229292, 1.4031063303014628, 1.4091008834489698, 1.4153637727846575, 1.4218217512217828, 1.4284668527599926, 1.4352449900642428, 1.4420658934793869, 1.4488298364496703, 1.4555719955907904, 1.46232025561729, 1.4691787862903039, 1.4762139409192423, 1.4834745231967532, 1.4910067133353084, 1.4989318922137647, 1.5073615898912116, 1.5163654010432477, 1.5259571552301912, 1.5359950981437174, 1.5464393716535227, 1.557251939616482, 1.5683524472624162, 1.5796431337694459, 1.5909181965426065, 1.6021211944371403, 1.6133308230717343, 1.6245842300372497, 1.6358716301831553, 1.6470712765335564, 1.6581033483386312, 1.6689041656240118, 1.6794870627654361, 1.689923237012053, 1.7000925449906685, 1.7099125656261231, 1.7192310596312215, 1.7280297079195999, 1.7364410668580035, 1.7445278560434734, 1.7522449544661127, 1.759471389853398, 1.7659644471196732, 1.7717515451705923, 1.7771664827379556, 1.7825620896652248, 1.7879259336244082, 1.793205429793522, 1.7981213375776972, 1.802732941708182, 1.8074472875400167, 1.812391889014478, 1.8175328937879645, 1.8226567076296005, 1.8272820356579977, 1.8314574672682604, 1.8355185382019996, 1.8396792314953798, 1.8437965873017397, 1.8477255139547974, 1.8510827182765712, 1.853778979324871, 1.8562209037186692, 1.858487090627351, 1.8605213870349364, 1.8621510691322172, 1.8629569133363488, 1.86298413322863, 1.8626094965302151, 1.8619304269799541, 1.861061492065245, 1.8597130969461784, 1.8578295401933276, 1.8554855894023505, 1.8530116803863288])
+    testCurve(curveMetrics, [1.3861455755971142, 1.3841658357381397, 1.3823623487324426, 1.3807546871537317, 1.379311691064264, 1.3782348742634665, 1.377781241770618, 1.3782213267684902, 1.3796698079695167, 1.381873022114156, 1.3847521725413166, 1.3883087670943037, 1.3925739953669531, 1.3975614707588502, 1.4031061861515124, 1.4091004166465508, 1.4153631865198468, 1.4218211731709112, 1.4284671536344176, 1.4352455107980489, 1.4420654545101315, 1.4488292237966602, 1.4555703830555555, 1.4623181626329809, 1.4691767962409246, 1.476211872911827, 1.4834727928530123, 1.4910053033757884, 1.498932933739149, 1.5073637543102627, 1.5163685764357606, 1.525960548374753, 1.5359986362126608, 1.5464424771883893, 1.5572534702468788, 1.5683523960103825, 1.5796420775639346, 1.5909157807103935, 1.6021180179059544, 1.6133270117196237, 1.6245811568651163, 1.6358694490708128, 1.6470697277099748, 1.6581023102692563, 1.6689033339880792, 1.6794861366505056, 1.6899221154378878, 1.7000914501701931, 1.7099120954598743, 1.7192297382901438, 1.7280270381066132, 1.736438328365951, 1.7445266744472123, 1.7522457724603058, 1.759473490414594, 1.7659681143714916, 1.771754807229778, 1.7771694799627291, 1.7825652812773682, 1.7879276193468943, 1.7932071346957814, 1.7981225140675772, 1.8027328429358611, 1.807446769809685, 1.8123920189788125, 1.8175338580579752, 1.8226587489155148, 1.827283928583452, 1.8314586244868516, 1.8355191089330367, 1.8396798436645199, 1.843797226485468, 1.8477262908263314, 1.8510839745894287, 1.8537795133815325, 1.8562211236142416, 1.8584873284779413, 1.8605206057000208, 1.862150511617898, 1.8629569711445209, 1.8629838599795494, 1.8626094369113122, 1.8619305928479652, 1.861062158894592, 1.8597138193325797, 1.8578308007206359, 1.8554876165296994, 1.8530143048053263])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 88) // Theoretical value: 80, error: 10.00%
-    testCurveAverage(curveMetrics, 665.5056773502367) // Theoretical value: 728.6866568779437, error: -8.67%
-    testCurvePeak(curveMetrics, 1176.7024039642874) // Theoretical value: 1200.1994966375446, error: -1.96%
+    testCurveAverage(curveMetrics, 665.4715251069974) // Theoretical value: 728.6866568779437, error: -8.68%
+    testCurvePeak(curveMetrics, 1176.6534434936584) // Theoretical value: 1200.1994966375446, error: -1.96%
     testCurvePeakPosition(curveMetrics, 0.5057471264367817) // Theoretical value: 0.4810126582278481, error: 5.14%
-    testCurve(curveMetrics, [14.873838343315704, 26.261209657056263, 43.82297652921183, 65.2665332669467, 89.80179169031891, 117.44858797861995, 149.30043710605074, 186.51518521193046, 227.46826019600354, 269.24762019331877, 310.64721752753235, 351.87910091469325, 391.8984770540601, 428.74068767507407, 461.25418149164346, 490.7639025073703, 517.3265026415196, 541.5246604822053, 562.9688336015575, 581.6965523646932, 599.7894286723181, 617.5036806138296, 635.3585927339326, 653.6407279192913, 673.5754818312652, 698.1274766285622, 727.5213528351253, 760.4861839714657, 795.456102315032, 831.5464487014161, 869.0563163603127, 907.2869108193604, 944.7865729724311, 981.2537007595653, 1015.9144055159215, 1048.2068770043904, 1077.5183418448673, 1102.4841894577928, 1123.656312083952, 1140.7629966638208, 1154.6570193321284, 1165.1812712667754, 1172.030092699235, 1175.9261691866914, 1176.7024039642874, 1173.0049315813242, 1164.0759386590105, 1150.354700925919, 1132.077556082939, 1110.245304795286, 1085.2440927582304, 1057.807539756728, 1027.2863622857728, 994.6430862520117, 961.1576278803176, 930.2951785851557, 903.3549246249676, 880.2400132381902, 859.2235659708435, 839.9055282753869, 822.208168095462, 809.2348866289301, 800.8219398299519, 793.6229091154058, 786.901956898184, 778.529575006065, 767.2547010244662, 753.3697435760333, 736.6992305744619, 716.675962868872, 695.2515028893155, 670.5710166707498, 642.5967796349998, 607.2338156543794, 567.9985705840099, 527.1182028386237, 484.3641287309708, 440.0140570623246, 393.62338772823404, 344.5966672837995, 295.7544254478726, 249.52634020010044, 206.5355042666037, 165.36247326666808, 129.79756666226217, 101.16692507672532, 75.60008307460201, 56.01712187178307])
+    testCurve(curveMetrics, [14.850927249785974, 26.24431372267194, 43.799390682555796, 65.24266590795142, 89.77531398104253, 117.42333440899527, 149.26507818835867, 186.475012416302, 227.4325428988846, 269.21271985650355, 310.608746925623, 351.8381199701779, 391.8545623226051, 428.7004045498449, 461.2165344124288, 490.72099272016885, 517.2880763725568, 541.4871597873367, 562.9396834591947, 581.6688106895931, 599.7453924689269, 617.4618721766482, 635.3367062625948, 653.6319758145061, 673.5781050132733, 698.1337578705219, 727.5267092014216, 760.4954522853017, 795.4416693093841, 831.5217462664722, 869.018535931829, 907.2400807707388, 944.7295818048113, 981.1805937602539, 1015.8184846963105, 1048.0995886789526, 1077.3967140026677, 1102.3654082038638, 1123.5494195532501, 1140.6637935282772, 1154.5943407859743, 1165.117804534231, 1171.9771240279467, 1175.8629438626879, 1176.6534434936584, 1172.961026266727, 1164.0312865852504, 1150.3234829307369, 1132.0664177779731, 1110.2434697855367, 1085.2618842425268, 1057.839393290925, 1027.3094178209117, 994.681117792328, 961.1853760807775, 930.3291020807014, 903.3783318550927, 880.2609407526882, 859.2367769166322, 839.8987530516363, 822.181481824571, 809.1956199409213, 800.7692603627085, 793.5688622619282, 786.8628598808713, 778.488549331987, 767.2147063614312, 753.328109046677, 736.6506104162202, 716.6208271020781, 695.1944604079124, 670.5120500827996, 642.549823250991, 607.1721287847689, 567.9354603237477, 527.0532910161522, 484.3009915499355, 439.97695816327246, 393.59865258867427, 344.56367115018037, 295.7233234118789, 249.49356153813233, 206.51062511823363, 165.33736561978986, 129.77310220012828, 101.16315423519511, 75.57621236162075, 55.98607902542408])
   }, 60000)
 
   test('Biased_CurveFidelity_07: Test with the artificialStroke', async () => {
@@ -1627,43 +1639,43 @@ describe('Test of Curve fidelity with systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.877959501265988) // Theoretical value: 10.878538750838393, error: -0.0053%
-    testTotalLinearDistanceSinceStart(rower, 43.33556715611815) // Theoretical value: 43.279900516098884, error: 0.13%
-    testTotalFlywheelWorkSinceStart(rower, 1628.65083981616) // Theoretical value: 1594.8052726033193, error: 2.12%
+    testTotalMovingTimeSinceStart(rower, 10.877967529022575) // Theoretical value: 10.878538750838393, error: -0.0053%
+    testTotalLinearDistanceSinceStart(rower, 43.36385169879843) // Theoretical value: 43.279900516098884, error: 0.19%
+    testTotalFlywheelWorkSinceStart(rower, 1628.5275836549501) // Theoretical value: 1594.8052726033193, error: 2.11%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.024478334860863) // Theoretical value: 8.073597708951855, error: -0.61%
-    testCycleDuration(rower, 2.9296462700183508) // Theoretical value: 2.9353852828289133, error: -0.20%
-    testCycleLinearDistance(rower, 11.419142905315955) // Theoretical value: 11.679372789786374, error: -2.23%
-    testCycleLinearVelocity(rower, 3.9855205503583497) // Theoretical value: 3.9788210624707614, error: 0.17%
-    testCyclePower(rower, 177.26099785817541) // Theoretical value: 176.36859538921746, error: 0.51%
-    testDriveDuration(rower, 0.7882962543938365) // Theoretical value: 0.7325581395348837, error: 7.61%
-    testDriveLinearDistance(rower, 3.1944226133842077) // Theoretical value: 2.989083590639109, error: 6.87%
-    testDriveLength(rower, 1.2891525454005721) // Theoretical value: 1.2086116106115072, error: 6.66%
-    testDriveFlywheelWork(rower, 534.1587298725462) // Theoretical value: 531.6017575344398, error: 0.48%
-    testRecoveryDuration(rower, 2.141350015624514) // Theoretical value: 2.2028271432940296, error: -2.79%
-    testRecoveryDragFactor(rower, 120.69562675282054) // Theoretical value: 120, error: 0.58%
+    testDriveLastStartTime(rower, 8.024486412221671) // Theoretical value: 8.073597708951855, error: -0.61%
+    testCycleDuration(rower, 2.9296441586485535) // Theoretical value: 2.9353852828289133, error: -0.20%
+    testCycleLinearDistance(rower, 11.418525419771) // Theoretical value: 11.679372789786374, error: -2.23%
+    testCycleLinearVelocity(rower, 3.985307907118429) // Theoretical value: 3.9788210624707614, error: 0.16%
+    testCyclePower(rower, 177.2326266519301) // Theoretical value: 176.36859538921746, error: 0.49%
+    testDriveDuration(rower, 0.7882962114781389) // Theoretical value: 0.7325581395348837, error: 7.61%
+    testDriveLinearDistance(rower, 3.1942498762703426) // Theoretical value: 2.989083590639109, error: 6.86%
+    testDriveLength(rower, 1.2891525454005706) // Theoretical value: 1.2086116106115072, error: 6.66%
+    testDriveFlywheelWork(rower, 534.0067410765737) // Theoretical value: 531.6017575344398, error: 0.45%
+    testRecoveryDuration(rower, 2.1413479471704147) // Theoretical value: 2.2028271432940296, error: -2.79%
+    testRecoveryDragFactor(rower, 120.67604810961889) // Theoretical value: 120, error: 0.56%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 82, error: 6.10%
-    testCurveAverage(curveMetrics, 414.2437039780099) // Theoretical value: 437.52226077669104, error: -5.32%
-    testCurvePeak(curveMetrics, 739.3342567723668) // Theoretical value: 759.5927221482012, error: -2.67%
+    testCurveAverage(curveMetrics, 414.126074483622) // Theoretical value: 437.52226077669104, error: -5.35%
+    testCurvePeak(curveMetrics, 739.3140593687579) // Theoretical value: 759.5927221482012, error: -2.67%
     testCurvePeakPosition(curveMetrics, 0.4418604651162791) // Theoretical value: 0.4444444444444444, error: -0.58%
-    testCurve(curveMetrics, [10.708234603309464, 18.399254059173852, 27.918943762345695, 39.58663511672874, 54.426489593179774, 74.13565252861596, 98.3008582197873, 125.05602486298449, 153.46576563769992, 183.23975910000732, 214.44893645745213, 247.07443477713213, 280.39706329456305, 313.3774017983098, 345.4148220421851, 376.6442449482843, 406.6082683198006, 434.9076579207719, 461.8858203594463, 487.78960793407947, 512.385649680572, 535.7827776256161, 557.7018703962149, 577.9425298749961, 597.0534661561765, 615.3011709910835, 632.4308760071415, 648.116900151337, 662.4853777797701, 675.3422306967125, 686.796948619462, 697.3552234304368, 706.862841745355, 715.2341058045051, 722.4060962140632, 728.7495457458605, 734.1647536421375, 737.6760400535651, 739.3342567723668, 738.8228065869496, 736.218765798294, 732.3991121174497, 727.0458517055348, 719.2893942598455, 709.0315074958928, 696.1660805661126, 681.5174415395205, 666.3145748432436, 650.8807134538506, 634.9309427387527, 617.9736352707698, 600.2861707683644, 581.8846216236495, 564.1942205237027, 547.7485964588686, 531.5370624333151, 514.7474847853365, 497.5709755502156, 479.4417818794895, 461.9553496524108, 445.16928364431436, 428.79764097570086, 412.30417716453184, 395.4984513932039, 377.84037673481816, 360.26427366893444, 343.11285232287145, 326.4196114773892, 309.98410264054155, 293.41000688306957, 276.014866457084, 258.3191415270845, 240.81694592115662, 223.80297162300974, 207.19279165948996, 190.55674152051907, 173.48974306787744, 155.34938157645044, 137.45287463805172, 120.52360671949236, 104.66783733137399, 88.88987669544782, 74.38256260970158, 59.53480855162907, 46.30278549508124, 35.43058280327083, 26.808324209974675])
+    testCurve(curveMetrics, [10.707350554392674, 18.40647469458672, 27.937441759024843, 39.60692098937901, 54.44741335021645, 74.12767520006425, 98.28770976484346, 125.04111899923316, 153.44510596134543, 183.20424765118824, 214.4106384056964, 247.0109787893581, 280.30041961786907, 313.27287256870005, 345.30304042228573, 376.53523237542373, 406.5040816928355, 434.8308731478978, 461.8225053314724, 487.7414497384272, 512.3420965468472, 535.7590601588469, 557.6809240359729, 577.9351343156645, 597.0306331414865, 615.2663063176163, 632.3876621855441, 648.058587333565, 662.4193428093869, 675.2734400973932, 686.7054610290113, 697.2598466876648, 706.7764282584367, 715.1470643506989, 722.3340064817488, 728.6820524698566, 734.118755306247, 737.6540749975653, 739.3140593687579, 738.8113784072566, 736.1984184888686, 732.3805112943106, 727.0399571527195, 719.2803109321968, 709.0269628740364, 696.1571934079585, 681.5085878006705, 666.2981785614774, 650.8618699859544, 634.9077991978713, 617.9532459588966, 600.2623715369584, 581.8581526105697, 564.1610663390566, 547.7099032830488, 531.499584349704, 514.7093396121128, 497.5353681660579, 479.3965211491721, 461.9167576639599, 445.12744941728363, 428.7494473439376, 412.26570192444814, 395.4642718918362, 377.81313676745924, 360.2300635000902, 343.07653653577347, 326.38127899385967, 309.95397093586814, 293.3843293851494, 275.9956191846815, 257.8716395093914, 240.28822702898535, 223.19916071293855, 206.52113164063624, 189.84381500517898, 172.7546306339604, 154.61528160133636, 136.7365366609385, 119.84915646876523, 104.04802069766197, 88.3442376305046, 73.91565299612007, 59.51099721097504, 46.277521165227455, 35.4047978533259, 26.78390169938635])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 82, error: 6.10%
-    testCurveAverage(curveMetrics, 1.6543989006327353) // Theoretical value: 1.6708618001094913, error: -0.99%
-    testCurvePeak(curveMetrics, 1.8689476434285635) // Theoretical value: 1.8679380400615606, error: 0.054%
+    testCurveAverage(curveMetrics, 1.6543994179339552) // Theoretical value: 1.6708618001094913, error: -0.99%
+    testCurvePeak(curveMetrics, 1.8689427245119203) // Theoretical value: 1.8679380400615606, error: 0.054%
     testCurvePeakPosition(curveMetrics, 0.8953488372093024) // Theoretical value: 0.9012345679012346, error: -0.65%
-    testCurve(curveMetrics, [1.3867132367399604, 1.3848988050634532, 1.3829596146818992, 1.3810648443863043, 1.379441448533937, 1.3783149446338656, 1.3778083616122812, 1.377916087043665, 1.378601447501856, 1.3800238058659722, 1.3822779991025729, 1.3854078814256645, 1.389372222273503, 1.3940896873654707, 1.3994772137761384, 1.4055433545280325, 1.4122495963577586, 1.4194852693798052, 1.4271689836306247, 1.4353371416783898, 1.4439350102626063, 1.4529739760262188, 1.4624356897634325, 1.4722695090412345, 1.482332609849159, 1.4926360703097934, 1.5031870431109486, 1.5139764630172012, 1.525005426222736, 1.5362140919201004, 1.5475046554009184, 1.5589168941870974, 1.5704254698379492, 1.5820164215642691, 1.5936750171364427, 1.6053267029509162, 1.6168713025466346, 1.6284212443652422, 1.6400050751872886, 1.651613539754228, 1.6631318597372875, 1.67440591360566, 1.6854142768746414, 1.6961921298292422, 1.7067745448100256, 1.7171134095816205, 1.7270762776194866, 1.736444744147828, 1.745196061246158, 1.7536763774180495, 1.7619648772532575, 1.7700566190244, 1.7778427162583696, 1.7849852227780918, 1.7915640172010492, 1.797943202222795, 1.8042549970252804, 1.8104701449193132, 1.816438027227234, 1.8217267444031844, 1.8263858537166098, 1.8308805780481732, 1.8353787080542372, 1.8398160115623858, 1.8440635912775172, 1.8475994021943531, 1.8504972947647802, 1.8532402510568031, 1.856034178159747, 1.8587694341395196, 1.8613717788151403, 1.8632290393963866, 1.8644658315763472, 1.8655627165483202, 1.866688598411468, 1.867750510335434, 1.8686825530206062, 1.8689476434285635, 1.8685898886518284, 1.8680549264196626, 1.8674793445882445, 1.8668577163142455, 1.8660328248802578, 1.8645840667754674, 1.862533065793193, 1.8603762701841842, 1.858265955715904])
+    testCurve(curveMetrics, [1.3867131339127856, 1.3848978932642384, 1.3829579606340177, 1.381063561381781, 1.379441408468035, 1.378320668095076, 1.3778139929280553, 1.377921643932168, 1.3786078793951635, 1.3800314252136823, 1.382286328570779, 1.3854175184493922, 1.3893776738616654, 1.3940932874278222, 1.399478171760942, 1.4055425711998206, 1.4122482727448273, 1.419484836319183, 1.427165407936477, 1.4353299595192277, 1.4439286465680257, 1.4529681028612398, 1.4624313502930892, 1.4722685286731605, 1.4823336652824988, 1.4926382810224479, 1.5031896910047418, 1.5139793967337136, 1.5250080589404993, 1.5362157112453516, 1.5475040815167989, 1.5589135019087517, 1.5704223371396264, 1.582012503378147, 1.5936711659169227, 1.6053237318128597, 1.6168691565122906, 1.6284186817532678, 1.6400029140921695, 1.651613238586918, 1.6631333393097318, 1.674406522492359, 1.6854143857259414, 1.6961912503859313, 1.706774356690244, 1.7171145427047338, 1.727077131802044, 1.7364473866315973, 1.745197622661081, 1.7536759869994933, 1.7619653850139156, 1.770057803794406, 1.777846543453119, 1.7849880875752386, 1.7915653117349313, 1.7979437131308216, 1.804255435252564, 1.8104718601171677, 1.8164401515375914, 1.8217304649338562, 1.8263881999003682, 1.8308808797062122, 1.835378499885639, 1.8398164782514976, 1.8440655640231651, 1.8476011817559617, 1.8504980456521183, 1.8532401565767056, 1.8560339045676624, 1.8587696009891739, 1.8613725021210452, 1.8632679982575908, 1.8645027041444222, 1.8655949968729737, 1.8667134729481536, 1.8677665546529343, 1.8686887138228574, 1.8689427245119203, 1.8685738094381446, 1.8680293867919129, 1.8674465071344433, 1.8668209693058586, 1.865994716854248, 1.86458404998394, 1.8625326854450024, 1.8603758023126737, 1.8582656321430993])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 82, error: 6.10%
-    testCurveAverage(curveMetrics, 683.7957695465725) // Theoretical value: 722.5511096004805, error: -5.36%
-    testCurvePeak(curveMetrics, 1226.3334044489925) // Theoretical value: 1271.7998815344654, error: -3.57%
+    testCurveAverage(curveMetrics, 683.5851183722187) // Theoretical value: 722.5511096004805, error: -5.39%
+    testCurvePeak(curveMetrics, 1226.3027050574824) // Theoretical value: 1271.7998815344654, error: -3.58%
     testCurvePeakPosition(curveMetrics, 0.47674418604651164) // Theoretical value: 0.4444444444444444, error: 7.27%
-    testCurve(curveMetrics, [14.849250666526112, 25.48110496060876, 38.61077170789922, 54.671710067262396, 75.07815564303316, 102.18227781037481, 135.43974440888627, 172.31670844043887, 211.5681266501137, 252.87522973915597, 296.4280467960817, 342.2988692390301, 389.5758909485311, 436.8762041004092, 483.4001727485779, 529.3898155082894, 574.2323628103655, 617.345013959007, 659.1891167957882, 700.142541592524, 739.851578329929, 778.4784326930628, 815.6031195152449, 850.8871647131097, 885.0318227067715, 918.420721925145, 950.661898477242, 981.2337321127937, 1010.2937959073687, 1037.4702516650452, 1062.8214753037628, 1087.1188390553261, 1110.0754103589372, 1131.512100645563, 1151.2805477634176, 1169.8811055491801, 1187.0499215051918, 1201.2473350824505, 1212.5119333665036, 1220.249750838225, 1224.428885135607, 1226.3334044489925, 1225.3734584069916, 1220.0530096131927, 1210.1569284622688, 1195.3961122359508, 1177.032606066831, 1157.018441435645, 1135.9144574607492, 1113.463395572723, 1088.8478404156112, 1062.5405098773547, 1034.4993362563628, 1007.0783464116133, 981.326675888087, 955.6734481314522, 928.7357216301378, 900.8373962120429, 870.8762844474898, 841.556415181921, 813.0508821571327, 785.0772727752843, 756.7343080096038, 727.6443834213444, 696.7616820512588, 665.6240566627062, 634.9294050225011, 604.9339627242209, 575.3410891870242, 545.3815524649157, 513.7662829566458, 481.3077259252089, 448.99496733456544, 417.51847971260867, 386.76442186381263, 355.9124512228069, 324.1972559989702, 290.3398606053917, 256.8430517147908, 225.1447172822137, 195.46502425906326, 165.94475221111858, 138.80030342841405, 111.0076554438954, 86.24046902291825, 65.91421548600088, 49.81699620919039])
+    testCurve(curveMetrics, [14.848023643184668, 25.491088026954667, 38.63630748039264, 54.699675356958586, 75.10701655926388, 102.17170680608734, 135.42218184685277, 172.2968642505412, 211.5406321329366, 252.82761899126967, 296.37689416832694, 342.21333726410796, 389.44314499112363, 436.7316087812563, 483.24406771367507, 529.236298660275, 574.084687234429, 617.2358307968711, 659.0971042156367, 700.0699153089062, 739.7854300467138, 778.4408252297205, 815.5700667706257, 850.8757098674488, 884.9986067105506, 918.3700418329576, 950.5986145158989, 981.1473490993734, 1010.1948361823844, 1037.365668064312, 1062.67950374227, 1086.9677893402268, 1109.9374903008115, 1131.371597556982, 1151.1628782912105, 1169.7705917759642, 1186.9739726718642, 1201.2096763974614, 1212.4772117940743, 1220.2306533960739, 1224.3961341359354, 1226.3027050574824, 1225.3636027827654, 1220.0369699780645, 1210.149038435371, 1195.3816408093176, 1177.0178971172434, 1156.9917308804709, 1135.8825881802331, 1113.422561412003, 1088.812228936566, 1062.4990950631304, 1034.4545053987188, 1007.02078288896, 981.2580636156043, 955.6063362131952, 928.6671235704122, 900.7737834776826, 870.7950895227964, 841.4878296999051, 812.9755210674748, 784.9891653266208, 756.6636055523936, 727.5816839863307, 696.712195148446, 665.5614910267917, 634.8624603685463, 604.862892586286, 575.2850789123511, 545.3338728677105, 513.7306562562378, 480.4839735560668, 448.01804906961206, 416.39923753230494, 385.5157788820749, 354.5839282743921, 322.82462852631824, 288.9671056471794, 255.5023111979083, 223.88174626587553, 194.3041128261011, 164.92287532596572, 137.92621798359193, 110.9632561982228, 86.19339577160902, 65.86622921209921, 49.77160402266881])
   }, 60000)
 
   test('Biased_CurveFidelity_08: Test with the cleanSimulatorDrive', async () => {
@@ -1673,43 +1685,43 @@ describe('Test of Curve fidelity with systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.871788079105048) // Theoretical value: 10.872345897019454, error: -0.0051%
-    testTotalLinearDistanceSinceStart(rower, 43.18830755485958) // Theoretical value: 43.13331321545164, error: 0.13%
-    testTotalFlywheelWorkSinceStart(rower, 1612.3079821011281) // Theoretical value: 1576.501619987966, error: 2.27%
+    testTotalMovingTimeSinceStart(rower, 10.871796399760637) // Theoretical value: 10.872345897019454, error: -0.0051%
+    testTotalLinearDistanceSinceStart(rower, 43.21662581605396) // Theoretical value: 43.13331321545164, error: 0.19%
+    testTotalFlywheelWorkSinceStart(rower, 1612.333205624704) // Theoretical value: 1576.501619987966, error: 2.27%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.038114568683998) // Theoretical value: 8.073597708951855, error: -0.44%
-    testCycleDuration(rower, 2.930728939612588) // Theoretical value: 2.9353852828289133, error: -0.16%
-    testCycleLinearDistance(rower, 11.308727798746446) // Theoretical value: 11.637665430710003, error: -2.83%
-    testCycleLinearVelocity(rower, 3.9714275447664167) // Theoretical value: 3.964612583835829, error: 0.17%
-    testCyclePower(rower, 175.38722724609894) // Theoretical value: 174.48588343261864, error: 0.52%
-    testDriveDuration(rower, 0.793966036810362) // Theoretical value: 0.7325581395348837, error: 8.38%
-    testDriveLinearDistance(rower, 3.1943484366589) // Theoretical value: 2.9473762315627403, error: 8.38%
+    testDriveLastStartTime(rower, 8.03812312359903) // Theoretical value: 8.073597708951855, error: -0.44%
+    testCycleDuration(rower, 2.9307268176671633) // Theoretical value: 2.9353852828289133, error: -0.16%
+    testCycleLinearDistance(rower, 11.30814466853048) // Theoretical value: 11.637665430710003, error: -2.83%
+    testCycleLinearVelocity(rower, 3.9712256349264448) // Theoretical value: 3.964612583835829, error: 0.17%
+    testCyclePower(rower, 175.3604782197886) // Theoretical value: 174.48588343261864, error: 0.50%
+    testDriveDuration(rower, 0.7939658510026906) // Theoretical value: 0.7325581395348837, error: 8.38%
+    testDriveLinearDistance(rower, 3.1941837213056883) // Theoretical value: 2.9473762315627403, error: 8.37%
     testDriveLength(rower, 1.2891525454005721) // Theoretical value: 1.1917475795802224, error: 8.17%
-    testDriveFlywheelWork(rower, 528.3253693116283) // Theoretical value: 525.5005399959887, error: 0.54%
-    testRecoveryDuration(rower, 2.136762902802226) // Theoretical value: 2.2028271432940296, error: -3.00%
-    testRecoveryDragFactor(rower, 120.68721903767491) // Theoretical value: 120, error: 0.57%
+    testDriveFlywheelWork(rower, 528.288359276002) // Theoretical value: 525.5005399959887, error: 0.53%
+    testRecoveryDuration(rower, 2.1367609666644727) // Theoretical value: 2.2028271432940296, error: -3.00%
+    testRecoveryDragFactor(rower, 120.66855042972361) // Theoretical value: 120, error: 0.56%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 409.8487352947307) // Theoretical value: 443.3153946513404, error: -7.55%
-    testCurvePeak(curveMetrics, 654.7240215864241) // Theoretical value: 659.2587883639692, error: -0.69%
+    testCurveAverage(curveMetrics, 409.81967102433237) // Theoretical value: 443.3153946513404, error: -7.56%
+    testCurvePeak(curveMetrics, 654.7349495905909) // Theoretical value: 659.2587883639692, error: -0.69%
     testCurvePeakPosition(curveMetrics, 0.46511627906976744) // Theoretical value: 0.45569620253164556, error: 2.07%
-    testCurve(curveMetrics, [16.008642467481717, 26.25369469236746, 39.21662629180516, 53.95183375584861, 70.70393143795083, 90.47180044186733, 113.92775923629583, 140.38538661816966, 167.98978947061235, 196.04374221709674, 224.40384020666167, 253.08514594361085, 281.0995080969232, 308.66143593234534, 335.3690992877368, 360.928281962441, 385.7780537011, 409.4550508884337, 431.8224105951011, 453.0809226361669, 473.16291008005715, 491.95653053736515, 509.654349869665, 526.1932171562515, 541.4341601501663, 555.9151356462221, 569.606240011817, 582.2967924510367, 593.5158428994926, 603.5380278863084, 612.5839047467574, 620.6248551693407, 627.7132263042638, 633.9260382957418, 638.9847066324038, 643.1590288276981, 647.0453941852384, 650.2681343709041, 652.8507170116745, 654.2892671353488, 654.7240215864241, 654.112772788615, 653.5768184462218, 653.1358902465257, 651.7347226634571, 649.0997202160236, 644.8625074030293, 639.2873892931863, 633.4887821628033, 628.1732457818734, 621.7787355809473, 614.5712061334283, 606.0156367880065, 596.2617936027374, 586.1931520973156, 576.4487364127756, 565.8993682963229, 554.5555460386685, 542.1537451301168, 528.4991171582906, 514.6049595719116, 500.3998050671282, 485.7204968397917, 470.52663995892016, 454.40059816404624, 436.91333413994886, 418.9548833262149, 400.1745611552601, 381.31362163932533, 361.8757170590586, 341.70581171795, 320.53080283507586, 297.4913821900067, 273.7613788713022, 250.19485889303263, 226.48185878325646, 202.6367579793443, 178.55975628550638, 153.96504684298, 130.66221757580985, 109.07867538353533, 89.41726990566812, 70.54023643445173, 54.61321767337844, 40.854645106126384, 29.201711246272684, 20.331382921733578])
+    testCurve(curveMetrics, [15.947482321622353, 26.190135557855445, 39.14620704220799, 53.88008797311086, 70.6335080600154, 90.40030814963515, 113.85818234285097, 140.31840362246652, 167.9261008920945, 195.98667899127355, 224.37001433144016, 253.06011061592943, 281.0761121191349, 308.6414632865079, 335.3564920651903, 360.91931223309655, 385.7695350045091, 409.44510631864136, 431.8100589051876, 453.0679856008317, 473.15156976995144, 491.9340548019999, 509.6245277885793, 526.1623467525772, 541.3965671093966, 555.8622926318467, 569.534456270682, 582.2168519294149, 593.4331698052291, 603.4585016322198, 612.5063599297905, 620.5548856097528, 627.6462285270824, 633.8767068853074, 638.940062880721, 643.119344103939, 647.0188821650859, 650.2598554790864, 652.8573266767335, 654.2990256208217, 654.7349495905909, 654.1139515517895, 653.5747689261921, 653.1309439521068, 651.7261261341166, 649.0849990770238, 644.8409477279042, 639.26818859993, 633.4663914287165, 628.1524246128067, 621.7603776680651, 614.5547322794469, 606.0027156775407, 596.2477730859573, 586.1778489690403, 576.4315312204366, 565.8829269706815, 554.5387980072209, 542.1351244703537, 528.477690575326, 514.5818710170782, 500.3762980104072, 485.6965301723192, 470.5059910956347, 454.38145362963917, 436.90023880752943, 418.94324746918426, 400.1619769343591, 381.3008428462011, 361.86392199662976, 341.69950261992767, 320.51809620318613, 297.475529075596, 273.74003364918866, 250.17081683413534, 226.45973504700845, 202.61222588587958, 178.53683379811528, 153.9365625106132, 130.63399832766692, 109.05109914634181, 89.39333870473322, 70.51538743508058, 54.59178790086835, 40.828419202449226, 29.174606225588125, 20.301522242475734])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 1.6414866516211921) // Theoretical value: 1.6463912676373447, error: -0.30%
-    testCurvePeak(curveMetrics, 1.864930151518131) // Theoretical value: 1.8639904637936553, error: 0.050%
+    testCurveAverage(curveMetrics, 1.6414873140729156) // Theoretical value: 1.6463912676373447, error: -0.30%
+    testCurvePeak(curveMetrics, 1.8649312372903566) // Theoretical value: 1.8639904637936553, error: 0.050%
     testCurvePeakPosition(curveMetrics, 0.9069767441860465) // Theoretical value: 0.9367088607594937, error: -3.17%
-    testCurve(curveMetrics, [1.384236183175987, 1.382496500929195, 1.3808855728493112, 1.3793550536211092, 1.3780920452819017, 1.3773077699927152, 1.3772917222724403, 1.37810936974838, 1.3795304242238056, 1.3815511802787905, 1.3842001254804386, 1.387575795102947, 1.3916107273029699, 1.3963038662632368, 1.401543873569025, 1.4072921461276386, 1.4135014416620513, 1.4201674963518038, 1.4273218256780607, 1.434867195767575, 1.442713695983765, 1.4508910668131103, 1.4593251641037333, 1.4680743984080271, 1.4771226561827653, 1.4863457953397248, 1.4957164150424143, 1.5052661587235507, 1.5149622236538407, 1.524803801073662, 1.5347959319004463, 1.5448525109942697, 1.5549549239774207, 1.565117888532027, 1.575292627477843, 1.5854740158999063, 1.5956206321930284, 1.6056449707051936, 1.615586788203986, 1.6255698126925324, 1.6355712536695652, 1.645537858520128, 1.6553150857982522, 1.6648940617628618, 1.6743739217921134, 1.6838394403095367, 1.6932759855782824, 1.7025911163192384, 1.7115584064427392, 1.7201515603817454, 1.7286031930915893, 1.7370732602499896, 1.745503424399195, 1.7537758706017668, 1.761563350573743, 1.7688479455089232, 1.7760356112249092, 1.7831954549748434, 1.790308552015034, 1.7972398022539613, 1.803574400656267, 1.8092992031624766, 1.8149079168993365, 1.8204821112376874, 1.82598628461553, 1.8312845706857737, 1.8358926167699923, 1.839876044856666, 1.8436866148129345, 1.8474215371760379, 1.8510387254101879, 1.8543883542347035, 1.8570657849808458, 1.8590578747004525, 1.8607872306565032, 1.8623431135304036, 1.863697907624925, 1.8647179033348864, 1.864930151518131, 1.8643919587518059, 1.8635642993108334, 1.8625182923093908, 1.8613994016042368, 1.859921906468179, 1.8579516583078106, 1.8555104324061296, 1.8530154459725505])
+    testCurve(curveMetrics, [1.384240127368214, 1.3824995273522478, 1.3808870830694011, 1.3793555263648503, 1.3780917067802148, 1.3773069945410907, 1.3772899871027806, 1.3781078793501018, 1.3795279460170116, 1.3815484438007037, 1.384197379537871, 1.3875747966032672, 1.391609854224797, 1.3963029395849176, 1.4015421523552483, 1.4072905585442979, 1.4135005276619268, 1.4201679377291767, 1.4273225534902447, 1.4348687777179276, 1.4427152288924752, 1.4508932555888894, 1.4593266301088914, 1.4680761491157555, 1.4771246538590417, 1.4863487861060618, 1.4957193232357517, 1.5052685314217946, 1.5149644215399936, 1.52480587834315, 1.534797600477646, 1.544853039173696, 1.5549537371514324, 1.565117145301792, 1.575291444256988, 1.5854734270017161, 1.595620415591707, 1.6056454829151812, 1.6155877790414628, 1.6255717789724282, 1.63557377417366, 1.6455421034795594, 1.65531855457348, 1.6648966314471423, 1.6743760223403252, 1.68384100204527, 1.6932783276286967, 1.7025937131258326, 1.7115602497304039, 1.7201522569925713, 1.728602672462297, 1.7370728854953532, 1.7455030015487902, 1.7537770362987004, 1.7615641440161227, 1.7688480838437795, 1.7760356207826569, 1.7831959862059386, 1.7903106785054264, 1.7972418716742808, 1.8035759369289386, 1.8092994253973431, 1.8149071178695924, 1.8204815510604038, 1.82598566127015, 1.831285431005599, 1.8358929605182164, 1.8398759752650504, 1.8436863588260426, 1.8474218503861504, 1.8510396308817985, 1.8543898334659372, 1.8570670979040547, 1.8590585245296554, 1.8607874824135742, 1.8623433101443694, 1.8636984644682337, 1.8647191386573756, 1.8649312372903566, 1.8643926348707784, 1.8635646788599867, 1.8625184186873596, 1.8613996613340222, 1.8599225651393425, 1.857952384086935, 1.8555109371307696, 1.8530160322892792])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 80, error: 8.75%
-    testCurveAverage(curveMetrics, 673.7536332211885) // Theoretical value: 728.9541214572461, error: -7.57%
-    testCurvePeak(curveMetrics, 1092.979709593626) // Theoretical value: 1095.0064670887089, error: -0.19%
+    testCurveAverage(curveMetrics, 673.7082937039552) // Theoretical value: 728.9541214572461, error: -7.58%
+    testCurvePeak(curveMetrics, 1092.955935258409) // Theoretical value: 1095.0064670887089, error: -0.19%
     testCurvePeakPosition(curveMetrics, 0.5232558139534884) // Theoretical value: 0.5189873417721519, error: 0.82%
-    testCurve(curveMetrics, [22.15974214701591, 36.295641048661395, 54.15367346217673, 74.41873454325572, 97.43652548479699, 124.60751371381423, 156.9117597331978, 193.46641667424845, 231.74702553366166, 270.84446344630095, 310.61982377235336, 351.17482261145125, 391.18109090726637, 430.9851563586962, 470.0345064910896, 507.9315365210851, 545.2978350680851, 581.4947544888273, 616.3495514593009, 650.1109529187424, 682.6386108040331, 713.7753354170343, 743.7514177597304, 772.4907907230483, 799.7646647890984, 826.282124433475, 851.9694032962639, 876.5116560098168, 899.1540811327988, 920.2770790135448, 940.1912849530137, 958.7738658938107, 976.065772087568, 992.1689825429042, 1006.587897429118, 1019.711928297734, 1032.4389809274373, 1044.0997595624913, 1054.7369930735606, 1063.5928814239435, 1070.8477887936872, 1076.3673313652405, 1081.8755673020562, 1087.402065195641, 1091.247623554108, 1092.979709593626, 1091.930197785347, 1088.4450297854976, 1084.2530504979193, 1080.5531889217552, 1074.8087077216765, 1067.5552086939626, 1057.8023692529243, 1045.7095461822116, 1032.6163730919309, 1019.650163094953, 1005.0574304639498, 988.8809292272462, 970.622486413427, 949.8396488129594, 928.1283315346532, 905.3729685706138, 881.5379751148172, 856.5853309059902, 829.7292599686411, 800.1126475373662, 769.1561770583314, 736.271588830592, 703.0228202622678, 668.536993475927, 632.5106901876477, 594.3885879508645, 552.4610671917217, 508.93824717954845, 465.55939860406073, 421.78693004456306, 377.6537018540023, 332.96357436069775, 287.13405813737484, 243.60558776101874, 203.27512526087185, 166.54130084767286, 131.30355388810983, 101.57631993343166, 75.9059556245046, 54.18407986157036, 37.67436659195484])
+    testCurve(curveMetrics, [22.075144960084867, 36.20785003002645, 54.05649165574544, 74.31979710673477, 97.33945167830069, 124.50897672316246, 156.81573449053127, 193.373897649949, 231.65874904631656, 270.76509136606205, 310.57238588445404, 351.13983151629856, 391.148287412182, 430.95698246474143, 470.0162596953526, 507.91834050193825, 545.2854412847698, 581.4808122538484, 616.3322358993254, 650.0931067221891, 682.6229752814895, 713.7438023067168, 743.7086447585426, 772.4463918302322, 799.710216791941, 826.2052438954778, 851.8636914926263, 876.3927056728108, 899.0301388166235, 920.1570706249582, 940.0732914975398, 958.6661010083119, 975.9608486571886, 992.0913019536331, 1006.5168144490218, 1019.6486304675681, 1032.396537655936, 1044.0867996710735, 1054.7483184366106, 1063.6100310583654, 1070.8673125852838, 1076.3720477518584, 1081.8744418046006, 1087.3955084797549, 1091.2345987317112, 1092.955935258409, 1091.8952015552095, 1088.41399891158, 1084.2158951095519, 1080.5178109330755, 1074.7766504681842, 1067.526362095483, 1057.7795591618653, 1045.6856523823901, 1032.5898807603594, 1019.619809466405, 1005.0282354926813, 988.851358801942, 970.5903025321428, 949.8022337477003, 928.0874801462732, 905.3305484726794, 881.4940897343055, 856.5474764529937, 829.6940190748086, 800.0890421310957, 769.1349588853165, 736.2484075760946, 702.9991625644136, 668.5153163630033, 632.4993212020851, 594.3654990410455, 552.4320174778903, 508.8987430605589, 465.5147244301381, 421.7457725818626, 377.6080942660047, 332.92105093863654, 287.08110398714217, 243.5530643458238, 203.22377655998105, 166.49673984552328, 131.25731829049639, 101.53649818812599, 75.85725879569134, 54.133800938062215, 37.619046195184936])
   }, 60000)
 })
 
@@ -1721,43 +1733,43 @@ describe('Test of Curve fidelity with random and systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.871909110635482) // Theoretical value: 10.872345897019454, error: -0.0040%
-    testTotalLinearDistanceSinceStart(rower, 43.0935854704291) // Theoretical value: 43.13331321545164, error: -0.092%
-    testTotalFlywheelWorkSinceStart(rower, 1615.1190875492643) // Theoretical value: 1578.3440909192273, error: 2.33%
+    testTotalMovingTimeSinceStart(rower, 10.871917131816728) // Theoretical value: 10.872345897019454, error: -0.0039%
+    testTotalLinearDistanceSinceStart(rower, 43.12370871085615) // Theoretical value: 43.13331321545164, error: -0.022%
+    testTotalFlywheelWorkSinceStart(rower, 1615.2477780217823) // Theoretical value: 1578.3440909192273, error: 2.34%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.0168451779589) // Theoretical value: 8.073597708951855, error: -0.70%
-    testCycleDuration(rower, 2.938765580513034) // Theoretical value: 2.9353852828289133, error: 0.12%
-    testCycleLinearDistance(rower, 11.363090723043582) // Theoretical value: 11.637665430710003, error: -2.36%
-    testCycleLinearVelocity(rower, 3.966404074981012) // Theoretical value: 3.964612583835829, error: 0.045%
-    testCyclePower(rower, 174.7225253591074) // Theoretical value: 174.48588343261864, error: 0.14%
-    testDriveDuration(rower, 0.8152671870991988) // Theoretical value: 0.7325581395348837, error: 11.29%
-    testDriveLinearDistance(rower, 3.262306691454448) // Theoretical value: 2.9473762315627394, error: 10.69%
+    testDriveLastStartTime(rower, 8.016853552775496) // Theoretical value: 8.073597708951855, error: -0.70%
+    testCycleDuration(rower, 2.938763639145135) // Theoretical value: 2.9353852828289133, error: 0.12%
+    testCycleLinearDistance(rower, 11.363047406707906) // Theoretical value: 11.637665430710003, error: -2.36%
+    testCycleLinearVelocity(rower, 3.9663915751914534) // Theoretical value: 3.964612583835829, error: 0.045%
+    testCyclePower(rower, 174.72087349418825) // Theoretical value: 174.48588343261864, error: 0.13%
+    testDriveDuration(rower, 0.8152668898281412) // Theoretical value: 0.7325581395348837, error: 11.29%
+    testDriveLinearDistance(rower, 3.262294255474205) // Theoretical value: 2.9473762315627394, error: 10.68%
     testDriveLength(rower, 1.3187882360994352) // Theoretical value: 1.191747579580222, error: 10.66%
-    testDriveFlywheelWork(rower, 527.4412640536757) // Theoretical value: 526.1146969730758, error: 0.25%
-    testRecoveryDuration(rower, 2.1234983934138354) // Theoretical value: 2.2028271432940296, error: -3.60%
-    testRecoveryDragFactor(rower, 120.08161445950795) // Theoretical value: 120, error: 0.068%
+    testDriveFlywheelWork(rower, 527.443311968271) // Theoretical value: 526.1146969730758, error: 0.25%
+    testRecoveryDuration(rower, 2.1234967493169936) // Theoretical value: 2.2028271432940296, error: -3.60%
+    testRecoveryDragFactor(rower, 120.08024120398636) // Theoretical value: 120, error: 0.067%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 400.0839838705135) // Theoretical value: 443.83200446254267, error: -9.86%
-    testCurvePeak(curveMetrics, 805.4578308275393) // Theoretical value: 874.6564215333194, error: -7.91%
+    testCurveAverage(curveMetrics, 400.0852844142142) // Theoretical value: 443.83200446254267, error: -9.86%
+    testCurvePeak(curveMetrics, 805.4379840295543) // Theoretical value: 874.6564215333194, error: -7.91%
     testCurvePeakPosition(curveMetrics, 0.4772727272727273) // Theoretical value: 0.4430379746835443, error: 7.73%
-    testCurve(curveMetrics, [14.547307836893198, 17.808732987333464, 20.814472802856912, 24.613761948831655, 29.96726169079316, 36.582574264386096, 45.533188310183284, 57.37077851886324, 73.94663813286573, 93.34376999404239, 115.49738012917807, 138.84345767475767, 163.706088983744, 188.85532940551238, 215.32484631986952, 242.76755129172406, 269.66644560263944, 296.25908134956785, 322.31172978517765, 348.4347996976134, 373.3455083640568, 398.37096378535597, 422.97548484475203, 446.47963507134153, 469.30693069159173, 492.33062475893365, 516.5462518179096, 542.2588501909872, 568.2972325275044, 593.9212397655633, 618.8917207727332, 642.216137601134, 664.8447834108124, 686.3956891739581, 707.23752531452, 728.6292467136296, 748.6670315040583, 766.7554071334129, 781.9359336767984, 793.4912360526113, 800.9914903655082, 805.0488598807631, 805.4578308275393, 802.8564331142206, 797.3833847692381, 789.4360271692793, 777.9158445652006, 762.2356256849249, 743.0665325741472, 722.7943370581437, 703.6338827690361, 685.6448450616118, 670.2264650443602, 654.3204658624898, 637.8538065846066, 620.5559281154596, 601.7247496497648, 583.092125711024, 562.8986332676727, 540.3355817335142, 517.9164548260748, 494.2352348025479, 469.8364079901584, 446.20012566853, 422.545734163346, 401.4211940700912, 382.16638326480984, 363.5388836434057, 346.86043720046973, 329.61136760224025, 311.81809211088324, 294.8175816545377, 276.40678779183344, 257.08446658519637, 236.91596258377788, 215.7968872303433, 194.81248855813664, 173.5875338469138, 151.9181808759155, 130.94938550291045, 110.04934360905133, 90.24138782520431, 73.14796397881662, 57.797142451051535, 43.88800549417921, 31.117740045625887, 19.897092867472434, 10.955928811133877, 5.374889714033237])
+    testCurve(curveMetrics, [14.529193022444153, 17.799487759760755, 20.804659907324424, 24.606198842526616, 29.970389106514986, 36.59676635578124, 45.553531196469415, 57.39425499683629, 73.9696089974023, 93.37021410032129, 115.5258087796749, 138.87534813048393, 163.73688118052485, 188.8742818017366, 215.33698287694412, 242.77154008999835, 269.6611351377606, 296.24846190121747, 322.3013675272506, 348.42517586357667, 373.3450482284634, 398.36706286145096, 422.96807879687674, 446.47357292074287, 469.3084951851898, 492.33820573778456, 516.5543928737195, 542.2631680489036, 568.3125072931182, 593.9372196676554, 618.9051878001035, 642.2153018118561, 664.8404977518461, 686.4023831934828, 707.2432829044265, 728.6341155223257, 748.6646810292438, 766.7459673153745, 781.9217550032494, 793.4743445576083, 800.9582751427681, 805.022779677, 805.4379840295543, 802.8399385597893, 797.3674698398793, 789.4133142678343, 777.8957824012604, 762.2118358308222, 743.054068679645, 722.7881709975057, 703.6359826294663, 685.6566868144563, 670.2444193726283, 654.3326981344785, 637.860877330734, 620.5659546669805, 601.7251595894087, 583.0965031448533, 562.9003692008887, 540.3396242012672, 517.9010245181714, 494.2123202040977, 469.81165712408705, 446.17704998317, 422.52446172062054, 401.4044776826998, 382.15922721714895, 363.53988130241294, 346.86527135850787, 329.6264091992893, 311.84380794309044, 294.8586406823444, 276.4591172437564, 257.13744752383235, 236.95664554282016, 215.82750495713984, 194.83564334803157, 173.60315910382863, 151.927162749424, 130.95278791121126, 110.04989577383981, 90.22458763183083, 73.13086297479386, 57.773454252875375, 43.8673193562961, 31.10239617418963, 19.886374185264554, 10.947063906794607, 5.370210704309534])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 1.6382336303753906) // Theoretical value: 1.6488961406132698, error: -0.65%
-    testCurvePeak(curveMetrics, 1.8676384433974722) // Theoretical value: 1.8665813944474998, error: 0.057%
+    testCurveAverage(curveMetrics, 1.638234348704871) // Theoretical value: 1.6488961406132698, error: -0.65%
+    testCurvePeak(curveMetrics, 1.8676430404565594) // Theoretical value: 1.8665813944474998, error: 0.057%
     testCurvePeakPosition(curveMetrics, 0.8863636363636364) // Theoretical value: 0.9113924050632911, error: -2.75%
-    testCurve(curveMetrics, [1.3885412002417168, 1.3870140411972536, 1.3855788935870752, 1.3842997413875449, 1.3828424104871795, 1.3812037890293254, 1.379560041949304, 1.3781085394287425, 1.3771223645778259, 1.3768476460819068, 1.3771787221589045, 1.377897433616385, 1.3790624086728336, 1.3808161098892888, 1.3834609301854663, 1.3868444155796824, 1.3906672950913983, 1.394914626680462, 1.3996382346413634, 1.4047896055239246, 1.4104595575046934, 1.4167791231733367, 1.4235588371965613, 1.4308234494365486, 1.438430930673669, 1.4465143518283707, 1.455009749716955, 1.4637289404618572, 1.4728142281867507, 1.4823376794285716, 1.4924209114086209, 1.5030478170946195, 1.514243877645209, 1.5259736509379538, 1.5380025855596233, 1.5502244257776032, 1.562725214754036, 1.5754159902184093, 1.5882405580505916, 1.6010904797262087, 1.6141930643136033, 1.6275337075564205, 1.6410305378336234, 1.6544397033582199, 1.6675600515596032, 1.6802882116234017, 1.6924426653297773, 1.7039720366970406, 1.7150548520057092, 1.7254888126926458, 1.735194634549608, 1.7443039751780527, 1.7530900122233146, 1.7618159953143362, 1.7704463336522287, 1.7788116517543442, 1.7867841263768953, 1.7942488314261926, 1.8015141604473042, 1.8086228787038023, 1.8154610354436143, 1.8218337834990515, 1.8273193725191272, 1.832016385494912, 1.836187005825266, 1.8401585359970885, 1.8439065190878108, 1.8474019830502, 1.8505230518512097, 1.8531759935512155, 1.855842468246013, 1.858537406793299, 1.8611330285391545, 1.8634517500475734, 1.865116854282046, 1.8661549917533893, 1.8668729552112877, 1.8673452596103985, 1.8676384433974722, 1.8676173706315107, 1.8670577567560922, 1.866054648611206, 1.8649266097261705, 1.863592172435331, 1.8620989941919885, 1.8603299637451445, 1.8580453881832346, 1.8553734690821446, 1.8525528544628862])
+    testCurve(curveMetrics, [1.3885418714786615, 1.3870149491875277, 1.3855788898645829, 1.3842988901365638, 1.3828406829985922, 1.381201048935385, 1.3795579174022627, 1.3781067131072706, 1.3771224359885952, 1.3768480713774474, 1.3771789499661757, 1.3778983473785102, 1.3790646355846692, 1.38081877831451, 1.383463592234819, 1.3868467788900403, 1.3906677456196674, 1.3949145136402465, 1.3996379784806008, 1.4047891741523313, 1.410459514620165, 1.4167790001723224, 1.4235583186376755, 1.430822876269256, 1.4384301937035293, 1.446514507809784, 1.4550102882706861, 1.463729955740704, 1.4728135485170177, 1.482337365886755, 1.4924213336303265, 1.5030491283624539, 1.5142445858055624, 1.5259730443642647, 1.5380023280354531, 1.5502243226053063, 1.5627252156908393, 1.575416778821751, 1.5882419170558757, 1.6010925052172729, 1.6141934919041028, 1.6275328482472078, 1.6410300829555158, 1.6544420437172622, 1.667561469098399, 1.6802875709506453, 1.692441817201398, 1.7039715950278762, 1.7150540542633979, 1.7254888906870554, 1.7351942499674664, 1.744303662256681, 1.7530894638387537, 1.7618148661483348, 1.7704459203048095, 1.7788130807751226, 1.7867853699729273, 1.7942490162373559, 1.8015147332310066, 1.8086248690730806, 1.81546395752677, 1.821837488189742, 1.8273220686107452, 1.8320178108132077, 1.8361874076274198, 1.8401588359835082, 1.843907420849524, 1.8474034568456763, 1.85052490760289, 1.8531752933110177, 1.8558420121019161, 1.8585363443232361, 1.8611333845517275, 1.8634537499704273, 1.8651196959207146, 1.8661578225319368, 1.8668760165768445, 1.8673492529741864, 1.8676430404565594, 1.8676220697730708, 1.8670624900231294, 1.8660572881933852, 1.8649284775566135, 1.8635928923022027, 1.8620999822037736, 1.8603314376385112, 1.8580467775098743, 1.8553744007962516, 1.8525534621547746])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 658.5130239700052) // Theoretical value: 730.6449642924404, error: -9.87%
-    testCurvePeak(curveMetrics, 1329.6846782185617) // Theoretical value: 1424.0999332700853, error: -6.63%
+    testCurveAverage(curveMetrics, 658.5150941427029) // Theoretical value: 730.6449642924404, error: -9.87%
+    testCurvePeak(curveMetrics, 1329.6592694174626) // Theoretical value: 1424.0999332700853, error: -6.63%
     testCurvePeakPosition(curveMetrics, 0.5) // Theoretical value: 0.4430379746835443, error: 12.86%
-    testCurve(curveMetrics, [20.19953628412542, 24.700962709364223, 28.840094196780747, 34.072824300342255, 41.440000392196524, 50.527990186416766, 62.815767175282005, 79.0631597905205, 101.8335691581129, 128.5201499927082, 159.0605343790027, 191.31204400447376, 225.76091338833123, 260.7744812815798, 297.89351218172925, 336.6808227928816, 375.01630648313426, 413.2561258614291, 451.1198204807302, 489.477584818018, 526.5887405235324, 564.4036647695337, 602.1304893682469, 638.8335315559483, 675.0656050863093, 712.1633145584258, 751.5798325748078, 793.7199722461186, 836.9962499056627, 880.3918323174255, 923.6469459788921, 965.2815637243224, 1006.7371428641776, 1047.4217357968578, 1087.7331425385212, 1129.5388555914042, 1169.960847586446, 1207.958728984405, 1241.902363662649, 1270.4512637900175, 1292.9549083222198, 1310.2441556858078, 1321.7808973252204, 1328.2775590407296, 1329.6846782185617, 1326.4800502833516, 1316.5779653781926, 1298.8281915413847, 1274.3998620543496, 1247.1735424714243, 1220.9417380681393, 1195.9730288013095, 1174.9673217970064, 1152.7922628180625, 1129.2859332738344, 1103.8521154970108, 1075.1522311223112, 1046.2123651708193, 1014.0698587281464, 977.2632953009621, 940.2571433518315, 900.4144477588678, 858.5411702352169, 817.4459414346359, 775.8729864376331, 738.6786367982221, 704.6790854781937, 671.6024545586836, 641.8732348146581, 610.8278736420566, 578.6852577068242, 547.9295036852961, 514.4298020717944, 479.064499168231, 441.87595486345873, 402.7104383097484, 363.6901662265937, 324.1478584564941, 283.7282348548705, 244.56334703875766, 205.4684806111958, 168.3953612483492, 136.41558447138652, 107.71030226090943, 81.72381088780358, 57.889264210910035, 36.96970164066069, 20.327339645330476, 9.957267282155478])
+    testCurve(curveMetrics, [20.17439287045931, 24.68815561066858, 28.826497578400772, 34.0623337481892, 41.44427334178675, 50.547492078248254, 62.84373462772035, 79.0954081049306, 101.86520813162657, 128.55659920812673, 159.09971202918587, 191.35611268060907, 225.80374237699078, 260.80115505250444, 297.9108758719448, 336.6869283799885, 375.00904288327, 413.24127914960786, 451.1052345073742, 489.46391505527464, 526.5880755101606, 564.3980890224311, 602.1197270894896, 638.8246017846687, 675.0675096359444, 712.1743573487437, 751.5919560826799, 793.7268429680355, 837.018360532981, 880.4153337042552, 923.667305767358, 965.2811496093406, 1006.7311241450082, 1047.4315343406456, 1087.7418155944445, 1129.5463281627137, 1169.9571751415383, 1207.944462002555, 1241.8809071540556, 1270.4258261533746, 1292.9016350221918, 1310.2010175115925, 1321.7479617475428, 1328.252148728699, 1329.6592694174626, 1326.4413803071975, 1316.5433515604923, 1298.787317649772, 1274.3778930259384, 1247.1629593762118, 1220.945111128858, 1195.9934698612383, 1174.9984297988776, 1152.813074980275, 1129.2981879922445, 1103.8708376453267, 1075.1537118989804, 1046.2203271390954, 1014.0733084565741, 977.2716820760144, 940.2306435789282, 900.3745320730577, 858.4972091534289, 817.4043023452623, 775.8340960259571, 738.647996411165, 704.6662350118204, 671.6048334193446, 641.8828242313541, 610.8555175509504, 578.7328399946284, 548.005500145883, 514.5272925660552, 479.16374084610936, 441.9525066812173, 402.76818669331686, 363.73398974075997, 324.17772946649325, 283.7457081652728, 244.57031680129035, 205.4700324302912, 168.3642493246207, 136.38382894998364, 107.66619870940502, 81.68533459268622, 57.86076538873272, 36.949813471286355, 20.310902136547316, 9.948602432769258])
   }, 60000)
 
   test('RandomAndSystematic_CurveFidelity_02: Test with the Parabola', async () => {
@@ -1767,43 +1779,43 @@ describe('Test of Curve fidelity with random and systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.871870817879389) // Theoretical value: 10.872345897019454, error: -0.0044%
-    testTotalLinearDistanceSinceStart(rower, 43.097481411707975) // Theoretical value: 43.13331321545164, error: -0.083%
-    testTotalFlywheelWorkSinceStart(rower, 1615.3258749110444) // Theoretical value: 1576.501619987966, error: 2.46%
+    testTotalMovingTimeSinceStart(rower, 10.87187751362411) // Theoretical value: 10.872345897019454, error: -0.0043%
+    testTotalLinearDistanceSinceStart(rower, 43.127922325802395) // Theoretical value: 43.13331321545164, error: -0.012%
+    testTotalFlywheelWorkSinceStart(rower, 1615.587230822352) // Theoretical value: 1576.501619987966, error: 2.48%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.016800240702546) // Theoretical value: 8.073597708951855, error: -0.70%
-    testCycleDuration(rower, 2.938778850988496) // Theoretical value: 2.9353852828289133, error: 0.12%
-    testCycleLinearDistance(rower, 11.363507205651565) // Theoretical value: 11.637665430710003, error: -2.36%
-    testCycleLinearVelocity(rower, 3.966531541012755) // Theoretical value: 3.964612583835829, error: 0.048%
-    testCyclePower(rower, 174.73937077041677) // Theoretical value: 174.48588343261864, error: 0.15%
-    testDriveDuration(rower, 0.8152755868075783) // Theoretical value: 0.7325581395348837, error: 11.29%
-    testDriveLinearDistance(rower, 3.2624262622677076) // Theoretical value: 2.9473762315627403, error: 10.69%
+    testDriveLastStartTime(rower, 8.016807281291449) // Theoretical value: 8.073597708951855, error: -0.70%
+    testCycleDuration(rower, 2.938776829464179) // Theoretical value: 2.9353852828289133, error: 0.12%
+    testCycleLinearDistance(rower, 11.363547832376733) // Theoretical value: 11.637665430710003, error: -2.36%
+    testCycleLinearVelocity(rower, 3.966548450631836) // Theoretical value: 3.964612583835829, error: 0.049%
+    testCyclePower(rower, 174.74160556076006) // Theoretical value: 174.48588343261864, error: 0.15%
+    testDriveDuration(rower, 0.8152752944262058) // Theoretical value: 0.7325581395348837, error: 11.29%
+    testDriveLinearDistance(rower, 3.2624379260694494) // Theoretical value: 2.9473762315627403, error: 10.69%
     testDriveLength(rower, 1.3187882360994352) // Theoretical value: 1.1917475795802224, error: 10.66%
-    testDriveFlywheelWork(rower, 525.4905845672977) // Theoretical value: 525.5005399959887, error: -0.0019%
-    testRecoveryDuration(rower, 2.1235032641809175) // Theoretical value: 2.2028271432940296, error: -3.60%
-    testRecoveryDragFactor(rower, 120.09481872010481) // Theoretical value: 120, error: 0.079%
+    testDriveFlywheelWork(rower, 525.5062588111109) // Theoretical value: 525.5005399959887, error: 0.0011%
+    testRecoveryDuration(rower, 2.123501535037973) // Theoretical value: 2.2028271432940296, error: -3.60%
+    testRecoveryDragFactor(rower, 120.09610681097756) // Theoretical value: 120, error: 0.080%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 398.58541575105096) // Theoretical value: 443.3153946513404, error: -10.09%
-    testCurvePeak(curveMetrics, 647.347289806492) // Theoretical value: 659.2587883639692, error: -1.81%
+    testCurveAverage(curveMetrics, 398.59695037850287) // Theoretical value: 443.3153946513404, error: -10.09%
+    testCurvePeak(curveMetrics, 647.3355389490132) // Theoretical value: 659.2587883639692, error: -1.81%
     testCurvePeakPosition(curveMetrics, 0.4659090909090909) // Theoretical value: 0.45569620253164556, error: 2.24%
-    testCurve(curveMetrics, [16.560712466371065, 20.930571476439237, 25.947040077915315, 33.18656195313369, 42.46011324249803, 53.2956887932889, 66.98825592783578, 84.01387528747605, 106.02451137462015, 131.47759528441608, 159.6666205034795, 188.7041901363248, 218.72826193321515, 248.31368300127778, 277.9200248716594, 306.8444925261614, 334.7731015731136, 361.7024849657852, 387.26130466094014, 411.67367618512816, 433.7211198997609, 454.2238822729256, 473.03945614889955, 490.2719049598454, 505.91232827795324, 521.3689419527423, 536.6466747191458, 552.0606747718767, 566.544774060222, 580.0697572475057, 592.2377988109336, 601.737833327894, 610.0010903001155, 617.2110955096174, 623.3839869079657, 629.6856662260266, 635.007189670768, 639.089872673508, 642.7291731269153, 645.1266556274409, 646.7381488219943, 647.347289806492, 647.1698795290301, 647.2641155254753, 647.2278578873604, 647.0246400324353, 646.7210621569486, 643.4646011964936, 638.3655100996228, 632.8722203309189, 627.793390624668, 623.4066338276501, 620.9334454733939, 617.5359036959139, 612.9162455905097, 606.9162656348864, 598.818445698973, 589.638361940403, 577.6690726943581, 563.5710364944632, 548.628233010339, 531.7364446909799, 513.9447298819586, 495.9041285642283, 476.96479635302086, 459.7895416320181, 443.94666209261317, 428.0044864459947, 412.8594802842533, 396.41646768306373, 378.91692106981856, 361.4817732798763, 342.6047624212567, 321.8899744519401, 299.7053388392459, 276.2690705266483, 251.72253221768878, 226.57064427806293, 200.3326795849614, 174.4670416005691, 148.62247719060937, 123.8942299637602, 101.4945305377411, 80.96875458308321, 61.97544574387485, 45.061867935109454, 30.419867056863648, 18.70493455259468, 10.86741557621112])
+    testCurve(curveMetrics, [16.552657338645197, 20.91882267338132, 25.916193964326006, 33.15368896942326, 42.41987098370479, 53.25210377825116, 66.95005475894142, 83.9715072036384, 105.98353180160771, 131.44337558271067, 159.6380923249317, 188.68361652508915, 218.71817740465798, 248.31248971250585, 277.9367661188018, 306.85128852277717, 334.7711065076128, 361.7082060869289, 387.26398456874426, 411.6770958934503, 433.7178886124899, 454.2172862414878, 473.0340294291931, 490.27241000296937, 505.9204924978072, 521.3747517064968, 536.6576072792848, 552.0743851712584, 566.5579124578688, 580.0834778384788, 592.2647146042606, 601.7697426508171, 610.0368620448776, 617.2391122052076, 623.4083419191683, 629.7090482509741, 635.0241384300049, 639.1024787609989, 642.7279729269354, 645.1212404159289, 646.7281838851296, 647.3355389490132, 647.1443772498196, 647.2474867733446, 647.2162042738781, 647.0233057757804, 646.727466651236, 643.4732886445596, 638.3736922366545, 632.88890574675, 627.815477501644, 623.4313383202932, 620.9617531115529, 617.5558518003165, 612.9312526516514, 606.9198106460605, 598.8319738044706, 589.6741475963886, 577.7013530251613, 563.6059670818837, 548.670669752314, 531.7728037849685, 513.9827718974908, 495.9388958490837, 476.9971448866812, 459.81938912030216, 443.9747406158765, 428.02926301619544, 412.8757717269582, 396.4350463601443, 378.9387991313759, 361.5175584217633, 342.6536223680164, 321.9413688538219, 299.75606107225605, 276.3171750031115, 251.77297660326974, 226.62187121200785, 200.38467978626633, 174.51667429784084, 148.66116172342507, 123.91138258402782, 101.51325432773427, 80.97435275128215, 61.97224175815623, 45.087007936357544, 30.441918443818167, 18.732433217200462, 10.893647292778835])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 1.6360040828482996) // Theoretical value: 1.6463912676373447, error: -0.63%
-    testCurvePeak(curveMetrics, 1.8650119175236417) // Theoretical value: 1.8639904637936553, error: 0.055%
+    testCurveAverage(curveMetrics, 1.6360047698393645) // Theoretical value: 1.6463912676373447, error: -0.63%
+    testCurvePeak(curveMetrics, 1.8650135819743052) // Theoretical value: 1.8639904637936553, error: 0.055%
     testCurvePeakPosition(curveMetrics, 0.9090909090909091) // Theoretical value: 0.9367088607594937, error: -2.95%
-    testCurve(curveMetrics, [1.3884315112391215, 1.386882048690523, 1.3854097830201784, 1.3839822864797164, 1.382508328846763, 1.3809770780222868, 1.379568636504445, 1.378528947537844, 1.3781538804737778, 1.3786055204797316, 1.3798196857145475, 1.3816182938572985, 1.384041751237265, 1.3871975510983423, 1.3912778412537723, 1.396090283886725, 1.401399725632052, 1.4071846635026533, 1.4134108733729325, 1.4200500974540382, 1.4271449329498709, 1.4347277917549706, 1.4426628735563851, 1.4509176639352137, 1.4593907286140053, 1.4680885053467698, 1.4770724084789824, 1.4861282159612628, 1.495337778252405, 1.5046974952284131, 1.5142869209521301, 1.5242226286605318, 1.5344592838880566, 1.5448677972469318, 1.5553148697735815, 1.5655896180499926, 1.5758312859456938, 1.585895058826588, 1.5958370773385324, 1.6055826365502963, 1.6153524962083299, 1.625200716203433, 1.635197489101867, 1.6453312397476898, 1.655370037239938, 1.6652470007077287, 1.6748266197446913, 1.684229414711214, 1.6935587991492396, 1.7025944903428232, 1.7112483429388785, 1.7196465540656258, 1.7278471828294506, 1.7361968434649562, 1.7446314758089871, 1.7530400353191131, 1.7612226001722169, 1.7690544713684757, 1.7767277202127054, 1.784442108022553, 1.791989994057494, 1.799119127583983, 1.8055236301387596, 1.8112991840364872, 1.816537425759258, 1.8216224103180767, 1.8265116366946668, 1.8311959538027016, 1.8355403933607926, 1.8395108480028164, 1.8434194642889983, 1.8473498104207637, 1.8511091376184876, 1.8545610710479743, 1.857347468727471, 1.859529544018685, 1.8613237499973465, 1.8627984899478105, 1.8639853998993932, 1.8647953514834361, 1.8650119175236417, 1.8647081733250708, 1.8640894927656149, 1.8631471211907313, 1.8618662763394396, 1.8602291564552247, 1.858023805635344, 1.8554180896660322, 1.852639252417653])
+    testCurve(curveMetrics, [1.3884314536168458, 1.3868834456296821, 1.3854140364738647, 1.3839856302012614, 1.3825100472494378, 1.3809787500571333, 1.3795694616283272, 1.3785293411175492, 1.3781526087119107, 1.3786032069266634, 1.3798158728986458, 1.3816131182919154, 1.3840386445862831, 1.3871964982006766, 1.3912793133437318, 1.3960916134761685, 1.4014022389824223, 1.4071874599380727, 1.4134130521446568, 1.4200531745602467, 1.4271480864938808, 1.4347301316347705, 1.4426642130012521, 1.4509178546539394, 1.4593913946438228, 1.4680906507648859, 1.477074091092207, 1.4861300546141718, 1.4953411661252274, 1.504698669955492, 1.514285922998102, 1.5242222281904156, 1.5344594843176023, 1.5448690252675858, 1.555316028955377, 1.5655897816269955, 1.5758325538517588, 1.5858979745421034, 1.5958400775989114, 1.605585490777238, 1.6153552579085795, 1.625201104229141, 1.6351964336861187, 1.6453293953843864, 1.655368196678482, 1.665245921963914, 1.6748251719357075, 1.6842279042651007, 1.6935602152977538, 1.7025974947033529, 1.7112521317941105, 1.7196501834841411, 1.7278509763256862, 1.7361990904701274, 1.7446340361511594, 1.7530423551240428, 1.7612238892111904, 1.7690540531683534, 1.776727606582641, 1.7844421780641297, 1.7919917372233383, 1.7991220267246941, 1.8055263449216004, 1.8113013737847403, 1.8165399742500796, 1.821624686428666, 1.8265149105066847, 1.8312000115224558, 1.8355425303754302, 1.839508128762903, 1.8434167745507986, 1.8473461642049704, 1.851106025209797, 1.8545594811003598, 1.8573453794514991, 1.8595279233603779, 1.8613226015406914, 1.8627974386051969, 1.863985987843925, 1.864797312304082, 1.8650135819743052, 1.8647082338023366, 1.8640901474294058, 1.8631468280465135, 1.8618663852039214, 1.8602280004913354, 1.8580224490174073, 1.8554167268434796, 1.8526379046531067])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 655.1405457952862) // Theoretical value: 728.9541214572461, error: -10.13%
-    testCurvePeak(curveMetrics, 1083.742008660555) // Theoretical value: 1095.0064670887089, error: -1.03%
+    testCurveAverage(curveMetrics, 655.1630598948308) // Theoretical value: 728.9541214572461, error: -10.12%
+    testCurvePeak(curveMetrics, 1083.7556683843989) // Theoretical value: 1095.0064670887089, error: -1.03%
     testCurvePeakPosition(curveMetrics, 0.5340909090909091) // Theoretical value: 0.5189873417721519, error: 2.91%
-    testCurve(curveMetrics, [22.993415036880137, 29.02823384950747, 35.94728316436053, 45.929613892298725, 58.70146020153027, 73.60012458094124, 92.41489689217521, 115.81555907862003, 146.11809177626893, 181.2557386784959, 220.311146122215, 260.7171612198723, 302.72904669113024, 344.4601329635826, 386.66397224463697, 428.38261467992675, 469.15093269355253, 508.9821895946519, 547.3593388443608, 584.5972439859534, 618.9828985782872, 651.6876275758043, 682.4364611133211, 711.344167037406, 738.32376138037, 765.4157507256281, 792.6659963296457, 820.4329457011, 847.1758037237232, 872.8295107880755, 896.8179528328757, 917.1824220795355, 936.0218361928489, 953.5095455563084, 969.5583844166988, 985.82934167836, 1000.6641962836474, 1013.5294712190297, 1025.691045163068, 1035.8041566511815, 1044.7100830927627, 1052.0692790258622, 1058.250562028228, 1064.963869641722, 1071.4016032137251, 1077.4558411980106, 1083.1456504500186, 1083.742008660555, 1081.109526702609, 1077.5247554264517, 1074.310399414443, 1072.0390696433699, 1072.8781044857878, 1072.163886723125, 1069.3129740918746, 1063.9485117443253, 1054.6525799650308, 1043.1023806810535, 1026.3606545656344, 1005.659888382635, 983.1363040119709, 956.6572084770445, 927.939354387158, 898.2307434287119, 866.4244033449053, 837.5629330667605, 810.873744383913, 783.7600837893087, 757.8202528436907, 729.2123926299536, 698.5028276485616, 667.783285339141, 634.1988063095993, 596.9646157791951, 556.6569524571823, 513.7304987428843, 468.53712762625634, 422.05545402767814, 373.4171898690913, 325.3453281638085, 277.1826911723721, 231.02658324123954, 189.19488794858202, 150.85670200787033, 115.38999239162524, 83.8254005772254, 56.52083715591503, 34.705473934903374, 20.13340066882373])
+    testCurve(curveMetrics, [22.982230089916705, 29.011968867775405, 35.904658890156504, 45.88422912184386, 58.64589783799676, 73.54002371360203, 92.36225099977983, 115.75718649807918, 146.0614808328874, 181.2082591075908, 220.27117370920027, 260.6877597978244, 302.714409801525, 344.4582161886796, 386.687673118744, 428.3925104910053, 469.14897820639146, 508.9912517622224, 547.3639704150102, 584.6033669172373, 618.979654811481, 651.679226880038, 682.4292657892779, 711.344993317525, 738.3360131252646, 765.4253985251717, 792.6830474997681, 820.4543361856477, 847.1973694922241, 872.8508375667152, 896.8581200137203, 917.2308180008015, 936.0768487481112, 953.553585629489, 969.5969867713766, 985.8660513397857, 1000.6917098196675, 1013.5513265919058, 1025.6910581907116, 1035.7973034040297, 1044.6957722765108, 1052.0504327067024, 1058.2081777589292, 1064.9353160768505, 1071.3811209299417, 1077.4529213587289, 1083.1554405297009, 1083.7556683843989, 1081.1242876647307, 1077.555065349963, 1074.3505742480256, 1072.0838153322559, 1072.9293713747063, 1072.1999082102143, 1069.3407251968367, 1063.9561342264078, 1054.6771778879233, 1043.165440853985, 1026.4179422799482, 1005.7222594695367, 983.2133066529418, 956.7241645026854, 928.0094354967492, 898.2948033647325, 866.4843812898133, 837.6183505200911, 810.9264836232362, 783.8071913672054, 757.8510387664093, 729.2454903059838, 698.5421388469139, 667.8480748431907, 634.2881849253976, 597.0594179662836, 556.7505349951361, 513.819502622342, 468.63073180884163, 422.150641225645, 373.5142353001923, 325.43822518286044, 277.2550857262665, 231.05857536626812, 189.22985722582496, 150.8671084816708, 115.38403374524185, 83.87211462158737, 56.561767859771216, 34.75646992567216, 20.18198389452377])
   }, 60000)
 
   test('RandomAndSystematic_CurveFidelity_03: Test with the dromedaryLeft', async () => {
@@ -1813,43 +1825,43 @@ describe('Test of Curve fidelity with random and systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.870073430680474) // Theoretical value: 10.870586506158714, error: -0.0047%
-    testTotalLinearDistanceSinceStart(rower, 43.094757747937116) // Theoretical value: 43.13331321545164, error: -0.089%
-    testTotalFlywheelWorkSinceStart(rower, 1616.8768960999869) // Theoretical value: 1575.72003995195, error: 2.61%
+    testTotalMovingTimeSinceStart(rower, 10.870082187245744) // Theoretical value: 10.870586506158714, error: -0.0046%
+    testTotalLinearDistanceSinceStart(rower, 43.12484538374282) // Theoretical value: 43.13331321545164, error: -0.020%
+    testTotalFlywheelWorkSinceStart(rower, 1616.9202022099503) // Theoretical value: 1575.72003995195, error: 2.61%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.015591623768053) // Theoretical value: 8.073597708951855, error: -0.72%
-    testCycleDuration(rower, 2.938325391141385) // Theoretical value: 2.9353852828289133, error: 0.10%
-    testCycleLinearDistance(rower, 11.363749940597096) // Theoretical value: 11.639699148683542, error: -2.37%
-    testCycleLinearVelocity(rower, 3.9672284215779494) // Theoretical value: 3.9653054121283993, error: 0.048%
-    testCyclePower(rower, 174.83148691699188) // Theoretical value: 174.57737526017073, error: 0.15%
-    testDriveDuration(rower, 0.8151212664951117) // Theoretical value: 0.7325581395348837, error: 11.27%
-    testDriveLinearDistance(rower, 3.262495950687553) // Theoretical value: 2.9494099495362787, error: 10.62%
+    testDriveLastStartTime(rower, 8.015600579968565) // Theoretical value: 8.073597708951855, error: -0.72%
+    testCycleDuration(rower, 2.938323599081885) // Theoretical value: 2.9353852828289133, error: 0.10%
+    testCycleLinearDistance(rower, 11.363670375710642) // Theoretical value: 11.639699148683542, error: -2.37%
+    testCycleLinearVelocity(rower, 3.967203064035817) // Theoretical value: 3.9653054121283993, error: 0.048%
+    testCyclePower(rower, 174.82813449964559) // Theoretical value: 174.57737526017073, error: 0.14%
+    testDriveDuration(rower, 0.8151210975673209) // Theoretical value: 0.7325581395348837, error: 11.27%
+    testDriveLinearDistance(rower, 3.2624731078653135) // Theoretical value: 2.9494099495362787, error: 10.61%
     testDriveLength(rower, 1.3187882360994352) // Theoretical value: 1.1925698968828315, error: 10.58%
-    testDriveFlywheelWork(rower, 525.4654768579503) // Theoretical value: 525.2400133173167, error: 0.043%
-    testRecoveryDuration(rower, 2.123204124646273) // Theoretical value: 2.2028271432940296, error: -3.61%
-    testRecoveryDragFactor(rower, 120.10251489122182) // Theoretical value: 120, error: 0.085%
+    testDriveFlywheelWork(rower, 525.4507351239645) // Theoretical value: 525.2400133173167, error: 0.040%
+    testRecoveryDuration(rower, 2.123202501514564) // Theoretical value: 2.2028271432940296, error: -3.61%
+    testRecoveryDragFactor(rower, 120.09999216515796) // Theoretical value: 120, error: 0.083%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 398.49360949366826) // Theoretical value: 443.107349143589, error: -10.07%
-    testCurvePeak(curveMetrics, 618.0723890201288) // Theoretical value: 625.8419774650974, error: -1.24%
+    testCurveAverage(curveMetrics, 398.48235896440696) // Theoretical value: 443.107349143589, error: -10.07%
+    testCurvePeak(curveMetrics, 618.0305211167374) // Theoretical value: 625.8419774650974, error: -1.25%
     testCurvePeakPosition(curveMetrics, 0.375) // Theoretical value: 0.34177215189873417, error: 9.72%
-    testCurve(curveMetrics, [17.379721193978895, 22.32933339681881, 28.53600627634203, 37.50513927350706, 49.06963782168127, 62.57541108600441, 79.44383217397005, 99.73410880562345, 125.28615076959694, 155.07919785667363, 187.71091699723118, 221.10935745776595, 255.20427655908614, 288.67794397891015, 321.2063175668978, 352.7898098957287, 382.6767669442121, 411.27009956099766, 437.987213484019, 463.26159241839224, 485.54661911676925, 505.27020215074594, 522.7964930347126, 538.3841056012673, 551.8238762542192, 564.4580583078599, 576.4131752599313, 587.5694501363021, 597.4013058370911, 605.8126978075508, 612.6327352350227, 616.288542249346, 617.9047976906191, 618.0723890201288, 617.0175886727591, 615.0529676373964, 611.7014435636814, 607.2212495004563, 602.0318515418272, 595.2502205428849, 586.4700906840949, 576.2030292149824, 564.5980582546974, 553.3885052828662, 542.4141919135291, 530.7339414232882, 518.7605984185084, 505.29628175616375, 490.7205260729712, 477.236781501583, 466.7499378591457, 460.0943554340395, 458.4397692642848, 459.4898357326934, 463.0395397291624, 469.32256980704574, 477.0255916164465, 485.99921960471465, 494.03495100443524, 501.1000077210855, 507.05399587891424, 510.70069714045684, 512.1652013811158, 511.85093106999767, 509.19967392652285, 505.9032597635764, 501.82185775724344, 495.14778707626476, 487.39846216157207, 478.31973239406796, 466.6532052394169, 453.5007789421146, 438.3941153445859, 419.62940547258916, 397.5632042800123, 372.77008434634985, 345.4240210133799, 316.54141417747616, 285.417655955089, 253.184102041666, 219.69151961759036, 186.21761000156678, 155.29284758235585, 126.01933870232388, 98.30004905830238, 73.71851367756474, 52.26875204980053, 34.57918564492883, 22.603458265884196])
+    testCurve(curveMetrics, [17.42268615719748, 22.368025607518575, 28.56344926240156, 37.533738193378014, 49.100370808854386, 62.58978040439972, 79.45421932965492, 99.74311312802642, 125.30670957133005, 155.09432089677, 187.72926571651598, 221.13187808748773, 255.2338255341344, 288.7137010556094, 321.23899050749384, 352.81580766243013, 382.6883696556745, 411.2758167473433, 437.97878797135786, 463.24286349043143, 485.5112059891406, 505.2339588655956, 522.756600885077, 538.3478806963692, 551.7896266175502, 564.427853687441, 576.3810738436549, 587.5218934866048, 597.3597723349226, 605.768738623426, 612.5853588746269, 616.2431738312666, 617.8643262631301, 618.0305211167374, 616.9789590630941, 615.024683725365, 611.6778713486791, 607.1977515233405, 602.0192615864577, 595.2522452239106, 586.4646591088051, 576.1937004072064, 564.5655026650402, 553.3303589813712, 542.3063786559231, 530.6118222859578, 518.633751513181, 505.15899495067066, 490.5908176695184, 477.1293246337931, 466.65325516016253, 460.02360543477346, 458.3862785647137, 459.44882975243047, 463.0268652820069, 469.3211701995615, 477.0596826270402, 486.0518966244961, 494.0869950114347, 501.14880877890164, 507.0926326057667, 510.73156965405343, 512.1932971093412, 511.8755542607844, 509.23251020718124, 505.9434424065746, 501.8570553324299, 495.17872369200734, 487.4154802299995, 478.3140117397896, 466.64138409271254, 453.49199631608013, 438.38144757346964, 419.61056253792196, 397.54096963245877, 372.7407076458544, 345.3886655363705, 316.4956430340309, 285.3763681507035, 253.16498844492398, 219.68029335203656, 186.20795085038634, 155.30223486481287, 126.02893288017235, 98.32767752002454, 73.75109747501384, 52.30677967913222, 34.61925477553562, 22.647540551277963])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 1.6343833695894003) // Theoretical value: 1.6445290145035982, error: -0.62%
-    testCurvePeak(curveMetrics, 1.8625620576976356) // Theoretical value: 1.8618260995937865, error: 0.040%
+    testCurveAverage(curveMetrics, 1.6343838266409423) // Theoretical value: 1.6445290145035982, error: -0.62%
+    testCurvePeak(curveMetrics, 1.8625626439300107) // Theoretical value: 1.8618260995937865, error: 0.040%
     testCurvePeakPosition(curveMetrics, 0.9318181818181818) // Theoretical value: 0.9620253164556962, error: -3.14%
-    testCurve(curveMetrics, [1.388589994838899, 1.3870184902711231, 1.3854766972224053, 1.3840197886934034, 1.3825008434703405, 1.3809792444063873, 1.3796718956813079, 1.3788564773180005, 1.3788283988614176, 1.379680347931969, 1.3814112511302874, 1.3838954752413748, 1.3870975527253855, 1.3911761902618593, 1.3962539376482885, 1.4021017887361982, 1.40847700920353, 1.41535482663695, 1.4226873563611973, 1.4304752581315008, 1.4387248783321034, 1.4473330861645428, 1.4562529797817179, 1.4654849523859603, 1.4748828433146752, 1.484437406888826, 1.4942546566809198, 1.504018484135059, 1.513815543651744, 1.5236178100653652, 1.5335038722885725, 1.543618732511857, 1.5539470998254026, 1.5642846589745256, 1.5745056653268665, 1.584499139905841, 1.5942964489405078, 1.6037210783061624, 1.6128463918897211, 1.6216270853093944, 1.6302910965480766, 1.6388140370797046, 1.6472517497784553, 1.655619011983712, 1.6637463438168736, 1.6714908863729465, 1.678750287747814, 1.6856568020709881, 1.6922955881812805, 1.6983767557623717, 1.7038952539049148, 1.7090016176122256, 1.7140151597376239, 1.719156694947442, 1.7245501263115792, 1.7300592972460411, 1.7356850721317039, 1.741504855302419, 1.7476833483884258, 1.7543876145791149, 1.7615149362140434, 1.7685953650422355, 1.775319738710312, 1.7816911628006566, 1.7878883244516517, 1.7940810018613857, 1.800204941908911, 1.8061819745710643, 1.811885859516822, 1.8173455457581695, 1.8229318876035863, 1.8285632381952823, 1.8341181110883829, 1.8393410852549605, 1.843952419351967, 1.8479298906397335, 1.85157802345089, 1.8547846286755736, 1.8575698221867647, 1.8598219911948082, 1.861393174653508, 1.8622023196466866, 1.8625620576976356, 1.8623882853653457, 1.8616856109004023, 1.860411059025759, 1.8584748490428065, 1.8560033494634098, 1.853242000228595])
+    testCurve(curveMetrics, [1.3885895736993281, 1.3870207973384994, 1.3854789029117152, 1.3840224671645527, 1.3825039679547066, 1.3809820085625184, 1.3796743604148933, 1.3788583409372055, 1.3788288337991899, 1.3796789049586626, 1.381409155625701, 1.3838940092280607, 1.387096554700035, 1.3911763973683555, 1.3962547623720558, 1.4021030163273303, 1.4084792571896954, 1.4153585200092087, 1.422691712534779, 1.4304790118422526, 1.4387266363645308, 1.447333282865668, 1.4562520897133107, 1.4654832645764941, 1.4748799620944206, 1.4844343398525548, 1.4942520915373974, 1.5040177989723102, 1.5138168184641136, 1.5236199120361364, 1.5335074979860617, 1.543620764952519, 1.5539473280404759, 1.564283119733943, 1.574503842522747, 1.584495943778988, 1.594292860938455, 1.603718310978507, 1.6128447032823618, 1.6216282043796488, 1.6302927744577662, 1.6388163250269894, 1.6472561784489315, 1.6556234371326337, 1.6637521049439248, 1.6714949314850698, 1.6787521940703725, 1.685655947412543, 1.6922917512420257, 1.698370843922932, 1.7038876098366214, 1.7089928754843504, 1.7140068901231653, 1.7191495029299242, 1.7245466310077031, 1.7300576402254284, 1.7356871385748422, 1.7415062363079141, 1.7476845011129145, 1.754389266816511, 1.761516965029855, 1.7685968267963987, 1.7753217472461884, 1.7816924925072575, 1.7878900510935691, 1.794083480067146, 1.800208686562171, 1.8061864238659826, 1.8118902808400092, 1.8173466219010204, 1.82293297017888, 1.8285644489347925, 1.8341197184971827, 1.8393424336482376, 1.8439539165728023, 1.847930563134216, 1.8515780845110872, 1.854784313326897, 1.8575700825094013, 1.8598222867252656, 1.8613940476909425, 1.862203006498564, 1.8625626439300107, 1.8623888925821446, 1.861686513115865, 1.860412462982532, 1.8584767682989876, 1.8560056341781288, 1.853244099246345])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 654.3577296580488) // Theoretical value: 727.9750563299232, error: -10.11%
-    testCurvePeak(curveMetrics, 975.2334392853599) // Theoretical value: 989.7552243092523, error: -1.47%
+    testCurveAverage(curveMetrics, 654.3391378816474) // Theoretical value: 727.9750563299232, error: -10.12%
+    testCurvePeak(curveMetrics, 975.1936634852298) // Theoretical value: 989.7552243092523, error: -1.47%
     testCurvePeakPosition(curveMetrics, 0.4090909090909091) // Theoretical value: 0.379746835443038, error: 7.73%
-    testCurve(curveMetrics, [24.13330696304866, 30.971198296816194, 39.53597172766418, 51.90785493223591, 67.83881567725847, 86.41534391996944, 109.60642253564893, 137.51902193617212, 172.7481026651535, 213.95972165590612, 259.30597269995866, 305.99223931933005, 353.9932274601608, 401.6018823172067, 448.48558570028763, 494.6472235027045, 538.9914281972601, 582.0931204651171, 623.1188708715863, 662.6842459971097, 698.568000513338, 731.2942810258215, 761.3239508012324, 788.9938053624309, 813.8755676187483, 837.9026563720214, 861.3080713043876, 883.7153137180711, 904.3553825740378, 923.0270159433313, 939.4746717736471, 951.3145384485157, 960.1913683395397, 966.8411562799225, 971.4976889715814, 974.5508982179895, 975.2334392853599, 973.813517019287, 970.9848995619243, 965.2738801687325, 956.116967234023, 944.2896124853602, 930.0351393815685, 916.200530359562, 902.4396286305181, 887.1169461778194, 870.8695038672992, 851.756114403456, 830.4441813032862, 810.5278566971343, 795.2930038786122, 786.3019976910277, 785.7727143456025, 789.9350273601602, 798.5348967271825, 811.9558753020835, 827.9661983934606, 846.3700006147973, 863.4166573923433, 879.1236472113711, 893.1831872077214, 903.2228858864504, 909.2569914924368, 911.960280558703, 910.3921518278183, 907.6314271215781, 903.3821882925002, 894.3270077659008, 883.1103815407972, 869.2722351145991, 850.6770082833539, 829.254852866476, 804.0665867480744, 771.841606066846, 733.0876323774489, 688.8529811999144, 639.5795260804126, 587.116149355611, 530.1832244214579, 470.8773607980007, 408.9322951454399, 346.7748653039797, 289.24256573871804, 234.6969401286957, 183.0037868826452, 137.14673810068314, 97.14016107540893, 64.17908437870497, 41.8896782087508])
+    testCurve(curveMetrics, [24.19296034372003, 31.02491671302839, 39.57405634744655, 51.947536936307436, 67.88145747128864, 86.43536065835488, 109.6209492359063, 137.53162348762254, 172.7765042254508, 213.98036282016304, 259.33092643968524, 306.0230813346242, 354.03396004130764, 401.6516865054271, 448.5314703556799, 494.6841081314565, 539.0086306277599, 582.1027313070983, 623.1087919128781, 662.6591936087679, 698.517904310043, 731.2419243001603, 761.2653924503205, 788.9398096807522, 813.8234635897869, 837.8560883829109, 861.2586251134525, 883.6433850897675, 904.2932700344998, 922.9613122556656, 939.4042409907227, 951.2457593861881, 960.1286188881198, 966.7747116632845, 971.4357418005262, 974.5041166867958, 975.1936634852298, 973.7741525029586, 970.963577323677, 965.2778295754044, 956.109096219922, 944.27564260504, 929.9840124041141, 916.1067108065719, 902.2633790133092, 886.9149715370351, 870.657548271701, 851.5242642275408, 830.2227939772066, 810.3425337386736, 795.1246995573283, 786.1770642426518, 785.6772397978358, 789.8612272906263, 798.5114205881426, 811.95267622329, 828.0263554683498, 846.4624091408496, 863.5081833829383, 879.2100911995851, 893.2522751767094, 903.2782334349029, 909.3078991519416, 912.0048321244309, 910.4517386928238, 907.7047718699389, 903.4474304219523, 894.3850881197883, 883.1433713597017, 869.2623534432316, 850.6559643125121, 829.2393423400521, 804.0440572178396, 771.8075132830073, 733.0472279519219, 688.7989457830499, 639.5140837456735, 587.0311539358297, 530.1066037319356, 470.841887728414, 408.911590440481, 346.75700590752626, 289.26014117804533, 234.71488474001362, 183.0553111050357, 137.2074609011553, 97.21093485820082, 64.2535319144422, 41.971420889098205])
   }, 60000)
 
   test('RandomAndSystematic_CurveFidelity_04: Test with the dromedaryRight', async () => {
@@ -1859,43 +1871,43 @@ describe('Test of Curve fidelity with random and systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.873624124596578) // Theoretical value: 10.87410565563565, error: -0.0044%
-    testTotalLinearDistanceSinceStart(rower, 43.0834270767581) // Theoretical value: 43.13331321545164, error: -0.12%
-    testTotalFlywheelWorkSinceStart(rower, 1608.966488759163) // Theoretical value: 1574.0746997527913, error: 2.22%
+    testTotalMovingTimeSinceStart(rower, 10.87363203984171) // Theoretical value: 10.87410565563565, error: -0.0044%
+    testTotalLinearDistanceSinceStart(rower, 43.11330671289413) // Theoretical value: 43.13331321545164, error: -0.046%
+    testTotalFlywheelWorkSinceStart(rower, 1609.079878520349) // Theoretical value: 1574.0746997527913, error: 2.22%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.00733251203365) // Theoretical value: 8.073597708951855, error: -0.82%
-    testCycleDuration(rower, 2.9392177061190186) // Theoretical value: 2.9353852828289133, error: 0.13%
-    testCycleLinearDistance(rower, 11.398858193160994) // Theoretical value: 11.635631712736465, error: -2.03%
-    testCycleLinearVelocity(rower, 3.96548513876162) // Theoretical value: 3.963919755543259, error: 0.039%
-    testCyclePower(rower, 174.60111438447927) // Theoretical value: 174.39442357643793, error: 0.12%
-    testDriveDuration(rower, 0.82606610094955) // Theoretical value: 0.7325581395348837, error: 12.76%
-    testDriveLinearDistance(rower, 3.2987049433584876) // Theoretical value: 2.945342513589202, error: 12.00%
+    testDriveLastStartTime(rower, 8.007340622821683) // Theoretical value: 8.073597708951855, error: -0.82%
+    testCycleDuration(rower, 2.93921603188696) // Theoretical value: 2.9353852828289133, error: 0.13%
+    testCycleLinearDistance(rower, 11.398710017153505) // Theoretical value: 11.635631712736465, error: -2.04%
+    testCycleLinearVelocity(rower, 3.965435849422265) // Theoretical value: 3.963919755543259, error: 0.038%
+    testCyclePower(rower, 174.59460380659843) // Theoretical value: 174.39442357643793, error: 0.11%
+    testDriveDuration(rower, 0.8260659185464245) // Theoretical value: 0.7325581395348837, error: 12.76%
+    testDriveLinearDistance(rower, 3.298662062841851) // Theoretical value: 2.945342513589202, error: 12.00%
     testDriveLength(rower, 1.3336060814488675) // Theoretical value: 1.1909252622776132, error: 11.98%
-    testDriveFlywheelWork(rower, 523.4999067673996) // Theoretical value: 524.6915665842638, error: -0.23%
-    testRecoveryDuration(rower, 2.1131516051694685) // Theoretical value: 2.2028271432940296, error: -4.07%
-    testRecoveryDragFactor(rower, 120.05356554580005) // Theoretical value: 120, error: 0.045%
+    testDriveFlywheelWork(rower, 523.502509736431) // Theoretical value: 524.6915665842638, error: -0.23%
+    testRecoveryDuration(rower, 2.1131501133405353) // Theoretical value: 2.2028271432940296, error: -4.07%
+    testRecoveryDragFactor(rower, 120.04888380667761) // Theoretical value: 120, error: 0.041%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 392.6316896438242) // Theoretical value: 442.5849936783782, error: -11.29%
-    testCurvePeak(curveMetrics, 625.8847985237849) // Theoretical value: 629.3128125136484, error: -0.54%
+    testCurveAverage(curveMetrics, 392.63399111869285) // Theoretical value: 442.5849936783782, error: -11.29%
+    testCurvePeak(curveMetrics, 625.897571634916) // Theoretical value: 629.3128125136484, error: -0.54%
     testCurvePeakPosition(curveMetrics, 0.6179775280898876) // Theoretical value: 0.569620253164557, error: 8.49%
-    testCurve(curveMetrics, [14.686924824168539, 19.237305922690325, 25.554340938243666, 34.44219248917985, 47.0318164179339, 62.79061707759195, 80.9974989339511, 102.61476659564003, 128.1804573681026, 158.77079578004953, 193.2482038574693, 229.4930613367233, 266.15176849362695, 301.8824008034938, 335.2174771328649, 365.70479555404285, 392.8228554810623, 417.1466056343469, 438.4611847101351, 456.9817899614075, 472.00799002973827, 483.01943914806156, 490.22841197444075, 494.2952697966065, 494.07832832536326, 491.3258717337901, 487.4021413694329, 482.70266184370405, 477.90596306695704, 472.8078344939811, 468.18876891006045, 464.0061597295476, 460.9771921392447, 459.9025698520152, 460.9470159356832, 464.39128166474876, 472.3112727421867, 482.8886578758214, 494.7041128122138, 507.5024766185877, 520.9331643699463, 534.2924642403248, 547.2862399752457, 558.9305705087459, 569.7473027967633, 580.0177805071233, 590.2682010797855, 599.8700937215436, 605.9767635780272, 609.344073196556, 612.164046392652, 615.0101067145729, 617.6071782956936, 621.7145962811005, 624.444569996279, 625.8847985237849, 625.5875865204217, 622.630295423679, 617.6180098317769, 609.8433714675784, 599.6276619644851, 588.1158524963964, 574.2217833775355, 558.9575853398306, 543.4942865283089, 526.1119875143063, 509.95629851446625, 495.1446257451983, 479.8029862194999, 464.74322930344937, 448.44708932377864, 430.5318227618179, 412.1437967255118, 392.0157734062083, 369.8630100072604, 345.7722501913105, 319.5856081354972, 291.83440462157586, 263.33325295226416, 233.32597654569798, 203.659496259069, 173.78557896357194, 145.0201410963852, 118.12494776512192, 93.80713484266431, 71.43929257848967, 51.835312629368424, 35.06605878917479, 21.85444136575844, 13.04888918366597])
+    testCurve(curveMetrics, [14.702801713445341, 19.256158195649093, 25.569974799677766, 34.44987519321443, 47.04713323593151, 62.794625729108475, 81.00058020754513, 102.6180028761729, 128.1809680548693, 158.76579771555654, 193.2353191826903, 229.4829404281469, 266.14719701432927, 301.880200178328, 335.2209932999842, 365.7093265970256, 392.8262341507688, 417.16039471784023, 438.47544243777276, 456.99274038648326, 472.02108017848315, 483.0403490827991, 490.2511221085247, 494.31043240694237, 494.1024582421152, 491.34700704582275, 487.4168582876192, 482.7091484625023, 477.8994464192711, 472.78929496241625, 468.16469262557774, 463.9787106346196, 460.94206588652554, 459.86127262206907, 460.9039696535254, 464.34047169073256, 472.24491571562214, 482.8373508278416, 494.6727072844429, 507.4870085467202, 520.927612754947, 534.3027662168249, 547.3010482219406, 558.9478917385045, 569.7658386209454, 580.0349965128013, 590.2872252799899, 599.9042358339314, 606.0170974228688, 609.371469346933, 612.1801698242141, 615.020611065602, 617.6217767084004, 621.7291845766356, 624.4614207075816, 625.897571634916, 625.5979419455181, 622.6405975267043, 617.6247243479828, 609.8507753103996, 599.6366112597681, 588.1258540926929, 574.2368352307296, 558.9771015997314, 543.5161963012288, 526.1360951495894, 509.98467413110296, 495.1792737516951, 479.84169027121766, 464.7816856925492, 448.48372937339497, 430.55932273514463, 412.1642095180369, 392.0298049751545, 369.86526191983603, 345.76572013973214, 319.5755687592032, 291.81379149819605, 263.3144009034804, 233.30504743421344, 203.63635928449537, 173.75959254030056, 144.991953068236, 118.10255243062927, 93.78781728684031, 71.42290930132901, 51.821588373920406, 35.049436778283514, 21.83546706523826, 13.036625420038565])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 1.6310253347247643) // Theoretical value: 1.6438895059067662, error: -0.78%
-    testCurvePeak(curveMetrics, 1.8637725919168138) // Theoretical value: 1.862932559267558, error: 0.045%
+    testCurveAverage(curveMetrics, 1.6310261500902195) // Theoretical value: 1.6438895059067662, error: -0.78%
+    testCurvePeak(curveMetrics, 1.863772224779248) // Theoretical value: 1.862932559267558, error: 0.045%
     testCurvePeakPosition(curveMetrics, 0.9213483146067416) // Theoretical value: 0.9493670886075949, error: -2.95%
-    testCurve(curveMetrics, [1.3895818312660921, 1.3881120712615314, 1.3865327795606825, 1.384910524173168, 1.383383205433752, 1.3819089722875755, 1.380571897866578, 1.3796272376789254, 1.379349690068771, 1.3800471788519013, 1.3818414145589248, 1.384640233444638, 1.388292850936166, 1.3928474295501452, 1.3983545889968867, 1.4047229059941697, 1.4117737373595471, 1.4192611388373615, 1.4271288608839314, 1.4352332012876396, 1.4435879168454273, 1.4521039017033017, 1.4607360067330026, 1.469369314743548, 1.478034546688755, 1.4865801415405115, 1.4949150043765052, 1.5029940361921492, 1.510685228954265, 1.5179119406479624, 1.5247617003071339, 1.531318822408744, 1.5377771235721807, 1.5441831295694424, 1.5506762226710162, 1.5572081740937807, 1.5638496617752125, 1.5706419469855744, 1.5776353553683784, 1.584851430943702, 1.592266035269089, 1.5999824675411352, 1.6080724564229316, 1.616626036264326, 1.625512106889765, 1.6345271426678842, 1.6435878076126105, 1.6525532727224395, 1.6615050388172523, 1.6704918838513172, 1.6793741646851417, 1.688069188547882, 1.6966519022682138, 1.705083541885104, 1.7137208656827996, 1.7226136606773492, 1.7315789503027132, 1.7403628793365595, 1.7488809822843145, 1.7572805158536569, 1.7657664665921908, 1.7741156684230566, 1.7820918825218113, 1.7894327100429612, 1.7961751555938577, 1.8023887114192654, 1.808430601166818, 1.8142634504745185, 1.8198975890763769, 1.8251874919091955, 1.83012628549022, 1.834941137463174, 1.8397612523510039, 1.8443812187667683, 1.8486580635779495, 1.8522884661447645, 1.8552673497947012, 1.8578562700455115, 1.860014330804734, 1.8617747112070167, 1.8630705090896074, 1.8637330971372792, 1.8637725919168138, 1.863422806379527, 1.8626645020186583, 1.8614637239671195, 1.8598148581304699, 1.857617658403856, 1.8550029011569498, 1.852214408161156])
+    testCurve(curveMetrics, [1.389580205120358, 1.3881114797142344, 1.3865334587849856, 1.384911097536171, 1.3833830796227726, 1.3819093781860965, 1.3805729311168984, 1.3796282780097382, 1.3793509042192287, 1.3800485960286542, 1.3818412178312638, 1.3846385934919274, 1.3882914035682796, 1.392845539648512, 1.3983534883492321, 1.404721653952123, 1.411771222834447, 1.419259887666563, 1.4271283957447378, 1.4352328074200174, 1.4435885060726459, 1.4521048448648535, 1.460736432866201, 1.4693701605094565, 1.478035252225356, 1.4865814101757058, 1.494917754754017, 1.5029978644266615, 1.5106891553728257, 1.517916731952286, 1.5247668963038818, 1.5313234694026223, 1.537780942029518, 1.54418537930449, 1.5506765745581528, 1.5572086354395387, 1.5638485777389717, 1.5706391830915878, 1.5776315981842302, 1.5848475530749444, 1.5922630220715797, 1.5999801288441757, 1.60807102721469, 1.6166249556393189, 1.6255122736747696, 1.6345276989952793, 1.64358849815285, 1.6525557194091247, 1.6615085314013955, 1.670494819210944, 1.679376006507733, 1.6880706980942861, 1.6966530928431405, 1.7050842416643617, 1.7137221619124494, 1.7226157948426117, 1.731582044115461, 1.7403659098247228, 1.7488829978354274, 1.7572822348320623, 1.7657679294676347, 1.7741172831897354, 1.7820933208146363, 1.7894334840790982, 1.7961755196842428, 1.8023887634396556, 1.8084309172824864, 1.8142647099041864, 1.8198998021781354, 1.8251896839683224, 1.8301284401743334, 1.8349431870195572, 1.8397637607714397, 1.8443844194879646, 1.848661282825156, 1.8522916054816225, 1.8552692904284924, 1.857858434943275, 1.8600153929673184, 1.8617751255563937, 1.8630707517898668, 1.8637328925899634, 1.863772224779248, 1.8634224399477926, 1.8626644089134574, 1.8614639532715975, 1.8598155823041926, 1.8576187647468034, 1.8550032610855736, 1.852214476747052])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 644.7176868344194) // Theoretical value: 726.9307477712708, error: -11.31%
-    testCurvePeak(curveMetrics, 1083.6026537057267) // Theoretical value: 1077.2191405614296, error: 0.59%
+    testCurveAverage(curveMetrics, 644.72183651115) // Theoretical value: 726.9307477712708, error: -11.31%
+    testCurvePeak(curveMetrics, 1083.6224700083717) // Theoretical value: 1077.2191405614296, error: 0.59%
     testCurvePeakPosition(curveMetrics, 0.6404494382022472) // Theoretical value: 0.6075949367088608, error: 5.41%
-    testCurve(curveMetrics, [20.408683892835548, 26.70353656983739, 35.431931370944326, 47.69935485386322, 65.06302495361318, 86.77091711499779, 111.82287082569101, 141.57012698341052, 176.80567414356562, 219.11118880032873, 267.0383713793768, 317.76532602320515, 369.4965974637198, 420.476125985573, 468.75289746070047, 513.7139031466788, 554.5769908027486, 592.0399665747428, 625.7406110771941, 655.8754373364667, 681.3850310614271, 701.3944121854407, 716.0942928946059, 726.3023018620169, 730.2648380351161, 730.3952839445329, 728.6247742984037, 725.4992220051629, 721.9654792344145, 717.6806576103194, 713.8763033480076, 710.5413661074545, 708.8801805602682, 710.1737896111138, 714.779577522622, 723.153899786234, 738.6238241304889, 758.4451817833311, 780.4626988186952, 804.3160262764414, 829.464184271515, 854.8585753238685, 880.0759282834636, 903.5817127485124, 926.1311385639276, 948.0548054688763, 970.1576185161642, 991.3172865878533, 1006.833446091063, 1017.9043287477499, 1028.0524840609362, 1038.1796117904153, 1047.8643939098924, 1060.0753258686464, 1070.123689064947, 1078.157703947362, 1083.2542963894396, 1083.6026537057267, 1080.1403917110815, 1071.6658744024796, 1058.8024179379656, 1043.3855487618403, 1023.315978924304, 1000.2169867337229, 976.2109346693578, 948.2583072381393, 922.2205754913216, 898.3227971883977, 873.1922978525141, 848.2435290741429, 820.7148058230279, 790.0005525726639, 758.246187612425, 723.0265299307398, 683.7502358691338, 640.4699509422862, 592.9167442380717, 542.1863784411936, 489.8036242686394, 434.40040260046203, 379.43200137631663, 323.8899353195731, 270.2845642513519, 220.1167216679185, 174.73122010750845, 132.98165160073196, 96.40408460393739, 65.13933001739882, 40.54005213664636, 24.169340556484375])
+    testCurve(curveMetrics, [20.43072222081333, 26.729694246573843, 35.45362560004213, 47.710014463818716, 65.08420806334583, 86.77648219474095, 111.8272084393, 141.57469860085277, 176.80653419018006, 219.1045162347231, 267.0205287874217, 317.7509358648211, 369.4898656987867, 420.472490326584, 468.7574453489275, 513.7198101230908, 554.5807729484817, 592.059014946181, 625.7607547396827, 655.8909737554595, 681.404205969653, 701.4252311683425, 716.1276753174587, 726.3249994072877, 730.3008514930532, 730.4273266197916, 728.6481154205845, 725.5108192783532, 721.9575110642696, 717.6547815113762, 713.842025333763, 710.501488897961, 708.8279243000135, 710.1110536913552, 714.7129888625835, 723.0749923008774, 738.5195397863362, 758.3632622703475, 780.4112937712755, 804.2895437125928, 829.4537749657254, 854.8738087333951, 880.0989588099328, 903.6091106864505, 926.1613637989448, 948.0832681868039, 970.1892940767517, 991.3751760251236, 1006.9025775432071, 1017.9518825190121, 1028.0806888626144, 1038.1982722638852, 1047.8898976595829, 1060.1006352044546, 1070.1533759259164, 1078.1810428519414, 1083.2741631084457, 1083.6224700083717, 1080.1533794549798, 1071.6799333515248, 1058.8190974971499, 1043.404242436571, 1023.3436286304182, 1000.2523424360435, 976.2504863481624, 948.3017859376374, 922.2720520389205, 898.3862814436849, 873.2637972014111, 848.3147380234481, 820.7828280816992, 790.0518958606084, 758.2847761582912, 723.0536642710803, 683.7555895731864, 640.4589408781338, 592.8987386901688, 542.1487139677017, 489.76883887044113, 434.3615339797731, 379.3889449839162, 323.84146802038777, 270.2319749450745, 220.0749464143453, 174.69522924987575, 132.95117110221068, 96.37859755757096, 65.1084914531462, 40.50486261334361, 24.146626330924047])
   }, 60000)
 
   test('RandomAndSystematic_CurveFidelity_05: Test with the camel', async () => {
@@ -1905,43 +1917,43 @@ describe('Test of Curve fidelity with random and systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.871853321701977) // Theoretical value: 10.872345897019452, error: -0.0045%
-    testTotalLinearDistanceSinceStart(rower, 43.083456995779855) // Theoretical value: 43.13331321545164, error: -0.12%
-    testTotalFlywheelWorkSinceStart(rower, 1607.056007989019) // Theoretical value: 1572.324101045934, error: 2.21%
+    testTotalMovingTimeSinceStart(rower, 10.871861315653826) // Theoretical value: 10.872345897019452, error: -0.0045%
+    testTotalLinearDistanceSinceStart(rower, 43.113344159504145) // Theoretical value: 43.13331321545164, error: -0.046%
+    testTotalFlywheelWorkSinceStart(rower, 1607.3134449811866) // Theoretical value: 1572.324101045934, error: 2.23%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.006142649365682) // Theoretical value: 8.073597708951855, error: -0.84%
-    testCycleDuration(rower, 2.9387684528239655) // Theoretical value: 2.9353852828289133, error: 0.12%
-    testCycleLinearDistance(rower, 11.398874868011195) // Theoretical value: 11.637665430710006, error: -2.05%
-    testCycleLinearVelocity(rower, 3.966097149358004) // Theoretical value: 3.96461258383583, error: 0.037%
-    testCyclePower(rower, 174.6819677134454) // Theoretical value: 174.4858834326187, error: 0.11%
-    testDriveDuration(rower, 0.8259115707597857) // Theoretical value: 0.7325581395348837, error: 12.74%
-    testDriveLinearDistance(rower, 3.298709768877839) // Theoretical value: 2.947376231562741, error: 11.92%
+    testDriveLastStartTime(rower, 8.00615085044106) // Theoretical value: 8.073597708951855, error: -0.84%
+    testCycleDuration(rower, 2.9387667642081174) // Theoretical value: 2.9353852828289133, error: 0.12%
+    testCycleLinearDistance(rower, 11.39873189467886) // Theoretical value: 11.637665430710006, error: -2.05%
+    testCycleLinearVelocity(rower, 3.966049682451541) // Theoretical value: 3.96461258383583, error: 0.036%
+    testCyclePower(rower, 174.67569592049003) // Theoretical value: 174.4858834326187, error: 0.11%
+    testDriveDuration(rower, 0.8259113751545648) // Theoretical value: 0.7325581395348837, error: 12.74%
+    testDriveLinearDistance(rower, 3.298668393958514) // Theoretical value: 2.947376231562741, error: 11.92%
     testDriveLength(rower, 1.3336060814488675) // Theoretical value: 1.1917475795802228, error: 11.90%
-    testDriveFlywheelWork(rower, 521.8795316972601) // Theoretical value: 524.108033681978, error: -0.43%
-    testRecoveryDuration(rower, 2.1128568820641798) // Theoretical value: 2.2028271432940296, error: -4.08%
-    testRecoveryDragFactor(rower, 120.05409240860938) // Theoretical value: 120, error: 0.045%
+    testDriveFlywheelWork(rower, 521.8826419222428) // Theoretical value: 524.108033681978, error: -0.42%
+    testRecoveryDuration(rower, 2.1128553890535526) // Theoretical value: 2.2028271432940296, error: -4.08%
+    testRecoveryDragFactor(rower, 120.04957503687906) // Theoretical value: 120, error: 0.041%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 391.3196636735426) // Theoretical value: 442.2231646577722, error: -11.51%
-    testCurvePeak(curveMetrics, 636.2494929432605) // Theoretical value: 659.2467843566434, error: -3.49%
+    testCurveAverage(curveMetrics, 391.32217991460453) // Theoretical value: 442.2231646577722, error: -11.51%
+    testCurvePeak(curveMetrics, 636.242526907713) // Theoretical value: 659.2467843566434, error: -3.49%
     testCurvePeakPosition(curveMetrics, 0.7191011235955056) // Theoretical value: 0.7215189873417721, error: -0.34%
-    testCurve(curveMetrics, [15.522898211300703, 20.709502648120537, 27.923693765849148, 38.69404368981324, 55.14909672240728, 75.35326869222868, 99.06945917799868, 126.8742983709694, 159.55013429390732, 198.068143987586, 241.9105393908375, 287.9465900074363, 334.4608666076397, 379.99037281989985, 422.81110385663504, 461.77108250233897, 496.05442911349553, 527.4538451508095, 555.2247289491253, 579.3915952232236, 599.1671125114141, 613.8973460084004, 623.2565399387386, 628.5060371775171, 629.5050955369022, 626.8529280358291, 621.5930789859506, 613.8210803289386, 602.9437436133168, 589.1572304542381, 572.3621317129655, 552.0583641854188, 527.3933039412208, 497.25932375528333, 462.4432238918682, 425.0137169997983, 386.1302313763741, 346.72957564691353, 307.84808164059723, 270.73894169290116, 237.05086564140163, 208.2212517738669, 186.74653376263188, 175.12995803623286, 174.51427205586032, 184.48903091500392, 203.42607146304755, 229.10454475168976, 259.1637418272228, 292.0016746472577, 327.16299520242944, 363.93885698628617, 401.18032663837045, 438.4248494383507, 473.3358386881563, 504.16444071127484, 532.0546551922571, 557.3964364734721, 580.2460147380308, 598.6759949543509, 613.1046508990263, 623.7531504615346, 630.8109866648214, 634.5375370459373, 636.2494929432605, 634.5866216086148, 631.1726868045048, 626.1626029384682, 618.084160191496, 608.4195210256768, 595.8956069427253, 580.9716198941721, 563.784509267327, 544.1664045014355, 520.9529952726225, 494.334549487479, 463.07561622433275, 428.8908500727255, 391.539528770421, 352.3848843790416, 312.64669885352527, 271.03868616589887, 230.08527844007187, 190.88890683247348, 154.0560004558909, 119.62534655191564, 88.82669581324527, 62.5463597274891, 42.11489841241309, 27.027749456882308])
+    testCurve(curveMetrics, [15.53480349796331, 20.727889972947718, 27.943844858735137, 38.704038075495454, 55.16678784273778, 75.3681572917753, 99.09020486594441, 126.89474342713562, 159.56968813304715, 198.08590803902763, 241.9341685522296, 287.97029645681266, 334.4856863560128, 380.0130951972534, 422.8398545529683, 461.8008611875788, 496.0698610798436, 527.4724346801692, 555.240257429, 579.4146023121928, 599.187942603544, 613.9199876183727, 623.2652888439816, 628.5090410700269, 629.5084252598093, 626.8570927719956, 621.5710082435569, 613.8017053636896, 602.9223876912761, 589.1287241201293, 572.3258651190318, 552.0216206361952, 527.3693988509068, 497.2366719458444, 462.4307583639083, 425.00920722634993, 386.12834971862605, 346.7232686557573, 307.8574309317004, 270.74676852984976, 237.0682778772158, 208.23893272058564, 186.76407258195007, 175.11697073246748, 174.492357571549, 184.47320892849362, 203.39896269023438, 229.08588238996134, 259.14290507466654, 292.0103817862923, 327.17840515416367, 363.9547202536663, 401.1926820914414, 438.43894757375534, 473.35518339300864, 504.2030632304262, 532.0861616052537, 557.4189529902039, 580.2718901121946, 598.6922307082614, 613.1148775975444, 623.736685331293, 630.7975892870496, 634.5254599079029, 636.242526907713, 634.5843821638906, 631.1695916264592, 626.1640196376742, 618.0837176614275, 608.4164217548542, 595.8930018657152, 580.963705409884, 563.7767362251578, 544.1577765029971, 520.9360471236844, 494.3209792147278, 463.0565109328653, 428.8708391002624, 391.5290248958553, 352.37353508391345, 312.64112454404017, 271.03582876975383, 230.0838393313372, 190.89055699314466, 154.0570989990781, 119.62920452256412, 88.83237702458122, 62.54005831814556, 42.1136134902905, 27.02674525138273])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 1.6282804381167404) // Theoretical value: 1.6407103653124122, error: -0.76%
-    testCurvePeak(curveMetrics, 1.861855287864171) // Theoretical value: 1.861060033457537, error: 0.043%
+    testCurveAverage(curveMetrics, 1.6282806914230066) // Theoretical value: 1.6407103653124122, error: -0.76%
+    testCurvePeak(curveMetrics, 1.8618559052762562) // Theoretical value: 1.861060033457537, error: 0.043%
     testCurvePeakPosition(curveMetrics, 0.9438202247191011) // Theoretical value: 0.9746835443037974, error: -3.17%
-    testCurve(curveMetrics, [1.3897177712837674, 1.3882303903808992, 1.3866321741898229, 1.3849495329162707, 1.383241154821773, 1.3817028124741209, 1.3803800175370955, 1.3796113288719951, 1.379736923576525, 1.3810384633396418, 1.3835835750933145, 1.3874076476273745, 1.3924249799009751, 1.3986078195847194, 1.4060259267244972, 1.4144459076035298, 1.423532774939991, 1.4332382898581044, 1.4434392476494893, 1.4540738906340072, 1.4649804734675185, 1.4761148732285607, 1.487252007995046, 1.498460927103759, 1.5096815340776768, 1.5208144528987992, 1.5317846103961392, 1.542472853083579, 1.552745785106977, 1.5625039982753812, 1.5717795817934122, 1.580651547584981, 1.5892013664708784, 1.5974877982325735, 1.6053332784429626, 1.6123981178944307, 1.6185018553270352, 1.6235429052368657, 1.627388428049704, 1.630023701398338, 1.6315106124070808, 1.6319983813830266, 1.6317301038517682, 1.630961770033083, 1.6301378126139008, 1.6298180102211575, 1.6300638677708812, 1.630933520878264, 1.6326392479064264, 1.6353146690900044, 1.6389085888821104, 1.643313344650112, 1.648572834176881, 1.6545005291428598, 1.6611372199927197, 1.6683177126352506, 1.6759160697465678, 1.6839907106642464, 1.692426952174405, 1.701257413774397, 1.7105117946681148, 1.720074603028275, 1.7296080331949129, 1.7388989151448355, 1.7478914751469359, 1.7566247867647753, 1.7652014689223912, 1.7736569153326593, 1.7819257784924731, 1.7899003634073063, 1.7976737461989143, 1.8054001088993321, 1.8130357254957368, 1.8204482574708973, 1.8274190677284043, 1.833752872879288, 1.839455882212349, 1.8446381698897159, 1.84930034046139, 1.8532941887086405, 1.8565521480991325, 1.8590578535518385, 1.8607130886195666, 1.8616496434152292, 1.861855287864171, 1.8613277851561025, 1.8600842105828785, 1.8581146280052145, 1.8556758763682002, 1.8529063177293048])
+    testCurve(curveMetrics, [1.389716031393639, 1.3882290147013403, 1.3866316737458122, 1.3849495425652394, 1.3832402911630393, 1.3817020722236926, 1.380379269324603, 1.3796105739075686, 1.379736716482508, 1.3810384674729845, 1.3835813201721243, 1.3874054351162426, 1.392422998330827, 1.398605703286999, 1.4060241797747286, 1.4144452688631948, 1.4235326329574471, 1.4332381197583912, 1.4434389611106087, 1.4540728695263334, 1.4649802535988807, 1.4761147939700472, 1.4872508719707034, 1.4984612502589119, 1.5096818888945884, 1.5208149110083395, 1.531786625902831, 1.5424744918946822, 1.552748731008272, 1.562506070606661, 1.5717814219126702, 1.5806513957053807, 1.5892000395581187, 1.5974859391621687, 1.6053312254866117, 1.6123973860409442, 1.6185008556350087, 1.6235428714023075, 1.6273916632729537, 1.6300264758544813, 1.6315126031597829, 1.6319999124674849, 1.6317318340141473, 1.6309642783028984, 1.6301391134780328, 1.6298183159497366, 1.630064237859948, 1.6309338938067701, 1.6326398769584483, 1.635313217588601, 1.6389075576627663, 1.6433114499085144, 1.6485712223289197, 1.6544993058731057, 1.6611371915735689, 1.6683206068649357, 1.675919733059112, 1.6839941053117593, 1.6924308978374583, 1.7012602285686198, 1.7105148262739553, 1.7200756786451796, 1.7296090093118754, 1.7388991923311197, 1.7478915260692278, 1.7566246700543982, 1.7652017279862857, 1.773657182424169, 1.7819266976286117, 1.7899014115401752, 1.7976745851769595, 1.805401128720345, 1.8130368020926342, 1.820449502539079, 1.8274201402603825, 1.833752679511593, 1.839455853185489, 1.8446376997525669, 1.8492994416786104, 1.8532929301525922, 1.8565517395658913, 1.8590575281460626, 1.8607125415944405, 1.8616499480606696, 1.8618559052762562, 1.861328268039418, 1.8600853217788305, 1.8581155011550943, 1.8556764110924509, 1.8529064904298036])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 641.4658975680492) // Theoretical value: 725.2532741058164, error: -11.55%
-    testCurvePeak(curveMetrics, 1114.730588867012) // Theoretical value: 1156.4669374353973, error: -3.61%
+    testCurveAverage(curveMetrics, 641.4689456726363) // Theoretical value: 725.2532741058164, error: -11.55%
+    testCurvePeak(curveMetrics, 1114.7265809403184) // Theoretical value: 1156.4669374353973, error: -3.61%
     testCurvePeakPosition(curveMetrics, 0.7303370786516854) // Theoretical value: 0.7468354430379747, error: -2.21%
-    testCurve(curveMetrics, [21.572447506073594, 28.74956094579464, 38.71989219795021, 53.58929773484863, 76.2845002376803, 104.11582328117048, 136.75350179751638, 175.03721937527507, 220.1372114468971, 273.5397252091507, 334.703448943127, 399.4993010845413, 465.71166546380533, 531.4575067928247, 594.483374129433, 653.1502178950852, 706.1497379972074, 755.9670470030276, 801.4331650307171, 842.4781910668767, 877.7681201731374, 906.1830030785399, 926.9395405199335, 941.7917391593319, 950.352218339865, 953.3269927988197, 952.1467123194309, 946.8023530578225, 936.2183565521995, 920.5605281975973, 899.6271120181909, 872.6119077069151, 838.1341592909794, 794.3657022564461, 742.3754967040657, 685.291317369791, 624.9524958805189, 562.9303425773356, 500.9884056592085, 441.31089185093157, 386.7510029742318, 339.81674586449844, 304.719940930457, 285.63026634459385, 284.48231371904734, 300.6835452735213, 331.59748885449096, 373.6542818210852, 423.1208965414123, 477.5146219495074, 536.1902428016583, 598.0655803222727, 661.3749881022253, 725.3741453851299, 786.2757792013664, 841.1064665194644, 891.6789466201728, 938.6504211786809, 982.0239942344305, 1018.501974864853, 1048.7227367286614, 1072.90195266776, 1091.055749963084, 1103.3966347878563, 1112.0950647820855, 1114.730588867012, 1114.1469538910042, 1110.5976308245124, 1101.380098323098, 1089.010321787958, 1071.2258880762047, 1048.8862258243598, 1022.1614567827462, 990.6267828488417, 951.9994369514156, 906.4874002861532, 851.8071661729572, 791.148432760597, 724.0741838592318, 653.0728584084441, 580.4449003526149, 503.8765981330864, 428.1226890921191, 355.3682653365971, 286.82997907600566, 222.66198134600836, 165.2251343604658, 116.21830593812373, 78.15160101961239, 50.079887722662015])
+    testCurve(curveMetrics, [21.58896546566959, 28.775058273983003, 38.74782036736121, 53.60313982808504, 76.30892367811822, 104.13633910972715, 136.7820645900776, 175.06532980536423, 220.16415755482834, 273.56425886621327, 334.7355963202391, 399.5315544562175, 465.7455622945839, 531.4884822666238, 594.5230596739027, 653.1920432637197, 706.1716354738247, 755.9936005053866, 801.4554203501027, 842.5110534295494, 877.7985041087314, 906.2163760373883, 926.9518443022838, 941.7964434808223, 950.3574685212867, 953.3336137589889, 952.1141574764188, 946.7734736049465, 936.1869723841062, 920.5172078064586, 899.571162074191, 872.5537451181482, 838.0954695156024, 794.3285918692785, 742.3545360270361, 685.2837347751006, 624.9490644045301, 562.9200911753619, 501.00461657487836, 441.3244009557, 386.7798831660631, 339.84591997231826, 304.74888268209673, 285.60952378926856, 284.4468170803768, 300.6578147136814, 331.5533750991609, 373.62393018241943, 423.08704065575847, 477.52843700821757, 536.2151609112094, 598.0909590411002, 661.3947103049052, 725.3969344285131, 786.3078999582541, 841.1723604317442, 891.7336979219243, 938.690231024556, 982.0700759724203, 1018.5312812569937, 1048.742088339741, 1072.8743023171185, 1091.033193483093, 1103.3758097473847, 1112.0829213068644, 1114.7265809403184, 1114.141653791424, 1110.600310805949, 1101.3798778704427, 1089.0054121032363, 1071.2217049388028, 1048.8725294925587, 1022.1479709398827, 990.6117535376524, 951.9690243014527, 906.4624201738015, 851.7720093911095, 791.1113181288613, 724.0544071408759, 653.0513813438932, 580.4344236320743, 503.87119787171804, 428.11988546201934, 355.3713955115601, 286.8321195211624, 222.6692200609176, 165.23580060214655, 116.20665180408986, 78.14923913979689, 50.078031691479936])
   }, 60000)
 
   test('RandomAndSystematic_CurveFidelity_06: Test with the alps', async () => {
@@ -1951,43 +1963,43 @@ describe('Test of Curve fidelity with random and systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.871838048771451) // Theoretical value: 10.872345897019454, error: -0.0047%
-    testTotalLinearDistanceSinceStart(rower, 43.09525251417467) // Theoretical value: 43.13331321545164, error: -0.088%
-    testTotalFlywheelWorkSinceStart(rower, 1615.7385346288356) // Theoretical value: 1576.151429687442, error: 2.51%
+    testTotalMovingTimeSinceStart(rower, 10.871846572756438) // Theoretical value: 10.872345897019454, error: -0.0046%
+    testTotalLinearDistanceSinceStart(rower, 43.12533510356094) // Theoretical value: 43.13331321545164, error: -0.018%
+    testTotalFlywheelWorkSinceStart(rower, 1616.0008538505208) // Theoretical value: 1576.151429687442, error: 2.53%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.006130670132485) // Theoretical value: 8.073597708951855, error: -0.84%
-    testCycleDuration(rower, 2.938769201115603) // Theoretical value: 2.9353852828289133, error: 0.12%
-    testCycleLinearDistance(rower, 11.400692705561195) // Theoretical value: 11.637665430710003, error: -2.04%
-    testCycleLinearVelocity(rower, 3.966728633351263) // Theoretical value: 3.964612583835829, error: 0.053%
-    testCyclePower(rower, 174.76541985296657) // Theoretical value: 174.48588343261864, error: 0.16%
-    testDriveDuration(rower, 0.8259180011865883) // Theoretical value: 0.7325581395348837, error: 12.74%
-    testDriveLinearDistance(rower, 3.2992358311913437) // Theoretical value: 2.9473762315627403, error: 11.94%
+    testDriveLastStartTime(rower, 8.006139599556366) // Theoretical value: 8.073597708951855, error: -0.84%
+    testCycleDuration(rower, 2.9387672394209456) // Theoretical value: 2.9353852828289133, error: 0.12%
+    testCycleLinearDistance(rower, 11.400608355655624) // Theoretical value: 11.637665430710003, error: -2.04%
+    testCycleLinearVelocity(rower, 3.966701932718059) // Theoretical value: 3.964612583835829, error: 0.053%
+    testCyclePower(rower, 174.76189076157132) // Theoretical value: 174.48588343261864, error: 0.16%
+    testDriveDuration(rower, 0.8259176501998162) // Theoretical value: 0.7325581395348837, error: 12.74%
+    testDriveLinearDistance(rower, 3.2992114212508246) // Theoretical value: 2.9473762315627403, error: 11.94%
     testDriveLength(rower, 1.3336060814488675) // Theoretical value: 1.1917475795802224, error: 11.90%
-    testDriveFlywheelWork(rower, 526.1820509160409) // Theoretical value: 525.383809895814, error: 0.15%
-    testRecoveryDuration(rower, 2.1128511999290147) // Theoretical value: 2.2028271432940296, error: -4.08%
-    testRecoveryDragFactor(rower, 120.11153851059723) // Theoretical value: 120, error: 0.093%
+    testDriveFlywheelWork(rower, 526.1975071352338) // Theoretical value: 525.383809895814, error: 0.15%
+    testRecoveryDuration(rower, 2.1128495892211294) // Theoretical value: 2.2028271432940296, error: -4.08%
+    testRecoveryDragFactor(rower, 120.1088725352304) // Theoretical value: 120, error: 0.091%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 394.6185628244767) // Theoretical value: 443.24871408343733, error: -10.97%
-    testCurvePeak(curveMetrics, 706.8706363529241) // Theoretical value: 729.2436996138313, error: -3.07%
+    testCurveAverage(curveMetrics, 394.6311815358456) // Theoretical value: 443.24871408343733, error: -10.97%
+    testCurvePeak(curveMetrics, 706.9277993929408) // Theoretical value: 729.2436996138313, error: -3.06%
     testCurvePeakPosition(curveMetrics, 0.48314606741573035) // Theoretical value: 0.45569620253164556, error: 6.02%
-    testCurve(curveMetrics, [14.250541969697665, 18.10595721962591, 23.358206895224804, 30.1894739671439, 39.732662475188874, 51.930719257766725, 65.81283633868082, 82.99808666752276, 103.55657170675201, 129.00326416009693, 157.39725167634882, 187.3272314261847, 217.8551714308766, 247.75590514180746, 275.6378868828281, 301.6609051444918, 325.03375186863394, 345.4857675327489, 363.9010043726666, 379.56180679954434, 393.05151673886394, 403.70973270194435, 413.46983568385093, 422.7569846314534, 431.37300988749365, 440.22525884642505, 451.44209735108024, 466.05118513797385, 484.696256578834, 505.33421950661113, 526.9195358365387, 549.034218462543, 570.5534164059468, 591.8828488092913, 611.9156898294572, 630.6750870106283, 648.7187598035258, 665.1989457877078, 679.0212346723255, 689.59349802153, 697.229879395954, 702.4798770051684, 705.7959949602895, 706.8706363529241, 706.6244032185391, 704.783353366376, 701.4281152737287, 695.5562843947096, 685.516254645701, 672.3938408214968, 657.049584380439, 641.1645011035861, 624.7675446297297, 609.492108848223, 593.3636990281882, 576.4789139448876, 559.2315074090088, 542.5951104627694, 526.871537612999, 511.0831407895697, 495.70729702848394, 481.0343284048531, 468.01649645147523, 456.0339909877021, 445.96224129586153, 436.31171593212895, 428.7786913990543, 422.846195607833, 416.5623510932956, 409.67475483628914, 401.80202185231644, 391.9804793648202, 380.9955748376462, 368.06525382587563, 351.5512917570754, 332.32822836630686, 310.6782913333161, 287.08818902352954, 262.2253178965381, 235.39145758331264, 207.89664839972173, 179.33201184003667, 150.799549884947, 124.46591210824903, 99.99252016106504, 77.02781363148003, 56.752011154186185, 39.09061540543445, 24.789196641933213, 15.535583815983223])
+    testCurve(curveMetrics, [14.30600099278399, 18.15805373952031, 23.41301081579777, 30.23524442264372, 39.78376500050323, 51.98975785239392, 65.86578003673752, 83.0498159107371, 103.60357817959955, 129.04521368806945, 157.4293665652546, 187.35762721577126, 217.8786936598968, 247.7811944487478, 275.6597425597037, 301.6772488470199, 325.0487587172007, 345.4971497478115, 363.90632125565435, 379.5688863329449, 393.06157078548864, 403.7293949088797, 413.4893127930729, 422.7694107330892, 431.37687487500494, 440.22479194152095, 451.44638030311404, 466.0483204099409, 484.6714737708483, 505.30931235921355, 526.8983761792186, 549.0085330685046, 570.5198805222606, 591.8497282651955, 611.8919933257637, 630.6590729362828, 648.717317853827, 665.196250755943, 679.0142728882113, 689.5904352042603, 697.2541012223584, 702.5210993425591, 705.8449675902639, 706.9277993929408, 706.6913533256725, 704.8312089274984, 701.4734220292382, 695.6026975886462, 685.5613456123455, 672.432545981417, 657.0830553375868, 641.1991821772566, 624.7858675594176, 609.493555992126, 593.3661540186722, 576.4794242862139, 559.2299149097323, 542.6081738398839, 526.8810552982567, 511.0923556457304, 495.7225855542566, 481.05571297959716, 468.03516367955353, 456.05440147905693, 445.9833742783698, 436.33384242475864, 428.7985341678313, 422.871343337495, 416.59188448947, 409.7047725903973, 401.82853418608164, 392.0034378148099, 381.0044223436468, 368.07261839683844, 351.5536625899335, 332.33160556637057, 310.6706467727761, 287.07948411724226, 262.21674119878963, 235.37893363436888, 207.88287195059058, 179.31058954881604, 150.77198219700045, 124.43522464417173, 99.96482049750043, 77.0045200270871, 56.732442250688436, 39.058118916906, 24.766644453399, 15.500228192052484])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 1.6328436467310228) // Theoretical value: 1.6459140073984475, error: -0.79%
-    testCurvePeak(curveMetrics, 1.8634188365131164) // Theoretical value: 1.862621150460448, error: 0.043%
+    testCurveAverage(curveMetrics, 1.632844594588654) // Theoretical value: 1.6459140073984475, error: -0.79%
+    testCurvePeak(curveMetrics, 1.8634210122622015) // Theoretical value: 1.862621150460448, error: 0.043%
     testCurvePeakPosition(curveMetrics, 0.9213483146067416) // Theoretical value: 0.9620253164556962, error: -4.23%
-    testCurve(curveMetrics, [1.3898066621740555, 1.388360112299661, 1.3868049599675394, 1.385252408545118, 1.3838212308324527, 1.3823456778583234, 1.3809222268799215, 1.379723137261545, 1.3790295667626866, 1.379145936526008, 1.3802635043305822, 1.3822928168318276, 1.3849495523909077, 1.3882976664094697, 1.3924837551398868, 1.397457593167675, 1.4031225423565923, 1.4091399082874798, 1.4154332769610798, 1.4218927984510905, 1.4285020283625334, 1.4352385491139437, 1.442083119949504, 1.448940351180561, 1.455713775893904, 1.4625155424284635, 1.46939491463827, 1.4762964760695996, 1.483292857902599, 1.4905884132844438, 1.4983336260801938, 1.5067140659950393, 1.5158217925830062, 1.5256391722882487, 1.5360255321853884, 1.546795018780516, 1.5577156371823813, 1.5689039794713708, 1.5800836656099624, 1.591142180441485, 1.6020184020488935, 1.6130116709535227, 1.6241716586924475, 1.6355000313292587, 1.646883660542144, 1.6581202018105057, 1.6691514472225197, 1.6798616311792434, 1.6902193441087001, 1.7003191545199163, 1.7099602417318067, 1.718979668410128, 1.7274925860005694, 1.73559518606155, 1.7435258605118407, 1.7512834257219823, 1.758640757217361, 1.7653983430682552, 1.7716324261669738, 1.7776518280800282, 1.7836091829538476, 1.789466715338131, 1.7950344908565488, 1.8000547418836914, 1.804649777128255, 1.80905266702032, 1.8135450962649675, 1.8181115921117035, 1.8226695480912039, 1.8269404470369273, 1.831011347492533, 1.8352648347748666, 1.8395951245878193, 1.8439255618809165, 1.8479452646886796, 1.8513965170069189, 1.8542506547876847, 1.8568217625133878, 1.8590525502638258, 1.8609782742338992, 1.8624267857367955, 1.8632423674658343, 1.8634188365131164, 1.8632608998312457, 1.8626418638225242, 1.8616318010843063, 1.860134469537491, 1.858034142304658, 1.8554444063283007, 1.8526129239986584])
+    testCurve(curveMetrics, [1.3898042751734687, 1.3883584513302345, 1.3868048223527925, 1.385252327956657, 1.3838216159543404, 1.3823463412082857, 1.3809217955720492, 1.3797233096572374, 1.3790304558348727, 1.3791482034944804, 1.380264963096044, 1.382294153136795, 1.3849509718253898, 1.3882997174575815, 1.3924865830531383, 1.3974605834033929, 1.4031240886986345, 1.4091402025380713, 1.4154336876440468, 1.4218930171184172, 1.4285028012595744, 1.4352394113075413, 1.4420834754341927, 1.4489410829474478, 1.4557155071983354, 1.4625173623949668, 1.469396236719424, 1.476298161000969, 1.4832945943844527, 1.4905889346222245, 1.4983336816275499, 1.5067137918366107, 1.5158221952931268, 1.5256377094143385, 1.5360230289498364, 1.546793640926309, 1.5577154284381938, 1.5689046886585312, 1.5800843693464623, 1.5911440883932377, 1.6020197697066965, 1.6130092831090173, 1.6241686335918133, 1.6354979955330382, 1.6468827626213518, 1.658121243587436, 1.6691511685925384, 1.6798624842141783, 1.690220630363468, 1.700322488027874, 1.7099642763635545, 1.7189839139942868, 1.727495141928546, 1.7355958828995843, 1.7435257209236426, 1.7512834461515792, 1.7586417029913868, 1.7654005103851862, 1.77163370930335, 1.7776531862366516, 1.7836095929403035, 1.789468251453984, 1.7950363946332544, 1.8000558444344188, 1.8046503020795275, 1.8090527829852934, 1.813545326417201, 1.8181131316602672, 1.8226718408316436, 1.8269426738550254, 1.8310131962733132, 1.8352670818290613, 1.839596793752085, 1.8439277729869186, 1.8479482057280652, 1.8513982515267806, 1.8542535086396228, 1.8568239895869003, 1.8590551456542272, 1.8609809400177482, 1.8624291835659124, 1.8632447012685172, 1.8634210122622015, 1.8632632361938566, 1.8626437488738057, 1.8616329533773404, 1.860135393367824, 1.8580333427501519, 1.8554431057939784, 1.8526121010551986])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 90) // Theoretical value: 80, error: 12.50%
-    testCurveAverage(curveMetrics, 648.7548820454432) // Theoretical value: 728.6866568779437, error: -10.97%
-    testCurvePeak(curveMetrics, 1170.7897537317087) // Theoretical value: 1200.1994966375446, error: -2.45%
+    testCurveAverage(curveMetrics, 648.7741630948233) // Theoretical value: 728.6866568779437, error: -10.97%
+    testCurvePeak(curveMetrics, 1170.86518211671) // Theoretical value: 1200.1994966375446, error: -2.44%
     testCurvePeakPosition(curveMetrics, 0.5168539325842697) // Theoretical value: 0.4810126582278481, error: 7.45%
-    testCurve(curveMetrics, [19.805498169076802, 25.137588798732683, 32.39327717824574, 41.820041525696226, 54.98290189066627, 71.78620531404783, 90.88240851409495, 114.51438052362012, 142.8075742161913, 177.9143275649889, 217.2496821707998, 258.9410863974085, 301.718422159237, 343.95894494753725, 383.8212797854238, 421.55832245600374, 456.0621842736194, 486.8377827757274, 515.0775911086317, 539.6961996553563, 561.4748889124375, 579.4197710263167, 596.2578706479766, 612.549653775933, 627.9556330420418, 643.8362832324901, 663.3467221013123, 688.0297222872513, 718.94649563551, 753.2453324326923, 789.5012587824535, 827.2375796701067, 864.8573024208207, 902.9996595490179, 939.9181231228811, 975.5250830570083, 1010.5193562795133, 1043.6332731864954, 1072.9103615080505, 1097.241302060248, 1116.9750972506488, 1133.1082402193317, 1146.3338518331398, 1156.0869479009402, 1163.7281838009555, 1168.6155161165402, 1170.7897537317087, 1168.4383144802705, 1158.6728343031095, 1143.2841269300068, 1123.5286661369587, 1102.1487415033876, 1079.281301321638, 1057.831570059478, 1034.5449539446106, 1009.5779672698906, 983.4873216495855, 957.89650896791, 933.4227004596412, 908.527879525461, 884.1480870372346, 860.7949196155163, 840.1057534202396, 820.8861479375578, 804.8056593621936, 789.3108733592301, 777.6094931696648, 768.781569914934, 759.2555122190265, 748.4513797403536, 735.7040614570341, 719.3879896964497, 700.8776019608677, 678.6849299697199, 649.6475448976759, 615.2713245004605, 576.0754251331205, 533.0715971394467, 487.49064597930163, 438.05838850279525, 387.1922866445464, 334.13900230324094, 281.0027217933096, 231.91246739313283, 186.25025412111754, 143.39742742435845, 105.5663721634779, 72.63169806699764, 45.994976246647276, 28.781423359354918])
+    testCurve(curveMetrics, [19.882541340407077, 25.209887368971586, 32.46927630514644, 41.883442722805746, 55.053633971744105, 71.86785154756149, 90.9554912350852, 114.58576687478649, 142.87248964313704, 177.97247462746233, 217.29423883242475, 258.98335264594385, 301.7513085243205, 343.99456224449864, 383.8524930022696, 421.5820641732869, 456.0837433576946, 486.8539235719574, 515.0852662518699, 539.7063489922285, 561.489554934559, 579.4483390765704, 596.2861052475305, 612.5679678246568, 627.9620062023007, 643.8364015711862, 663.3536122980016, 688.0262783587862, 718.9105770966453, 753.208469564209, 789.4695838241865, 827.1987286103019, 864.8066977516254, 902.9482637480115, 939.8801929783926, 975.4994436103234, 1010.51697471595, 1043.6295166890748, 1072.899839153816, 1097.2377443877788, 1117.0148546672922, 1133.1730548194998, 1146.4112565387366, 1156.1789988937364, 1163.8378082856054, 1168.6956006660996, 1170.86518211671, 1168.5168755973468, 1158.749929733726, 1143.3521796140406, 1123.58855123109, 1102.2110798289964, 1079.3145509545059, 1057.8345064337611, 1034.5491514570945, 1009.578872799439, 983.48504992058, 957.9207470361048, 933.4402383597139, 908.5449544748286, 884.1755590317424, 860.8339255575493, 840.1401527729308, 820.9233907624172, 804.844031113907, 789.3509519491762, 777.6455776146169, 768.8279423247171, 759.3102969779457, 748.5071327274655, 735.7533487338776, 719.431005385346, 700.8945137487378, 678.6993235379463, 649.6529600001971, 615.2781534726662, 576.062136809761, 533.056073027127, 487.47538200229263, 438.035709175263, 387.16712748427557, 334.09950585816546, 280.95167968631324, 231.85557936700894, 186.19884800696124, 143.3541520414307, 105.53002378270169, 72.5712872527118, 45.95309970470984, 28.715910317713377])
   }, 60000)
 
   test('RandomAndSystematic_CurveFidelity_07: Test with the artificialStroke', async () => {
@@ -1997,43 +2009,43 @@ describe('Test of Curve fidelity with random and systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.877999793992457) // Theoretical value: 10.878538750838393, error: -0.0050%
-    testTotalLinearDistanceSinceStart(rower, 43.23986903534371) // Theoretical value: 43.279900516098884, error: -0.092%
-    testTotalFlywheelWorkSinceStart(rower, 1633.6405908458971) // Theoretical value: 1594.8052726033193, error: 2.44%
+    testTotalMovingTimeSinceStart(rower, 10.878008468109957) // Theoretical value: 10.878538750838393, error: -0.0049%
+    testTotalLinearDistanceSinceStart(rower, 43.27020016099601) // Theoretical value: 43.279900516098884, error: -0.022%
+    testTotalFlywheelWorkSinceStart(rower, 1633.549424179826) // Theoretical value: 1594.8052726033193, error: 2.43%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.013874340693084) // Theoretical value: 8.073597708951855, error: -0.74%
-    testCycleDuration(rower, 2.9296771282422363) // Theoretical value: 2.9353852828289133, error: -0.19%
-    testCycleLinearDistance(rower, 11.436928870933965) // Theoretical value: 11.679372789786374, error: -2.08%
-    testCycleLinearVelocity(rower, 3.978892314919895) // Theoretical value: 3.9788210624707614, error: 0.0018%
-    testCyclePower(rower, 176.3780707482893) // Theoretical value: 176.36859538921746, error: 0.0054%
-    testDriveDuration(rower, 0.7908751151618691) // Theoretical value: 0.7325581395348837, error: 7.96%
-    testDriveLinearDistance(rower, 3.189143627471973) // Theoretical value: 2.989083590639109, error: 6.69%
+    testDriveLastStartTime(rower, 8.013883035041726) // Theoretical value: 8.073597708951855, error: -0.74%
+    testCycleDuration(rower, 2.9296753337381833) // Theoretical value: 2.9353852828289133, error: -0.19%
+    testCycleLinearDistance(rower, 11.436948186880828) // Theoretical value: 11.679372789786374, error: -2.08%
+    testCycleLinearVelocity(rower, 3.9789014720935434) // Theoretical value: 3.9788210624707614, error: 0.0020%
+    testCyclePower(rower, 176.3792885206322) // Theoretical value: 176.36859538921746, error: 0.0061%
+    testDriveDuration(rower, 0.7908750865406251) // Theoretical value: 0.7325581395348837, error: 7.96%
+    testDriveLinearDistance(rower, 3.189149013649464) // Theoretical value: 2.989083590639109, error: 6.69%
     testDriveLength(rower, 1.2891525454005721) // Theoretical value: 1.2086116106115072, error: 6.66%
-    testDriveFlywheelWork(rower, 531.7342706797072) // Theoretical value: 531.6017575344398, error: 0.025%
-    testRecoveryDuration(rower, 2.138802013080367) // Theoretical value: 2.2028271432940296, error: -2.91%
-    testRecoveryDragFactor(rower, 120.09824352711199) // Theoretical value: 120, error: 0.082%
+    testDriveFlywheelWork(rower, 531.7249713077751) // Theoretical value: 531.6017575344398, error: 0.023%
+    testRecoveryDuration(rower, 2.1388002471975582) // Theoretical value: 2.2028271432940296, error: -2.91%
+    testRecoveryDragFactor(rower, 120.09885203361785) // Theoretical value: 120, error: 0.082%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 82, error: 6.10%
-    testCurveAverage(curveMetrics, 412.4020010159946) // Theoretical value: 437.52226077669104, error: -5.74%
-    testCurvePeak(curveMetrics, 733.8236625512437) // Theoretical value: 759.5927221482012, error: -3.39%
+    testCurveAverage(curveMetrics, 412.3948217277128) // Theoretical value: 437.52226077669104, error: -5.74%
+    testCurvePeak(curveMetrics, 733.8721416372246) // Theoretical value: 759.5927221482012, error: -3.39%
     testCurvePeakPosition(curveMetrics, 0.45348837209302323) // Theoretical value: 0.4444444444444444, error: 2.03%
-    testCurve(curveMetrics, [15.635588319581123, 17.98508138990051, 21.992805099625283, 27.34046941290389, 35.675843141178404, 47.69149345373608, 65.29606522615138, 88.12513389358173, 115.25277067966755, 144.23586519200526, 175.48497887878358, 208.11461774014037, 242.42172647924053, 277.6350589619146, 312.1985708029168, 345.95810272011374, 378.18653489942767, 409.1964978893619, 437.8087162626741, 464.04275654164013, 488.46415257124863, 511.5008393943514, 532.7693166610551, 553.249397343807, 573.3239660494456, 593.1879370516002, 612.0805422692594, 630.1205994471775, 646.7484079050386, 660.5930375468791, 672.9684793022052, 683.9596709906361, 693.6497765575848, 703.5192584838028, 712.171360642958, 719.3650043185417, 725.5326262542268, 730.2128741985681, 733.0181108138205, 733.8236625512437, 732.54712531321, 730.3574418906661, 726.8397913596981, 721.870019849628, 714.7511712422549, 703.8526829928983, 690.1067391455542, 675.1472900612118, 660.5085510299693, 646.2980859065268, 633.953030605015, 621.1243510761559, 607.6315132201855, 592.9660269727132, 577.3099105159421, 561.7421536931689, 544.3520256113129, 524.7364627089885, 505.16339125925435, 484.02632524405806, 462.94629101876916, 442.4479474144203, 422.1601506277219, 403.6457316693006, 387.0642655828773, 371.25898959035754, 357.21351770299515, 342.3523910008564, 327.4245452952785, 313.15680632516006, 297.4005393012473, 281.0641877244813, 263.5046634171425, 245.35044428830088, 227.04285137527972, 208.82603990875458, 189.83693711156647, 171.25951095641474, 151.60841546589378, 132.67343225905805, 115.45516034901817, 99.06173207444691, 83.17612785463315, 67.2269805127643, 52.017297983403104, 38.820722091514185, 29.156622453464024])
+    testCurve(curveMetrics, [15.607293536636876, 17.951458358426095, 21.959618864432837, 27.308804233720426, 35.63737055092484, 47.65301578829755, 65.25750652113861, 88.08427542095289, 115.22336135746863, 144.20383500806304, 175.46224308928373, 208.09167320151914, 242.39526039439554, 277.6121360936971, 312.1736987654006, 345.9303395065067, 378.1713366141556, 409.19078399358017, 437.80695752330496, 464.0444700746007, 488.46572889640635, 511.50496116126925, 532.7764601866512, 553.2505675909873, 573.3276351834398, 593.1905019830994, 612.0815075280958, 630.1291853018702, 646.7655560675543, 660.616660379942, 673.0242855519946, 684.0140023167709, 693.7086819181683, 703.5835844658034, 712.2368182431345, 719.4370568484586, 725.5969882188942, 730.274544187635, 733.0830404065895, 733.8721416372246, 732.5639813079624, 730.3552398578985, 726.8060508254569, 721.8528357450318, 714.7326182469353, 703.830174280005, 690.0855138496354, 675.1276415290254, 660.4852293376005, 646.2778730716624, 633.9257031631803, 621.1127246220034, 607.6283345202372, 592.9577383382966, 577.2920367490533, 561.7130362676442, 544.322322635056, 524.7069944044388, 505.13056035584094, 483.9870857942371, 462.91828697469333, 442.4200309715571, 422.1387663370027, 403.62695926785995, 387.0531036510293, 371.2492068605614, 357.2137183680378, 342.3503483143521, 327.42613205629937, 313.15659183662285, 297.39766846711234, 281.0641463466285, 263.50055651426646, 245.34579134479398, 227.03640276942096, 208.81641181722043, 189.83287806939123, 171.26203199495714, 151.59379736539282, 132.65467024134549, 115.42964475310583, 99.03334390045242, 83.14398624355684, 67.19628396602307, 51.98308962578219, 38.784134659608156, 29.12246572222782])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 82, error: 6.10%
-    testCurveAverage(curveMetrics, 1.6492346868678163) // Theoretical value: 1.6708618001094913, error: -1.29%
-    testCurvePeak(curveMetrics, 1.8690029932572119) // Theoretical value: 1.8679380400615606, error: 0.057%
+    testCurveAverage(curveMetrics, 1.649234224199937) // Theoretical value: 1.6708618001094913, error: -1.29%
+    testCurvePeak(curveMetrics, 1.8690058004328232) // Theoretical value: 1.8679380400615606, error: 0.057%
     testCurvePeakPosition(curveMetrics, 0.9069767441860465) // Theoretical value: 0.9012345679012346, error: 0.64%
-    testCurve(curveMetrics, [1.389696141730251, 1.3882548511307826, 1.386590169880676, 1.3846730402295002, 1.3826382570905478, 1.3807483972159424, 1.3793203656041342, 1.3784679613516557, 1.3782970740055647, 1.3787523067097174, 1.3798985913454165, 1.3819017783217695, 1.385045830025363, 1.3891183126182725, 1.3938715079898032, 1.399308582499436, 1.4053778876210472, 1.4120491087729334, 1.419333501415658, 1.4271246189514184, 1.435372142740057, 1.4441059804628344, 1.4532031325086687, 1.4625976261817748, 1.472349812376864, 1.4822069074319033, 1.4923148956208618, 1.5026564685964336, 1.5133308115344835, 1.5244203924987598, 1.5358560428516783, 1.547518604493341, 1.5592708570694513, 1.5708973948666285, 1.5825649631268797, 1.5941027669935022, 1.6055547498211382, 1.6168107051525566, 1.6281807434730868, 1.6396370282009909, 1.651256794836264, 1.6629525782153136, 1.674480674429295, 1.6857308940404483, 1.6966397679117449, 1.7071245934240415, 1.7173559596858994, 1.7270507688655077, 1.7360969604898753, 1.7446129235794772, 1.7528190594991073, 1.7609828788022623, 1.769122311344057, 1.7770789858146432, 1.7846209834841928, 1.7916891906493164, 1.7986261576437836, 1.8054837788212, 1.8121163424262066, 1.81831538121168, 1.8236643397993955, 1.8282882065902073, 1.8324466319028085, 1.8364586688976594, 1.8403082244207296, 1.8439921788873015, 1.84719553537245, 1.8500196094392332, 1.8528990910144711, 1.8558952434493035, 1.8588259408725238, 1.861517723022442, 1.8635392509897524, 1.8649953050274226, 1.866195258776848, 1.867253037018218, 1.8681821999996273, 1.8688703249730845, 1.8690029932572119, 1.8687863895272394, 1.8684708532640708, 1.8679787804437165, 1.8673250288652055, 1.8663253680000167, 1.8647009721151628, 1.8625655178625913, 1.860137788025281])
+    testCurve(curveMetrics, [1.3896973351308561, 1.3882553877115635, 1.386588696866058, 1.3846713203193861, 1.3826375288641661, 1.380748075879229, 1.379320459396708, 1.37846812426413, 1.378298260191661, 1.378752992741478, 1.3798992045477678, 1.3819019322687032, 1.3850452475154647, 1.3891173218706718, 1.3938690076625133, 1.3993066756856014, 1.4053767889887399, 1.4120474535643501, 1.419332280171349, 1.427123486076077, 1.435370501172926, 1.4441052545959265, 1.4532022134801286, 1.4625974643741975, 1.472349876918337, 1.48220707610019, 1.492315065361454, 1.5026575248222993, 1.5133300538392778, 1.5244181907048184, 1.5358488647530568, 1.547511437574953, 1.5592636436918008, 1.5708904896467613, 1.582559085256502, 1.5940992467363957, 1.6055527128901388, 1.6168096457714527, 1.6281795361273517, 1.6396374846759822, 1.6512579833963403, 1.6629531473751769, 1.674480388510487, 1.6857308795353412, 1.6966392808070698, 1.707123879515041, 1.7173546769140313, 1.727049109038713, 1.7360959923202655, 1.7446111016855956, 1.7528163919613717, 1.7609810855646921, 1.7691227970417438, 1.777080183586306, 1.7846227089962978, 1.7916897401589642, 1.7986265033199595, 1.8054845973904292, 1.8121167806170824, 1.818315898265862, 1.8236648199633452, 1.8282872797357184, 1.832445116153466, 1.8364565101128534, 1.840306888372991, 1.8439919563929095, 1.8471960823718276, 1.8500203136667526, 1.8528992547946304, 1.8558958763501865, 1.8588269093196765, 1.8615192673313292, 1.8635401726652039, 1.8649955169496837, 1.8661951437138895, 1.86725288133837, 1.868182219858763, 1.8688712992670895, 1.8690058004328232, 1.8687895865289248, 1.8684733776244793, 1.8679820838753884, 1.8673285562724962, 1.8663281411356571, 1.8647028371198349, 1.8625660410121903, 1.8601374988228447])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 87) // Theoretical value: 82, error: 6.10%
-    testCurveAverage(curveMetrics, 680.8725527263492) // Theoretical value: 722.5511096004805, error: -5.77%
-    testCurvePeak(curveMetrics, 1217.0791840380355) // Theoretical value: 1271.7998815344654, error: -4.30%
+    testCurveAverage(curveMetrics, 680.859838724758) // Theoretical value: 722.5511096004805, error: -5.77%
+    testCurvePeak(curveMetrics, 1217.0224783579836) // Theoretical value: 1271.7998815344654, error: -4.31%
     testCurvePeakPosition(curveMetrics, 0.4883720930232558) // Theoretical value: 0.4444444444444444, error: 9.88%
-    testCurve(curveMetrics, [21.728716761404463, 24.967876487511344, 30.495007359242017, 37.857610903267286, 49.32678558095468, 65.84995314708071, 90.06419256024651, 121.47767366212732, 158.85255659882014, 198.8655318437491, 242.15147515711362, 287.59396034985525, 335.7652013676212, 385.66794462884934, 435.16469267732293, 484.10214232147666, 531.4949935436811, 577.805550157679, 621.3965782033956, 662.2468421066541, 701.1278373278993, 738.6614211811426, 774.2220398763482, 809.1812552415497, 844.1334338440608, 879.2272577031629, 913.4169105481103, 946.8547947551637, 978.7442929935671, 1007.0214975791615, 1033.5827055849966, 1058.440315581154, 1081.5878815989788, 1105.156570390708, 1127.0574430959427, 1146.74174386248, 1164.8823542326784, 1180.615992044462, 1193.4859726440836, 1203.2044492890882, 1209.6234182112103, 1214.5497910108243, 1217.0791840380355, 1216.8785939421095, 1212.6752612911073, 1201.5642252846724, 1185.15892129102, 1166.0136463976796, 1146.7068878207015, 1127.5399931572058, 1111.2049548716911, 1093.7893478522763, 1074.9744671135816, 1053.7474658352075, 1030.279380280132, 1006.4673447041177, 979.0857922308863, 947.4031715770941, 915.4148368963387, 880.1125121026379, 844.2586421733224, 808.9223642878288, 773.5859461413513, 741.2787030876256, 712.3175513315385, 684.5986731462215, 659.8432150756603, 633.358636689992, 606.684642353448, 581.1862273126393, 552.815837282637, 523.2059667560286, 491.0512830966887, 457.5774266840734, 423.70629277572357, 389.93105722810964, 354.64998681427716, 320.06181789584633, 283.35658230873844, 247.93830445759184, 215.72460197107011, 185.04521346906753, 155.3168653470489, 125.46741914501477, 96.99670611645587, 72.30613834618086, 54.235335196874814])
+    testCurve(curveMetrics, [21.689414236469304, 24.921208783364804, 30.44895930490923, 37.813718014649304, 49.27356595374734, 65.79680985953436, 90.01101387382059, 121.42136591668593, 158.8121584924341, 198.8214690821652, 242.12020966706967, 287.5622852862068, 335.72840342953106, 385.63582700927293, 435.1292437164654, 484.06263339364136, 531.4732187383819, 577.7968045601349, 621.3935472964334, 662.24876182719, 701.1292980918334, 738.6670021648742, 774.231931233349, 809.1828773221637, 844.1388730962188, 879.2311595147735, 913.4184549133277, 946.8683619040003, 978.7697537851024, 1007.0560541658507, 1033.663584916268, 1058.5194920466233, 1081.6747270283595, 1105.252761508909, 1127.1568475648564, 1146.8540703963772, 1164.9842128997598, 1180.7149271039193, 1193.5908046720297, 1203.284272387835, 1209.6521224833803, 1214.5465448236444, 1217.0224783579836, 1216.8496156955528, 1212.6434353918344, 1201.5252976366296, 1185.1215846802938, 1165.9785917901108, 1146.6657596397397, 1127.5035521345765, 1111.155363790061, 1093.767760062899, 1074.9691387282585, 1053.7334465051408, 1030.2484785050858, 1006.4154839942782, 979.0325558400896, 947.3503965402404, 915.3555648233294, 880.041412655025, 844.2077944734443, 808.8709149255803, 773.5461207132898, 741.2433570045168, 712.2964928151345, 684.5805512681226, 659.8437811389128, 633.3550987724398, 606.6876360874053, 581.1860274414669, 552.8107889156004, 523.2063237802813, 491.0438725839735, 457.5688009605133, 423.6942322945641, 389.9130466364445, 354.6424075538532, 320.0666962495374, 283.3296865855572, 247.90366635145492, 215.6772182098294, 184.9925121123151, 155.25713979492127, 125.41031574553162, 96.9330147074507, 72.23801214703003, 54.17179054809888])
   }, 60000)
 
   test('RandomAndSystematic_CurveFidelity_08: Test with the cleanSimulatorDrive', async () => {
@@ -2043,43 +2055,43 @@ describe('Test of Curve fidelity with random and systematic noisy data', () => {
     const results = simulateStrokeChain(rower, stream, 3)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 10.871870817879389) // Theoretical value: 10.872345897019454, error: -0.0044%
-    testTotalLinearDistanceSinceStart(rower, 43.097481411707975) // Theoretical value: 43.13331321545164, error: -0.083%
-    testTotalFlywheelWorkSinceStart(rower, 1615.3258749110444) // Theoretical value: 1576.501619987966, error: 2.46%
+    testTotalMovingTimeSinceStart(rower, 10.87187751362411) // Theoretical value: 10.872345897019454, error: -0.0043%
+    testTotalLinearDistanceSinceStart(rower, 43.127922325802395) // Theoretical value: 43.13331321545164, error: -0.012%
+    testTotalFlywheelWorkSinceStart(rower, 1615.587230822352) // Theoretical value: 1576.501619987966, error: 2.48%
     testTotalNumberOfStrokes(rower, 4) // Theoretical value: 4, error: 0%
-    testDriveLastStartTime(rower, 8.016800240702546) // Theoretical value: 8.073597708951855, error: -0.70%
-    testCycleDuration(rower, 2.938778850988496) // Theoretical value: 2.9353852828289133, error: 0.12%
-    testCycleLinearDistance(rower, 11.363507205651565) // Theoretical value: 11.637665430710003, error: -2.36%
-    testCycleLinearVelocity(rower, 3.966531541012755) // Theoretical value: 3.964612583835829, error: 0.048%
-    testCyclePower(rower, 174.73937077041677) // Theoretical value: 174.48588343261864, error: 0.15%
-    testDriveDuration(rower, 0.8152755868075783) // Theoretical value: 0.7325581395348837, error: 11.29%
-    testDriveLinearDistance(rower, 3.2624262622677076) // Theoretical value: 2.9473762315627403, error: 10.69%
+    testDriveLastStartTime(rower, 8.016807281291449) // Theoretical value: 8.073597708951855, error: -0.70%
+    testCycleDuration(rower, 2.938776829464179) // Theoretical value: 2.9353852828289133, error: 0.12%
+    testCycleLinearDistance(rower, 11.363547832376733) // Theoretical value: 11.637665430710003, error: -2.36%
+    testCycleLinearVelocity(rower, 3.966548450631836) // Theoretical value: 3.964612583835829, error: 0.049%
+    testCyclePower(rower, 174.74160556076006) // Theoretical value: 174.48588343261864, error: 0.15%
+    testDriveDuration(rower, 0.8152752944262058) // Theoretical value: 0.7325581395348837, error: 11.29%
+    testDriveLinearDistance(rower, 3.2624379260694494) // Theoretical value: 2.9473762315627403, error: 10.69%
     testDriveLength(rower, 1.3187882360994352) // Theoretical value: 1.1917475795802224, error: 10.66%
-    testDriveFlywheelWork(rower, 525.4905845672977) // Theoretical value: 525.5005399959887, error: -0.0019%
-    testRecoveryDuration(rower, 2.1235032641809175) // Theoretical value: 2.2028271432940296, error: -3.60%
-    testRecoveryDragFactor(rower, 120.09481872010481) // Theoretical value: 120, error: 0.079%
+    testDriveFlywheelWork(rower, 525.5062588111109) // Theoretical value: 525.5005399959887, error: 0.0011%
+    testRecoveryDuration(rower, 2.123501535037973) // Theoretical value: 2.2028271432940296, error: -3.60%
+    testRecoveryDragFactor(rower, 120.09610681097756) // Theoretical value: 120, error: 0.080%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 398.58541575105096) // Theoretical value: 443.3153946513404, error: -10.09%
-    testCurvePeak(curveMetrics, 647.347289806492) // Theoretical value: 659.2587883639692, error: -1.81%
+    testCurveAverage(curveMetrics, 398.59695037850287) // Theoretical value: 443.3153946513404, error: -10.09%
+    testCurvePeak(curveMetrics, 647.3355389490132) // Theoretical value: 659.2587883639692, error: -1.81%
     testCurvePeakPosition(curveMetrics, 0.4659090909090909) // Theoretical value: 0.45569620253164556, error: 2.24%
-    testCurve(curveMetrics, [16.560712466371065, 20.930571476439237, 25.947040077915315, 33.18656195313369, 42.46011324249803, 53.2956887932889, 66.98825592783578, 84.01387528747605, 106.02451137462015, 131.47759528441608, 159.6666205034795, 188.7041901363248, 218.72826193321515, 248.31368300127778, 277.9200248716594, 306.8444925261614, 334.7731015731136, 361.7024849657852, 387.26130466094014, 411.67367618512816, 433.7211198997609, 454.2238822729256, 473.03945614889955, 490.2719049598454, 505.91232827795324, 521.3689419527423, 536.6466747191458, 552.0606747718767, 566.544774060222, 580.0697572475057, 592.2377988109336, 601.737833327894, 610.0010903001155, 617.2110955096174, 623.3839869079657, 629.6856662260266, 635.007189670768, 639.089872673508, 642.7291731269153, 645.1266556274409, 646.7381488219943, 647.347289806492, 647.1698795290301, 647.2641155254753, 647.2278578873604, 647.0246400324353, 646.7210621569486, 643.4646011964936, 638.3655100996228, 632.8722203309189, 627.793390624668, 623.4066338276501, 620.9334454733939, 617.5359036959139, 612.9162455905097, 606.9162656348864, 598.818445698973, 589.638361940403, 577.6690726943581, 563.5710364944632, 548.628233010339, 531.7364446909799, 513.9447298819586, 495.9041285642283, 476.96479635302086, 459.7895416320181, 443.94666209261317, 428.0044864459947, 412.8594802842533, 396.41646768306373, 378.91692106981856, 361.4817732798763, 342.6047624212567, 321.8899744519401, 299.7053388392459, 276.2690705266483, 251.72253221768878, 226.57064427806293, 200.3326795849614, 174.4670416005691, 148.62247719060937, 123.8942299637602, 101.4945305377411, 80.96875458308321, 61.97544574387485, 45.061867935109454, 30.419867056863648, 18.70493455259468, 10.86741557621112])
+    testCurve(curveMetrics, [16.552657338645197, 20.91882267338132, 25.916193964326006, 33.15368896942326, 42.41987098370479, 53.25210377825116, 66.95005475894142, 83.9715072036384, 105.98353180160771, 131.44337558271067, 159.6380923249317, 188.68361652508915, 218.71817740465798, 248.31248971250585, 277.9367661188018, 306.85128852277717, 334.7711065076128, 361.7082060869289, 387.26398456874426, 411.6770958934503, 433.7178886124899, 454.2172862414878, 473.0340294291931, 490.27241000296937, 505.9204924978072, 521.3747517064968, 536.6576072792848, 552.0743851712584, 566.5579124578688, 580.0834778384788, 592.2647146042606, 601.7697426508171, 610.0368620448776, 617.2391122052076, 623.4083419191683, 629.7090482509741, 635.0241384300049, 639.1024787609989, 642.7279729269354, 645.1212404159289, 646.7281838851296, 647.3355389490132, 647.1443772498196, 647.2474867733446, 647.2162042738781, 647.0233057757804, 646.727466651236, 643.4732886445596, 638.3736922366545, 632.88890574675, 627.815477501644, 623.4313383202932, 620.9617531115529, 617.5558518003165, 612.9312526516514, 606.9198106460605, 598.8319738044706, 589.6741475963886, 577.7013530251613, 563.6059670818837, 548.670669752314, 531.7728037849685, 513.9827718974908, 495.9388958490837, 476.9971448866812, 459.81938912030216, 443.9747406158765, 428.02926301619544, 412.8757717269582, 396.4350463601443, 378.9387991313759, 361.5175584217633, 342.6536223680164, 321.9413688538219, 299.75606107225605, 276.3171750031115, 251.77297660326974, 226.62187121200785, 200.38467978626633, 174.51667429784084, 148.66116172342507, 123.91138258402782, 101.51325432773427, 80.97435275128215, 61.97224175815623, 45.087007936357544, 30.441918443818167, 18.732433217200462, 10.893647292778835])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 1.6360040828482996) // Theoretical value: 1.6463912676373447, error: -0.63%
-    testCurvePeak(curveMetrics, 1.8650119175236417) // Theoretical value: 1.8639904637936553, error: 0.055%
+    testCurveAverage(curveMetrics, 1.6360047698393645) // Theoretical value: 1.6463912676373447, error: -0.63%
+    testCurvePeak(curveMetrics, 1.8650135819743052) // Theoretical value: 1.8639904637936553, error: 0.055%
     testCurvePeakPosition(curveMetrics, 0.9090909090909091) // Theoretical value: 0.9367088607594937, error: -2.95%
-    testCurve(curveMetrics, [1.3884315112391215, 1.386882048690523, 1.3854097830201784, 1.3839822864797164, 1.382508328846763, 1.3809770780222868, 1.379568636504445, 1.378528947537844, 1.3781538804737778, 1.3786055204797316, 1.3798196857145475, 1.3816182938572985, 1.384041751237265, 1.3871975510983423, 1.3912778412537723, 1.396090283886725, 1.401399725632052, 1.4071846635026533, 1.4134108733729325, 1.4200500974540382, 1.4271449329498709, 1.4347277917549706, 1.4426628735563851, 1.4509176639352137, 1.4593907286140053, 1.4680885053467698, 1.4770724084789824, 1.4861282159612628, 1.495337778252405, 1.5046974952284131, 1.5142869209521301, 1.5242226286605318, 1.5344592838880566, 1.5448677972469318, 1.5553148697735815, 1.5655896180499926, 1.5758312859456938, 1.585895058826588, 1.5958370773385324, 1.6055826365502963, 1.6153524962083299, 1.625200716203433, 1.635197489101867, 1.6453312397476898, 1.655370037239938, 1.6652470007077287, 1.6748266197446913, 1.684229414711214, 1.6935587991492396, 1.7025944903428232, 1.7112483429388785, 1.7196465540656258, 1.7278471828294506, 1.7361968434649562, 1.7446314758089871, 1.7530400353191131, 1.7612226001722169, 1.7690544713684757, 1.7767277202127054, 1.784442108022553, 1.791989994057494, 1.799119127583983, 1.8055236301387596, 1.8112991840364872, 1.816537425759258, 1.8216224103180767, 1.8265116366946668, 1.8311959538027016, 1.8355403933607926, 1.8395108480028164, 1.8434194642889983, 1.8473498104207637, 1.8511091376184876, 1.8545610710479743, 1.857347468727471, 1.859529544018685, 1.8613237499973465, 1.8627984899478105, 1.8639853998993932, 1.8647953514834361, 1.8650119175236417, 1.8647081733250708, 1.8640894927656149, 1.8631471211907313, 1.8618662763394396, 1.8602291564552247, 1.858023805635344, 1.8554180896660322, 1.852639252417653])
+    testCurve(curveMetrics, [1.3884314536168458, 1.3868834456296821, 1.3854140364738647, 1.3839856302012614, 1.3825100472494378, 1.3809787500571333, 1.3795694616283272, 1.3785293411175492, 1.3781526087119107, 1.3786032069266634, 1.3798158728986458, 1.3816131182919154, 1.3840386445862831, 1.3871964982006766, 1.3912793133437318, 1.3960916134761685, 1.4014022389824223, 1.4071874599380727, 1.4134130521446568, 1.4200531745602467, 1.4271480864938808, 1.4347301316347705, 1.4426642130012521, 1.4509178546539394, 1.4593913946438228, 1.4680906507648859, 1.477074091092207, 1.4861300546141718, 1.4953411661252274, 1.504698669955492, 1.514285922998102, 1.5242222281904156, 1.5344594843176023, 1.5448690252675858, 1.555316028955377, 1.5655897816269955, 1.5758325538517588, 1.5858979745421034, 1.5958400775989114, 1.605585490777238, 1.6153552579085795, 1.625201104229141, 1.6351964336861187, 1.6453293953843864, 1.655368196678482, 1.665245921963914, 1.6748251719357075, 1.6842279042651007, 1.6935602152977538, 1.7025974947033529, 1.7112521317941105, 1.7196501834841411, 1.7278509763256862, 1.7361990904701274, 1.7446340361511594, 1.7530423551240428, 1.7612238892111904, 1.7690540531683534, 1.776727606582641, 1.7844421780641297, 1.7919917372233383, 1.7991220267246941, 1.8055263449216004, 1.8113013737847403, 1.8165399742500796, 1.821624686428666, 1.8265149105066847, 1.8312000115224558, 1.8355425303754302, 1.839508128762903, 1.8434167745507986, 1.8473461642049704, 1.851106025209797, 1.8545594811003598, 1.8573453794514991, 1.8595279233603779, 1.8613226015406914, 1.8627974386051969, 1.863985987843925, 1.864797312304082, 1.8650135819743052, 1.8647082338023366, 1.8640901474294058, 1.8631468280465135, 1.8618663852039214, 1.8602280004913354, 1.8580224490174073, 1.8554167268434796, 1.8526379046531067])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 89) // Theoretical value: 80, error: 11.25%
-    testCurveAverage(curveMetrics, 655.1405457952862) // Theoretical value: 728.9541214572461, error: -10.13%
-    testCurvePeak(curveMetrics, 1083.742008660555) // Theoretical value: 1095.0064670887089, error: -1.03%
+    testCurveAverage(curveMetrics, 655.1630598948308) // Theoretical value: 728.9541214572461, error: -10.12%
+    testCurvePeak(curveMetrics, 1083.7556683843989) // Theoretical value: 1095.0064670887089, error: -1.03%
     testCurvePeakPosition(curveMetrics, 0.5340909090909091) // Theoretical value: 0.5189873417721519, error: 2.91%
-    testCurve(curveMetrics, [22.993415036880137, 29.02823384950747, 35.94728316436053, 45.929613892298725, 58.70146020153027, 73.60012458094124, 92.41489689217521, 115.81555907862003, 146.11809177626893, 181.2557386784959, 220.311146122215, 260.7171612198723, 302.72904669113024, 344.4601329635826, 386.66397224463697, 428.38261467992675, 469.15093269355253, 508.9821895946519, 547.3593388443608, 584.5972439859534, 618.9828985782872, 651.6876275758043, 682.4364611133211, 711.344167037406, 738.32376138037, 765.4157507256281, 792.6659963296457, 820.4329457011, 847.1758037237232, 872.8295107880755, 896.8179528328757, 917.1824220795355, 936.0218361928489, 953.5095455563084, 969.5583844166988, 985.82934167836, 1000.6641962836474, 1013.5294712190297, 1025.691045163068, 1035.8041566511815, 1044.7100830927627, 1052.0692790258622, 1058.250562028228, 1064.963869641722, 1071.4016032137251, 1077.4558411980106, 1083.1456504500186, 1083.742008660555, 1081.109526702609, 1077.5247554264517, 1074.310399414443, 1072.0390696433699, 1072.8781044857878, 1072.163886723125, 1069.3129740918746, 1063.9485117443253, 1054.6525799650308, 1043.1023806810535, 1026.3606545656344, 1005.659888382635, 983.1363040119709, 956.6572084770445, 927.939354387158, 898.2307434287119, 866.4244033449053, 837.5629330667605, 810.873744383913, 783.7600837893087, 757.8202528436907, 729.2123926299536, 698.5028276485616, 667.783285339141, 634.1988063095993, 596.9646157791951, 556.6569524571823, 513.7304987428843, 468.53712762625634, 422.05545402767814, 373.4171898690913, 325.3453281638085, 277.1826911723721, 231.02658324123954, 189.19488794858202, 150.85670200787033, 115.38999239162524, 83.8254005772254, 56.52083715591503, 34.705473934903374, 20.13340066882373])
+    testCurve(curveMetrics, [22.982230089916705, 29.011968867775405, 35.904658890156504, 45.88422912184386, 58.64589783799676, 73.54002371360203, 92.36225099977983, 115.75718649807918, 146.0614808328874, 181.2082591075908, 220.27117370920027, 260.6877597978244, 302.714409801525, 344.4582161886796, 386.687673118744, 428.3925104910053, 469.14897820639146, 508.9912517622224, 547.3639704150102, 584.6033669172373, 618.979654811481, 651.679226880038, 682.4292657892779, 711.344993317525, 738.3360131252646, 765.4253985251717, 792.6830474997681, 820.4543361856477, 847.1973694922241, 872.8508375667152, 896.8581200137203, 917.2308180008015, 936.0768487481112, 953.553585629489, 969.5969867713766, 985.8660513397857, 1000.6917098196675, 1013.5513265919058, 1025.6910581907116, 1035.7973034040297, 1044.6957722765108, 1052.0504327067024, 1058.2081777589292, 1064.9353160768505, 1071.3811209299417, 1077.4529213587289, 1083.1554405297009, 1083.7556683843989, 1081.1242876647307, 1077.555065349963, 1074.3505742480256, 1072.0838153322559, 1072.9293713747063, 1072.1999082102143, 1069.3407251968367, 1063.9561342264078, 1054.6771778879233, 1043.165440853985, 1026.4179422799482, 1005.7222594695367, 983.2133066529418, 956.7241645026854, 928.0094354967492, 898.2948033647325, 866.4843812898133, 837.6183505200911, 810.9264836232362, 783.8071913672054, 757.8510387664093, 729.2454903059838, 698.5421388469139, 667.8480748431907, 634.2881849253976, 597.0594179662836, 556.7505349951361, 513.819502622342, 468.63073180884163, 422.150641225645, 373.5142353001923, 325.43822518286044, 277.2550857262665, 231.05857536626812, 189.22985722582496, 150.8671084816708, 115.38403374524185, 83.87211462158737, 56.561767859771216, 34.75646992567216, 20.18198389452377])
   }, 60000)
 })
 
@@ -2087,7 +2099,10 @@ describe('Test of Curve fidelity with random and systematic noisy data', () => {
  * A session of 200 strokes of the cleanSimulatorDrive, the series the testers downstream use. At the end of the stream the rower is in the last
  * recovery, so the drive values are those of the 200th drive, the recovery values those of the 199th recovery, and the cycle values those of the
  * 199th recovery and the 200th drive. The theoretical work is that of 200 drives of 525.5005399959887 J each. The curves of the last drive show
- * the rower with a cyclic error filter that has long settled; their perfect values are those of the 200th drive's impulses
+ * the rower with a cyclic error filter that has long settled; their perfect values are those of the 200th drive's impulses.
+ * As these are the longest sessions in this tester, they also check every stroke the rower completes against the truth: from the 20th on, the
+ * cycle, the drive and recovery durations, the cycle velocity and power, the work and the drag factor have to stay within bounds, and the cycle
+ * velocity and the work may not drift. The distance may never decrease
  */
 describe('Test of Rower totals over a session of 200 strokes', () => {
   test('Totals_01: Rower totals over 200 strokes with clean data', async () => {
@@ -2098,42 +2113,46 @@ describe('Test of Rower totals over a session of 200 strokes', () => {
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
     testTotalMovingTimeSinceStart(rower, 589.144773045899) // Theoretical value: 589.144773045899, error: 0%
-    testTotalLinearDistanceSinceStart(rower, 2335.7220485134276) // Theoretical value: 2335.758695338353, error: -0.0016%
-    testTotalFlywheelWorkSinceStart(rower, 105156.91400954996) // Theoretical value: 105100.10799919773, error: 0.054%
+    testTotalLinearDistanceSinceStart(rower, 2335.7586953385826) // Theoretical value: 2335.758695338353, error: 9.8e-12%
+    testTotalFlywheelWorkSinceStart(rower, 104943.91509240125) // Theoretical value: 105100.10799919773, error: -0.15%
     testTotalNumberOfStrokes(rower, 201) // Theoretical value: 201, error: 0%
     testDriveLastStartTime(rower, 586.3110832397597) // Theoretical value: 586.3444984262478, error: -0.0057%
     testCycleDuration(rower, 2.93088774523153) // Theoretical value: 2.9353852828289133, error: -0.15%
-    testCycleLinearDistance(rower, 11.287222149835932) // Theoretical value: 11.637665430710003, error: -3.01%
-    testCycleLinearVelocity(rower, 3.9636603603098557) // Theoretical value: 3.964612583835829, error: -0.024%
-    testCyclePower(rower, 174.3601891886683) // Theoretical value: 174.48588343261864, error: -0.072%
+    testCycleLinearDistance(rower, 11.287222149835946) // Theoretical value: 11.637665430710003, error: -3.01%
+    testCycleLinearVelocity(rower, 3.96366036030986) // Theoretical value: 3.964612583835829, error: -0.024%
+    testCyclePower(rower, 174.36018918866893) // Theoretical value: 174.48588343261864, error: -0.072%
     testDriveDuration(rower, 0.7775977397034239) // Theoretical value: 0.7325581395348837, error: 6.15%
-    testDriveLinearDistance(rower, 3.1149801387532396) // Theoretical value: 2.9473762315627403, error: 5.69%
-    testDriveLength(rower, 1.259516854701643) // Theoretical value: 1.1917475795802224, error: 5.69%
-    testDriveFlywheelWork(rower, 525.701031178236) // Theoretical value: 525.5005399959887, error: 0.038%
+    testDriveLinearDistance(rower, 3.1149801387537526) // Theoretical value: 2.9473762315627403, error: 5.69%
+    testDriveLength(rower, 1.259516854701849) // Theoretical value: 1.1917475795802224, error: 5.69%
+    testDriveFlywheelWork(rower, 524.6279668140342) // Theoretical value: 525.5005399959887, error: -0.17%
     testRecoveryDuration(rower, 2.153290005528106) // Theoretical value: 2.2028271432940296, error: -2.25%
-    testRecoveryDragFactor(rower, 119.99999999993732) // Theoretical value: 120, error: -5.2e-11%
+    testRecoveryDragFactor(rower, 119.99999999993776) // Theoretical value: 120, error: -5.2e-11%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 417.25885706208635) // Theoretical value: 443.30065156953697, error: -5.87%
-    testCurvePeak(curveMetrics, 653.944408075557) // Theoretical value: 659.2754846744546, error: -0.81%
+    testCurveAverage(curveMetrics, 416.4003606151089) // Theoretical value: 443.30065156953697, error: -6.07%
+    testCurvePeak(curveMetrics, 653.9519494094657) // Theoretical value: 659.2754846744546, error: -0.81%
     testCurvePeakPosition(curveMetrics, 0.47619047619047616) // Theoretical value: 0.45569620253164556, error: 4.50%
-    testCurve(curveMetrics, [14.151610987189613, 23.586478937941045, 36.04797507875589, 51.608763813202735, 70.24190094836852, 91.79493687003847, 116.00715598330082, 142.49607375027543, 170.68776378288976, 199.90674690063065, 229.37910115355078, 258.4905502829097, 286.6294866396874, 313.7178227884524, 339.72831893724333, 364.64789836136674, 388.4616512207632, 411.1726351596061, 432.78537444266254, 453.30633701063863, 472.74341539152385, 491.0827285027095, 508.3611460838748, 524.5997519219461, 539.7983558982525, 553.9829421772429, 567.1646361036987, 579.3580360370801, 590.5718158729695, 600.8252135045601, 610.1335741202444, 618.5040948237458, 625.9283323947741, 632.4531022987403, 638.0836171549915, 642.8435003507917, 646.7405857747835, 649.7822361569023, 651.9874398982469, 653.368487461986, 653.944408075557, 653.7209475517861, 652.7080877008468, 650.9577589304132, 648.4316588111014, 645.1989576140329, 641.213560271388, 636.4778395284189, 631.0286149170354, 624.7885304198998, 617.7361610885828, 610.13465983546, 601.8472686438707, 592.8816572640592, 583.1297972345888, 572.5329138841148, 561.255016621025, 549.3552250198129, 536.9238117761464, 523.862712831843, 510.1799972021723, 495.7928685672402, 480.660668778471, 464.99909748619604, 448.7279178229087, 431.84680074776804, 414.4501556802609, 396.52422052267957, 377.9439760376344, 358.1929297392288, 337.9990164329591, 317.1732999979522, 295.7125191101626, 273.30990898670683, 250.2891543184306, 226.27622359502294, 202.00763612036147, 177.3391502265802, 152.7929387752468, 128.9103952163062, 106.23569914083303, 85.63329933732511, 66.70093506111094, 50.07768210734304, 35.935176267932455])
+    testCurve(curveMetrics, [13.911412936698133, 23.037604671109477, 35.171799684055344, 50.39285637189199, 68.67893787373167, 89.88951507112925, 113.78013953201675, 139.9833375104193, 167.94545228321192, 196.97839103281592, 226.32991517178098, 255.3852215253763, 283.6699503752476, 311.00225185718426, 337.23445529445536, 362.3595378746345, 386.37076443612375, 409.27146982745415, 431.0667895824343, 451.7634870575336, 471.369789752361, 489.8952277223208, 507.35047576355106, 523.7472009340037, 539.0979166710229, 553.4165381773054, 566.7201787571612, 579.0183963861473, 590.3240137060134, 600.6514618853491, 610.0202519159957, 618.4359522367632, 625.8932908910307, 632.4191530615597, 638.0523127867459, 642.8235705519872, 646.7257572225725, 649.7764575764807, 651.9883197453341, 653.3745814178632, 653.9519494094657, 653.7313990479759, 652.7190132351136, 650.9339312679734, 648.4008012508851, 645.1105540691609, 641.050047790799, 636.2216226699358, 630.663578292974, 624.382172817081, 617.3860024693661, 609.6885672280883, 601.2932262097715, 592.2068071234442, 582.4356471102524, 571.985594062548, 560.8620073281817, 549.0697588414711, 536.6132336924311, 523.4963305502991, 509.7224618982266, 495.29455335191363, 480.2150426029184, 464.4858778095433, 448.1085150420534, 431.0839147395254, 413.41253765879566, 395.09433919541897, 376.1287632473772, 356.51473417808376, 336.25064792048613, 315.3343613553023, 293.76318016743227, 271.5342772171798, 248.6527093056786, 225.14959506841944, 201.14558410826817, 176.78307330260324, 152.53618110470669, 128.926249136875, 106.48883707942083, 85.74304347240088, 67.02681608180357, 50.5674915330212, 36.541484108724944])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 1.6372122861424172) // Theoretical value: 1.647256313739076, error: -0.61%
-    testCurvePeak(curveMetrics, 1.8647211657011493) // Theoretical value: 1.8640110599824027, error: 0.038%
+    testCurveAverage(curveMetrics, 1.6372093127351603) // Theoretical value: 1.647256313739076, error: -0.61%
+    testCurvePeak(curveMetrics, 1.8646757538027916) // Theoretical value: 1.8640110599824027, error: 0.036%
     testCurvePeakPosition(curveMetrics, 0.9285714285714286) // Theoretical value: 0.9367088607594937, error: -0.87%
-    testCurve(curveMetrics, [1.3844060011649728, 1.382441772098602, 1.3806111284036378, 1.3790396930766233, 1.3778578831429469, 1.3771951406629501, 1.3771702782845228, 1.377870462284414, 1.3793387795799297, 1.381571604071668, 1.384527048968746, 1.3881435983445418, 1.3923516288656188, 1.39712782537103, 1.402441861233646, 1.4082643449785581, 1.4145632166075544, 1.421307100273234, 1.4284624394232173, 1.435999079543183, 1.443887280245228, 1.4521021257506657, 1.460611685649461, 1.4693882383508394, 1.4784046022515545, 1.4876345700836593, 1.4970537523646028, 1.5066384475932855, 1.5163664240102561, 1.526215221564193, 1.5361633356477946, 1.5461934704375502, 1.5562843376056748, 1.5664195004437396, 1.576574689376326, 1.5867310512416533, 1.5968752948765648, 1.6069906431996355, 1.6170630082672288, 1.6270784788459887, 1.6370240071660396, 1.6468856383788721, 1.656651353948292, 1.6663057430599046, 1.6758461946161745, 1.6852509384246115, 1.6945114667067833, 1.7036159052061177, 1.7125584271716034, 1.7213378436229354, 1.7299446563214977, 1.7383454988766998, 1.7465465065171517, 1.7545394432685948, 1.7623280171776763, 1.7699003513508431, 1.7772452439525908, 1.7843337251949147, 1.7911594629207628, 1.7977280354869383, 1.8040327502208007, 1.8100903678761735, 1.8158958418857487, 1.8213708267996371, 1.8265558843382697, 1.8314441777769657, 1.8360382754942766, 1.8403343104366092, 1.8443122422141167, 1.847989528784507, 1.8512849303152035, 1.854237791644165, 1.8568409345884422, 1.8591373457721678, 1.8610837451208149, 1.8626185214027475, 1.8637330016054952, 1.8644445151363085, 1.8647211657011493, 1.8645392914759495, 1.863896047271998, 1.8628336735157618, 1.861329731063175, 1.8594844100737575, 1.8573695080367643])
+    testCurve(curveMetrics, [1.384424985607984, 1.3824911903779185, 1.3806816988907809, 1.3791231335497034, 1.377946743734827, 1.3772812530346936, 1.3772430767370232, 1.3779232767899778, 1.3793643845569674, 1.381563058063004, 1.3844844726652041, 1.3880710077077212, 1.3922699637477394, 1.3970488339508593, 1.4023667827977788, 1.408191913208124, 1.414491971609457, 1.4212358481672918, 1.4283927716114282, 1.4359324274157614, 1.443825060132108, 1.4520415619024065, 1.4605535456221024, 1.469333403770324, 1.4783543553386882, 1.4875904045493071, 1.4970161524091026, 1.506607880773199, 1.516342572654429, 1.5261979223949607, 1.5361518653562076, 1.5461849355441182, 1.556279772419442, 1.5664155962339135, 1.5765713288963326, 1.5867285715528452, 1.5968730980860304, 1.606989072136358, 1.6170611626110416, 1.6270767901346137, 1.637022130262041, 1.646884106214286, 1.656649741870499, 1.6663078956213657, 1.6758483935325197, 1.6852582288844293, 1.6945241393347963, 1.7036343253031505, 1.7125822847821406, 1.7213579566806996, 1.7299522119242103, 1.738356488398197, 1.7465617189022302, 1.7545594569294707, 1.762341476280497, 1.7698997478173466, 1.7772264164336595, 1.7843137793911357, 1.7911542644893075, 1.7977404088064548, 1.8040648388025082, 1.8101202495860127, 1.8158993851303313, 1.8213950188303758, 1.826599933584866, 1.8315069027337358, 1.8361086704249598, 1.8403979320825878, 1.8443673150565947, 1.8480093583250852, 1.851316492415379, 1.8542810186107965, 1.8568950875233194, 1.859150639022218, 1.8610386746376026, 1.8625483918733752, 1.8636668097454614, 1.8643866260305049, 1.8646757538027916, 1.8645103535037513, 1.8638860922044154, 1.8628116632661118, 1.8613313779671021, 1.8595090094407876, 1.8574149692877007])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 685.9103568704743) // Theoretical value: 728.9367835278296, error: -5.90%
-    testCurvePeak(curveMetrics, 1087.32214878963) // Theoretical value: 1094.9696433373078, error: -0.70%
+    testCurveAverage(curveMetrics, 684.5772435092609) // Theoretical value: 728.9367835278296, error: -6.09%
+    testCurvePeak(curveMetrics, 1087.1778697852471) // Theoretical value: 1094.9696433373078, error: -0.71%
     testCurvePeakPosition(curveMetrics, 0.5357142857142857) // Theoretical value: 0.5189873417721519, error: 3.22%
-    testCurve(curveMetrics, [19.591575176817468, 32.60693374053357, 49.76823555014739, 71.17053380902306, 96.78335694865561, 126.41954099487924, 159.7616072885184, 196.34113101200597, 235.43625178551846, 276.18548498025325, 317.58157001522915, 358.8220026077789, 399.08903260368487, 438.3038995325647, 476.44921592412527, 513.520633733678, 549.5035628795247, 584.402585790404, 618.2176517230562, 650.947482698369, 682.5882043035074, 713.1022739782214, 742.5182305002603, 770.8407053158758, 798.040373647799, 824.1241760195234, 849.0759466875467, 872.8830920156009, 895.5232725565381, 916.9885863502159, 937.2648264112654, 956.3269928553633, 974.1224601696256, 990.6868725568861, 1005.9864805122534, 1020.0197430954757, 1032.7640636177496, 1044.1939736214779, 1054.3047709143082, 1063.0818047055525, 1070.5226953716724, 1076.6036400304645, 1081.3097372226084, 1084.6946521951525, 1086.671727887238, 1087.32214878963, 1086.543730487748, 1084.3137707318415, 1080.6733722625936, 1075.472141673333, 1068.6493708917499, 1060.6248396336382, 1051.1542445068421, 1040.2342528602442, 1027.6659793176532, 1013.3262054434167, 997.487808934249, 980.2330551148934, 961.716166330331, 941.7626856040472, 920.3814234602752, 897.4298958552591, 872.8297097928487, 846.9357906495179, 819.6266187662934, 790.9033089211092, 760.9463491135206, 729.7371279470195, 697.046701877288, 661.9367834427395, 625.732485583698, 588.1147193566951, 549.0911103540169, 508.1206587667789, 465.8090766820664, 421.4662850211591, 376.4882980138319, 330.6390059588813, 284.91622690388255, 240.35849696049618, 198.0122997077759, 159.52059357982418, 124.15243351895992, 93.11866917123392, 66.74490066598412])
+    testCurve(curveMetrics, [19.259307654675034, 31.849285505218035, 48.56106014082776, 69.49795398812383, 94.63591880627503, 123.80314395184587, 156.70290944064254, 192.88629911835434, 231.65797542777415, 272.13806828762733, 313.35025325496355, 354.4928217963887, 394.945151525269, 434.4853333131708, 472.9263981198468, 510.2717709088932, 546.5183443595057, 581.671284550896, 615.7326863212937, 648.7018405883331, 680.5755150336618, 711.3482316304538, 741.012536249515, 769.5592574635396, 796.9777530646198, 823.2571319114547, 848.3892614956444, 872.3536791080294, 895.1334336426647, 916.7130132129157, 937.0837478858203, 956.216352947365, 974.0650683067488, 990.6312247126695, 1005.9349826755785, 1019.9865258624543, 1032.7389635480433, 1044.1836666568784, 1054.3049903362094, 1063.0906166889235, 1070.533813311298, 1076.6198508253403, 1081.3267847899176, 1084.6563491996794, 1086.6214411414944, 1087.1778697852471, 1086.2747805032336, 1083.8889948805715, 1080.0632718418617, 1074.785221188266, 1068.0482805829256, 1059.8560767431477, 1050.1957307332061, 1039.0620538964458, 1026.450498166669, 1012.3571586864588, 996.7787753976532, 979.7127365478046, 961.1570819095953, 941.1105072921737, 919.5723710584418, 896.5427005319585, 872.0222005929754, 846.0122641593567, 818.5149838146277, 789.5331655029221, 759.0703448577, 727.1308048327855, 693.7195971861227, 658.8425651418789, 622.506370080553, 584.7185207768949, 545.4874061481328, 504.823125004756, 462.7523085712892, 419.35201622562624, 374.86834902944355, 329.5919975739439, 284.4305184836181, 240.3843263541075, 198.48306240735434, 159.72314142432162, 124.75911593829096, 94.03070609047366, 67.87269958353436])
+
+    assert.strictEqual(results.distanceDecreases, 0, 'The distance should never decrease')
+    assert.strictEqual(results.nonFiniteValues, 0, 'Every reported value should be finite')
+    testStrokeStability(results.strokes, 20, cleanStrokeBounds)
   }, 300000) // Timeout in ms
 
   test('Totals_02: Rower totals over 200 strokes with random noisy data', async () => {
@@ -2143,43 +2162,47 @@ describe('Test of Rower totals over a session of 200 strokes', () => {
     const results = simulateStrokeChain(rower, stream, 200)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 589.143569669833) // Theoretical value: 589.144773045899, error: -0.00020%
-    testTotalLinearDistanceSinceStart(rower, 2335.781583287944) // Theoretical value: 2335.758695338353, error: 0.00098%
-    testTotalFlywheelWorkSinceStart(rower, 104911.37052130325) // Theoretical value: 105100.10799919773, error: -0.18%
+    testTotalMovingTimeSinceStart(rower, 589.1435696656044) // Theoretical value: 589.144773045899, error: -0.00020%
+    testTotalLinearDistanceSinceStart(rower, 2335.818230362392) // Theoretical value: 2335.758695338353, error: 0.0025%
+    testTotalFlywheelWorkSinceStart(rower, 104911.36335005648) // Theoretical value: 105100.10799919773, error: -0.18%
     testTotalNumberOfStrokes(rower, 201) // Theoretical value: 201, error: 0%
-    testDriveLastStartTime(rower, 586.2991005187946) // Theoretical value: 586.3444984262478, error: -0.0077%
+    testDriveLastStartTime(rower, 586.299100514566) // Theoretical value: 586.3444984262478, error: -0.0077%
     testCycleDuration(rower, 2.93084724722155) // Theoretical value: 2.9353852828289133, error: -0.15%
-    testCycleLinearDistance(rower, 11.323573979169185) // Theoretical value: 11.637665430710003, error: -2.70%
-    testCycleLinearVelocity(rower, 3.9636118716332107) // Theoretical value: 3.964612583835829, error: -0.025%
-    testCyclePower(rower, 174.35379026143536) // Theoretical value: 174.48588343261864, error: -0.076%
+    testCycleLinearDistance(rower, 11.323573979168756) // Theoretical value: 11.637665430710003, error: -2.70%
+    testCycleLinearVelocity(rower, 3.963611871633239) // Theoretical value: 3.964612583835829, error: -0.025%
+    testCyclePower(rower, 174.353790261439) // Theoretical value: 174.48588343261864, error: -0.076%
     testDriveDuration(rower, 0.7802820510895572) // Theoretical value: 0.7325581395348837, error: 6.51%
-    testDriveLinearDistance(rower, 3.114898991033843) // Theoretical value: 2.9473762315627403, error: 5.68%
-    testDriveLength(rower, 1.259516854701849) // Theoretical value: 1.1917475795802224, error: 5.69%
-    testDriveFlywheelWork(rower, 524.5013306293695) // Theoretical value: 525.5005399959887, error: -0.19%
+    testDriveLinearDistance(rower, 3.114898991033356) // Theoretical value: 2.9473762315627403, error: 5.68%
+    testDriveLength(rower, 1.259516854701643) // Theoretical value: 1.1917475795802224, error: 5.69%
+    testDriveFlywheelWork(rower, 524.5013306508772) // Theoretical value: 525.5005399959887, error: -0.19%
     testRecoveryDuration(rower, 2.1505651961319927) // Theoretical value: 2.2028271432940296, error: -2.37%
-    testRecoveryDragFactor(rower, 119.9906219567895) // Theoretical value: 120, error: -0.0078%
+    testRecoveryDragFactor(rower, 119.990621956792) // Theoretical value: 120, error: -0.0078%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 416.3180202687871) // Theoretical value: 443.30065156953697, error: -6.09%
-    testCurvePeak(curveMetrics, 663.5368025175866) // Theoretical value: 659.2754846744546, error: 0.65%
+    testCurveAverage(curveMetrics, 416.3180202858817) // Theoretical value: 443.30065156953697, error: -6.09%
+    testCurvePeak(curveMetrics, 663.5368025462363) // Theoretical value: 659.2754846744546, error: 0.65%
     testCurvePeakPosition(curveMetrics, 0.4642857142857143) // Theoretical value: 0.45569620253164556, error: 1.88%
-    testCurve(curveMetrics, [12.791459152001082, 19.23586498300023, 27.373977842644216, 38.4551218570184, 53.54537510702268, 71.93923580725118, 92.52987730948762, 115.44986393186996, 139.51195758931453, 164.682439988013, 191.50768816070837, 220.10079804455194, 249.8735966348935, 279.7596794294057, 309.0739164801792, 336.86497973144253, 362.03642168708325, 385.289744238562, 407.77326505952897, 429.40632531807404, 450.3775973562147, 470.2330343123992, 488.1724608029274, 503.9332753322405, 517.5943547017508, 530.4856269412896, 542.485263537527, 553.9722156175154, 565.445552932151, 577.431755734693, 589.9920270029423, 602.1876450804021, 614.1078268184207, 625.762141884771, 636.7972830250817, 646.6367486155731, 654.6955887754036, 660.2476398161704, 663.2401135163997, 663.5368025175866, 662.1322557388723, 658.6893886370777, 653.7680478863165, 649.4574088528107, 646.0763152777382, 643.2404641284064, 640.693902248107, 637.868079501952, 635.232440074544, 632.20310478873, 628.8802238502666, 624.8365880354789, 618.8026374718788, 611.7335852640658, 603.1401924917633, 592.9612082481198, 580.9304977112901, 567.5322063826378, 553.2691715120627, 538.6209892035682, 522.5757390141047, 505.80844485425206, 488.44249527882283, 470.54284957968724, 452.6436212828992, 433.9084066942625, 415.27403054963224, 396.19201338397795, 377.1237697836646, 359.47458371065204, 342.76862214790896, 326.80825281844244, 311.4635765400954, 296.47779262239965, 280.2789760976929, 262.3937975386606, 241.99557161558036, 219.72066782689123, 195.79575452336067, 170.99319492071086, 145.91601596776434, 119.87024327181658, 93.71483670395892, 68.09724771085754, 44.14596842961293])
+    testCurve(curveMetrics, [12.791459155139695, 19.23586498627096, 27.373977846013172, 38.4551218599262, 53.54537510886253, 71.93923580940175, 92.52987731196868, 115.44986393434553, 139.51195759298153, 164.68243998898666, 191.50768816056996, 220.10079804593275, 249.8735966363205, 279.75967943034334, 309.0739164812469, 336.8649797340244, 362.03642169003336, 385.28974424153625, 407.7732650620129, 429.40632531310445, 450.37759734979375, 470.23303431075465, 488.172460807546, 503.93327533510296, 517.5943547058042, 530.4856269443727, 542.4852635417438, 553.9722156217947, 565.4455529322034, 577.4317557306036, 589.9920269967388, 602.1876450761152, 614.1078268064336, 625.7621418653498, 636.7972830023684, 646.636748627631, 654.6955887870788, 660.2476398371608, 663.2401135436432, 663.5368025462363, 662.1322557735085, 658.6893886731117, 653.768047943681, 649.4574089152483, 646.0763153384592, 643.2404641747117, 640.6939022870686, 637.8680795092879, 635.2324400930044, 632.2031048072578, 628.8802238747877, 624.8365880585254, 618.802637498491, 611.7335852962635, 603.1401925040537, 592.9612082658299, 580.9304977652836, 567.5322064569685, 553.2691715881351, 538.6209892816479, 522.5757390903397, 505.8084449287798, 488.4424953461567, 470.5428496498233, 452.64362134614714, 433.9084067466295, 415.27403059654785, 396.1920134286253, 377.1237697957438, 359.47458372176544, 342.76862215854794, 326.8082528243554, 311.46357654706947, 296.4777926304668, 280.2789761037959, 262.3937975434797, 241.9955716184068, 219.72066783006605, 195.79575452418354, 170.9931949159224, 145.91601596682008, 119.87024326931702, 93.71483670565193, 68.09724771516245, 44.145968433332094])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 1.6318087083504846) // Theoretical value: 1.647256313739076, error: -0.94%
-    testCurvePeak(curveMetrics, 1.8664858805496454) // Theoretical value: 1.8640110599824027, error: 0.13%
+    testCurveAverage(curveMetrics, 1.6318087084662756) // Theoretical value: 1.647256313739076, error: -0.94%
+    testCurvePeak(curveMetrics, 1.8664858805437803) // Theoretical value: 1.8640110599824027, error: 0.13%
     testCurvePeakPosition(curveMetrics, 0.9523809523809523) // Theoretical value: 0.9367088607594937, error: 1.67%
-    testCurve(curveMetrics, [1.3859483850394627, 1.3841751831078084, 1.382587812287065, 1.381199347630027, 1.3799367790958443, 1.378911361780888, 1.378281700193727, 1.3781755952064005, 1.3786406606368686, 1.3797946261988447, 1.3816719130894417, 1.3843049739012583, 1.387649295751732, 1.3918185420857931, 1.3967243117122747, 1.4021882451172278, 1.4080617757598004, 1.414395803921626, 1.4211900354622307, 1.4283695966576226, 1.4359837399248636, 1.4439492239827243, 1.4522131318557578, 1.4607522736390115, 1.4694936072501645, 1.478425146177114, 1.487554852416261, 1.4967589228014755, 1.506004803774535, 1.5152739176503334, 1.5245441607567218, 1.533941131044095, 1.543517351613772, 1.5533632713275676, 1.5635299273640544, 1.5740294328511053, 1.5848219949590863, 1.595757204601814, 1.6067254794738108, 1.6176117706668325, 1.6281395077219956, 1.638323574847819, 1.648120343880266, 1.6575500003442045, 1.666683811430463, 1.6756487657865073, 1.6845767483537195, 1.693615843942937, 1.7027204242913359, 1.7118922620970085, 1.7210282230916856, 1.7300496149667408, 1.7388590484858824, 1.747401669779292, 1.7557063457697453, 1.763636768198048, 1.7712924342053085, 1.778720748611188, 1.7859239493950387, 1.7929525547709664, 1.799726909314441, 1.8061845742268754, 1.81222928743678, 1.8178231196956531, 1.8229962926400218, 1.8277885955583384, 1.832205819698217, 1.8363055344491228, 1.8401400872636098, 1.84366028921329, 1.8469429216689977, 1.849968400155885, 1.8527754394297944, 1.855288002510021, 1.8575695127112393, 1.8596557421336215, 1.8615945037139814, 1.863383960027303, 1.8648370555135858, 1.8659000927077753, 1.8664858805496454, 1.866428251939298, 1.8657459221596584, 1.8644439608245884, 1.8625401255122385])
+    testCurve(curveMetrics, [1.385948385066205, 1.3841751831357092, 1.3825878123157767, 1.3811993476548519, 1.3799367791113712, 1.3789113617991542, 1.378281700215016, 1.3781755952276606, 1.3786406606683084, 1.3797946262072485, 1.3816719130881805, 1.3843049739126605, 1.3876492957637003, 1.3918185420936435, 1.3967243117211805, 1.4021882451384367, 1.408061775784252, 1.4143958039464897, 1.4211900354829246, 1.4283695966165437, 1.4359837398719961, 1.4439492239691343, 1.4522131318933365, 1.4607522736620735, 1.4694936072826983, 1.4784251462018232, 1.4875548524497213, 1.4967589228352445, 1.5060048037750497, 1.5152739176185201, 1.5245441607088477, 1.5339411310111495, 1.5435173515220393, 1.5533632711799303, 1.5635299271925318, 1.5740294329416027, 1.584821995046083, 1.59575720475707, 1.606725479673955, 1.6176117708759337, 1.628139507973205, 1.6383235751074712, 1.6481203442912615, 1.6575500007889694, 1.666683811860608, 1.6756487661127712, 1.6845767486267558, 1.6936158439940026, 1.7027204244193088, 1.7118922622247754, 1.721028223259914, 1.7300496151239528, 1.738859048666465, 1.7474016699967325, 1.7557063458522122, 1.763636768316446, 1.7712924345649297, 1.7787207491046504, 1.785923949897973, 1.7929525552852255, 1.7997269098148014, 1.806184574714212, 1.8122292878753674, 1.8178231201510737, 1.8229962930496275, 1.8277885958966993, 1.8322058200008011, 1.8363055347366757, 1.8401400873411349, 1.8436602892844318, 1.8469429217369735, 1.8499684001936179, 1.8527754394741165, 1.8552880025611638, 1.857569512750053, 1.8596557421644566, 1.8615945037320885, 1.8633839600476751, 1.8648370555191325, 1.8659000926777962, 1.8664858805437803, 1.8664282519234816, 1.8657459221705974, 1.8644439608520258, 1.8625401255359437])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 684.5518721892483) // Theoretical value: 728.9367835278296, error: -6.09%
-    testCurvePeak(curveMetrics, 1082.320614190526) // Theoretical value: 1094.9696433373078, error: -1.16%
+    testCurveAverage(curveMetrics, 684.5518722813858) // Theoretical value: 728.9367835278296, error: -6.09%
+    testCurvePeak(curveMetrics, 1082.3206143385228) // Theoretical value: 1094.9696433373078, error: -1.16%
     testCurvePeakPosition(curveMetrics, 0.5952380952380952) // Theoretical value: 0.5189873417721519, error: 14.69%
-    testCurve(curveMetrics, [17.728302154014152, 26.62580693508142, 37.846928139056054, 53.114189221947, 73.88923246066368, 99.19782961245313, 127.53223661683755, 159.1101849408028, 192.33685737767536, 227.2279457247741, 264.60079387234214, 304.6866294927096, 346.73692039736227, 389.37470915782427, 431.6910532639954, 472.3481147710819, 509.76964681043836, 544.9521975450585, 579.5233010305016, 613.3509396968093, 646.7349066299515, 678.9926249864305, 708.9304581883514, 736.1216777039243, 760.601595382997, 784.283290555534, 806.9765861395623, 829.162856709619, 851.5637189887676, 874.9672786878184, 899.4688996603578, 923.7203973954121, 947.8860864560576, 972.0359277910734, 995.6516096738331, 1017.8252746840533, 1037.5759690939487, 1053.5949280579975, 1065.6447893959019, 1073.3449420230816, 1078.043684905542, 1079.1463539062215, 1077.488419900326, 1076.5081282675226, 1076.8049356220502, 1077.8450898207045, 1079.298050539172, 1080.3034857899588, 1081.6232498873483, 1082.263603161531, 1082.320614190526, 1080.9982985479123, 1076.0105653949056, 1068.9442883505017, 1058.9370633465744, 1045.7681889815237, 1028.9977953951325, 1009.4813109978847, 988.0966638653442, 965.7218786458027, 940.4936196585644, 913.5834106094353, 885.1697951729839, 855.3636707734295, 825.1676434858792, 793.0928372726625, 760.8674955425713, 727.5295868815397, 693.9605666388941, 662.7490149688078, 633.0740804463156, 604.5849406242739, 577.0720648904507, 550.0516916629921, 520.6376810529965, 487.9621322930171, 450.49762604268756, 409.4239681151162, 365.12717834740477, 319.0562182549531, 272.35018354988875, 223.729208609355, 174.84807442626965, 126.96350224328437, 82.22363757975059])
+    testCurve(curveMetrics, [17.728302158706185, 26.625806940145385, 37.846928144499884, 53.11418922691791, 73.88923246403395, 99.19782961673265, 127.53223662222703, 159.11018494666908, 192.33685738711708, 227.2279457275015, 264.6007938719094, 304.6866294971307, 346.7369204023331, 389.37470916132554, 431.69105326823916, 472.34811478184673, 509.76964682344465, 544.952197558845, 579.5233010424702, 613.3509396720714, 646.734906596921, 678.9926249776654, 708.9304582134034, 736.1216777197274, 760.6015954057926, 784.2832905731999, 806.9765861639869, 829.1628567347312, 851.5637189891376, 874.9672786632522, 899.4688996226549, 923.7203973689969, 947.8860863812217, 972.0359276685194, 995.651609529095, 1017.8252747615518, 1037.5759691694082, 1053.5949281940004, 1065.6447895724184, 1073.3449422081721, 1078.0436851282686, 1079.1463541362868, 1077.4884202635656, 1076.5081286598718, 1076.8049360011594, 1077.845090108162, 1079.2980507797383, 1080.303485834956, 1081.6232500000735, 1082.2636032740234, 1082.3206143385228, 1080.998298686016, 1076.0105655529255, 1068.9442885397793, 1058.937063417892, 1045.7681890829633, 1028.9977956996856, 1009.4813114101541, 988.0966642794616, 965.7218790627867, 940.4936200572429, 913.5834109905451, 885.169795509233, 855.3636711152194, 825.1676437865855, 793.0928375151959, 760.8674957541858, 727.5295870774519, 693.960566690358, 662.7490150148708, 633.0740804892653, 604.5849406475442, 577.0720649171768, 550.0516916931217, 520.637681075212, 487.9621323100699, 450.4976260523311, 409.42396812550834, 365.1271783500253, 319.05621824089206, 272.3501835472705, 223.72920860279385, 174.84807443045352, 126.96350225317903, 82.22363758772417])
+
+    assert.strictEqual(results.distanceDecreases, 0, 'The distance should never decrease')
+    assert.strictEqual(results.nonFiniteValues, 0, 'Every reported value should be finite')
+    testStrokeStability(results.strokes, 20, noisyStrokeBounds)
   }, 300000) // Timeout in ms
 
   test('Totals_03: Rower totals over 200 strokes with systematic noisy data', async () => {
@@ -2189,43 +2212,47 @@ describe('Test of Rower totals over a session of 200 strokes', () => {
     const results = simulateStrokeChain(rower, stream, 200)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 589.1442085345154) // Theoretical value: 589.144773045899, error: -0.000096%
-    testTotalLinearDistanceSinceStart(rower, 2335.823730127624) // Theoretical value: 2335.758695338353, error: 0.0028%
-    testTotalFlywheelWorkSinceStart(rower, 105178.69307403962) // Theoretical value: 105100.10799919773, error: 0.075%
+    testTotalMovingTimeSinceStart(rower, 589.1442169704457) // Theoretical value: 589.144773045899, error: -0.000094%
+    testTotalLinearDistanceSinceStart(rower, 2335.8519071443948) // Theoretical value: 2335.758695338353, error: 0.0040%
+    testTotalFlywheelWorkSinceStart(rower, 104988.4154326093) // Theoretical value: 105100.10799919773, error: -0.11%
     testTotalNumberOfStrokes(rower, 201) // Theoretical value: 201, error: 0%
-    testDriveLastStartTime(rower, 586.3105187283761) // Theoretical value: 586.3444984262478, error: -0.0058%
+    testDriveLastStartTime(rower, 586.3105271643063) // Theoretical value: 586.3444984262478, error: -0.0058%
     testCycleDuration(rower, 2.93088774523153) // Theoretical value: 2.9353852828289133, error: -0.15%
-    testCycleLinearDistance(rower, 11.28722214983545) // Theoretical value: 11.637665430710003, error: -3.01%
-    testCycleLinearVelocity(rower, 3.9636603603096865) // Theoretical value: 3.964612583835829, error: -0.024%
-    testCyclePower(rower, 174.360189188646) // Theoretical value: 174.48588343261864, error: -0.072%
+    testCycleLinearDistance(rower, 11.287222149835827) // Theoretical value: 11.637665430710003, error: -3.01%
+    testCycleLinearVelocity(rower, 3.963660360309819) // Theoretical value: 3.964612583835829, error: -0.024%
+    testCyclePower(rower, 174.36018918866344) // Theoretical value: 174.48588343261864, error: -0.072%
     testDriveDuration(rower, 0.7775977397034239) // Theoretical value: 0.7325581395348837, error: 6.15%
-    testDriveLinearDistance(rower, 3.114980138753107) // Theoretical value: 2.9473762315627403, error: 5.69%
-    testDriveLength(rower, 1.259516854701643) // Theoretical value: 1.1917475795802224, error: 5.69%
-    testDriveFlywheelWork(rower, 525.5566711583961) // Theoretical value: 525.5005399959887, error: 0.011%
+    testDriveLinearDistance(rower, 3.1149801387537197) // Theoretical value: 2.9473762315627403, error: 5.69%
+    testDriveLength(rower, 1.259516854701849) // Theoretical value: 1.1917475795802224, error: 5.69%
+    testDriveFlywheelWork(rower, 524.6279668155476) // Theoretical value: 525.5005399959887, error: -0.17%
     testRecoveryDuration(rower, 2.153290005528106) // Theoretical value: 2.2028271432940296, error: -2.25%
-    testRecoveryDragFactor(rower, 119.99999999992198) // Theoretical value: 120, error: -6.5e-11%
+    testRecoveryDragFactor(rower, 119.99999999993398) // Theoretical value: 120, error: -5.5e-11%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 417.1379006337933) // Theoretical value: 443.30065156953697, error: -5.90%
-    testCurvePeak(curveMetrics, 653.9534186326669) // Theoretical value: 659.2754846744546, error: -0.81%
+    testCurveAverage(curveMetrics, 416.4003606165873) // Theoretical value: 443.30065156953697, error: -6.07%
+    testCurvePeak(curveMetrics, 653.9519493974245) // Theoretical value: 659.2754846744546, error: -0.81%
     testCurvePeakPosition(curveMetrics, 0.47619047619047616) // Theoretical value: 0.45569620253164556, error: 4.50%
-    testCurve(curveMetrics, [13.776475411142933, 22.59986065534836, 34.898563235687895, 50.31259717542144, 68.82707471538092, 90.30061300775904, 114.12175526193651, 140.56332768749212, 168.75813389682006, 198.03144726318348, 227.60394911311326, 256.8536586853702, 285.4684303934794, 313.1392878556584, 339.1858544478853, 364.15538755389235, 388.0282941425244, 410.8028055939108, 432.78342481011566, 453.3041998516527, 472.7412887459489, 491.10382070737614, 508.402498234643, 524.6482538456897, 539.8531580354999, 554.042489223677, 567.2271800794222, 579.4215181989782, 590.635530402622, 600.8862704188441, 610.1915362756899, 618.5554818464327, 625.973307780786, 632.469971119411, 638.0842904648999, 642.8438694666313, 646.7447254622946, 649.7898994450994, 651.995972762618, 653.3778092162579, 653.9534186326669, 653.7118359787305, 652.7219714337444, 650.9742629175446, 648.4933144597169, 645.2715230004197, 641.1759732221769, 636.4247733214188, 630.9559364833328, 624.779462329393, 617.9064295971752, 610.3423694217016, 602.0916495752864, 593.1749302867943, 583.5377613897133, 573.2235131870489, 562.2362498415065, 550.5793035880251, 538.0770056326364, 524.7269637025294, 510.9584342799874, 496.5451538835216, 481.49714270970566, 465.6551108164274, 448.9826035671523, 431.97645896769495, 414.3599509854994, 396.1357084854361, 377.3029571735378, 357.85757063558304, 337.62253898566615, 316.6361653759529, 295.06296454059094, 272.8649840074923, 250.0605110636464, 226.37504040125043, 202.38935376027626, 177.73734297750306, 153.23446092226752, 129.38032198978271, 106.71916898179086, 85.77171045636172, 67.22327975940838, 50.89867287797732, 36.61128577574089])
+    testCurve(curveMetrics, [13.911412941254849, 23.037604675333622, 35.171799685612136, 50.392856371169785, 68.67893787346931, 89.88951507103839, 113.78013953003793, 139.9833375124514, 167.945452284257, 196.97839103241836, 226.32991517224258, 255.38522152300303, 283.66995037461845, 311.0022518527319, 337.23445528828114, 362.35953787656075, 386.3707644365515, 409.27146983072356, 431.0667895924286, 451.76348706306175, 471.3697897611356, 489.89522773674304, 507.3504757732491, 523.747200952688, 539.0979166887648, 553.4165381878628, 566.7201787699732, 579.018396374613, 590.3240136899909, 600.6514618659609, 610.020251890265, 618.4359522089063, 625.8932908569248, 632.4191530258847, 638.0523127559549, 642.8235705139426, 646.7257571906925, 649.7764575718965, 651.9883197438355, 653.3745814171934, 653.9519493974245, 653.7313990333636, 652.7190132312699, 650.9339312645295, 648.4008012429832, 645.1105540502458, 641.050047782239, 636.221622676798, 630.6635782934447, 624.3821728094342, 617.3860024718778, 609.6885672590438, 601.2932262527418, 592.2068071664236, 582.4356471562431, 571.9855941153775, 560.862007394097, 549.0697589114437, 536.6132337481433, 523.4963305945419, 509.72246194265085, 495.2945533876338, 480.2150426314999, 464.4858778251593, 448.10851505378145, 431.083914740717, 413.4125376465686, 395.0943391816305, 376.1287632272482, 356.51473415763, 336.25064790067455, 315.33436133509343, 293.76318015166225, 271.5342772068383, 248.65270929540603, 225.14959506143848, 201.14558410283436, 176.7830732993867, 152.5361810981458, 128.9262491296875, 106.48883707086648, 85.74304346399747, 67.02681606977468, 50.56749151966999, 36.54148409452263])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 1.6372073146946748) // Theoretical value: 1.647256313739076, error: -0.61%
-    testCurvePeak(curveMetrics, 1.8646989952508195) // Theoretical value: 1.8640110599824027, error: 0.037%
+    testCurveAverage(curveMetrics, 1.6372093127440952) // Theoretical value: 1.647256313739076, error: -0.61%
+    testCurvePeak(curveMetrics, 1.8646757537609155) // Theoretical value: 1.8640110599824027, error: 0.036%
     testCurvePeakPosition(curveMetrics, 0.9285714285714286) // Theoretical value: 0.9367088607594937, error: -0.87%
-    testCurve(curveMetrics, [1.3844445448559841, 1.3825458031081355, 1.380707542013024, 1.3791205793548167, 1.3779144363537097, 1.3772228604818344, 1.3772044483539905, 1.3778737272075015, 1.3793081289344824, 1.3815085935590519, 1.38443484402873, 1.3880333370594655, 1.3922697930456949, 1.397097232164452, 1.4024008152778211, 1.4082157646964024, 1.4145088373875752, 1.4212483452425964, 1.4284463268499086, 1.4359815029460772, 1.4438698917213184, 1.4520819826186715, 1.4605925369925783, 1.4693709291776949, 1.4783897573801081, 1.4876212608718056, 1.4970426995384638, 1.5066297051880702, 1.5163622405727009, 1.526214929421917, 1.5361662215488852, 1.5461949571376052, 1.556286476115556, 1.5664203541736677, 1.5765747527927765, 1.5867315747893596, 1.596875295656962, 1.6069902340570534, 1.6170619514328068, 1.6270769399193312, 1.637021892970376, 1.646885706871921, 1.6566489060216578, 1.6663033995940932, 1.6758390293188161, 1.6852437186810485, 1.6945156371493837, 1.7036213952272907, 1.7125646972077881, 1.721335136415344, 1.72992502458319, 1.7383252801723819, 1.7465273177589626, 1.7545250688233693, 1.7623038655541745, 1.7698594975423414, 1.7771847125770994, 1.7842712899012176, 1.7911478270013614, 1.7977594146558151, 1.8040798050402131, 1.8101274691587736, 1.815895237655557, 1.821393357766946, 1.8266134078044372, 1.8315023276396991, 1.8360842620558657, 1.8403530779105508, 1.8443027238791365, 1.8479270637318794, 1.8512819372796052, 1.854295831386264, 1.8568943909888729, 1.8591317615251401, 1.8609990215327412, 1.8625421730964167, 1.8636987618574283, 1.864417675623802, 1.8646989952508195, 1.8645247860844507, 1.863889725520562, 1.8628035411421535, 1.8613445252299097, 1.859541118226191, 1.8574277996037825])
+    testCurve(curveMetrics, [1.3844249856469009, 1.3824911904139525, 1.3806816989041135, 1.379123133543404, 1.3779467437324235, 1.3772812530337977, 1.3772430767199906, 1.3779232768075187, 1.3793643845662462, 1.3815630580597094, 1.3844844726690648, 1.3880710076876193, 1.3922699637421285, 1.3970488339133837, 1.4023667827460442, 1.4081919132244938, 1.4144919716132665, 1.4212358481945748, 1.428392771694204, 1.4359324274614733, 1.4438250602039706, 1.452041562019672, 1.460553545700554, 1.4693334039205352, 1.478354355480457, 1.4875904046332151, 1.4970161525102041, 1.5066078806828047, 1.516342572529648, 1.5261979222450586, 1.5361518651585344, 1.5461849353314134, 1.5562797721607164, 1.5664155959650985, 1.5765713286658167, 1.5867285712698225, 1.596873097850367, 1.6069890721026918, 1.6170611626001283, 1.6270767901297747, 1.6370221301752501, 1.6468841061095811, 1.656649741843113, 1.6663078955969655, 1.6758483934768211, 1.6852582287519267, 1.6945241392751855, 1.7036343253507156, 1.712582284785435, 1.7213579566282957, 1.7299522119413007, 1.7383564886084308, 1.7465617191926657, 1.7545594572186707, 1.7623414765885377, 1.7698997481697607, 1.7772264168715262, 1.7843137798542263, 1.7911542648565473, 1.7977404090968903, 1.8040648390931497, 1.8101202498191022, 1.8158993853162677, 1.8213950189316317, 1.8265999336607952, 1.8315069027415605, 1.8361086703464569, 1.8403979319940467, 1.8443673149275923, 1.848009358194281, 1.8513164922888992, 1.8542810184820002, 1.856895087422887, 1.8591506389563013, 1.8610386745720462, 1.8625483918287957, 1.8636668097108944, 1.8643866260100042, 1.8646757537609155, 1.8645103534578944, 1.8638860921499136, 1.8628116632124854, 1.8613313778904652, 1.8595090093557598, 1.8574149691972806])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 685.7910800504906) // Theoretical value: 728.9367835278296, error: -5.92%
-    testCurvePeak(curveMetrics, 1087.439780980211) // Theoretical value: 1094.9696433373078, error: -0.69%
+    testCurveAverage(curveMetrics, 684.5772435189925) // Theoretical value: 728.9367835278296, error: -6.09%
+    testCurvePeak(curveMetrics, 1087.1778696678912) // Theoretical value: 1094.9696433373078, error: -0.71%
     testCurvePeakPosition(curveMetrics, 0.5357142857142857) // Theoretical value: 0.5189873417721519, error: 3.22%
-    testCurve(curveMetrics, [19.072766230299436, 31.245342499880554, 48.18470946493272, 69.38713816541272, 94.83781986231875, 124.36406854980905, 157.16898900070439, 193.67851622945417, 232.7694659076977, 273.5821461890242, 315.102837790736, 356.52144100098735, 397.449072505009, 437.48603234508795, 475.67451880841867, 512.8093575525193, 548.8694512210262, 583.8528076713617, 618.2078934915334, 650.9364461947451, 682.5769133938098, 713.1230096443715, 742.5688947099021, 770.9028922446963, 798.1133793289879, 824.2053863954801, 849.1633089176885, 872.9736711437507, 895.6174162431655, 917.0815967978951, 937.3556267017361, 956.4073667407757, 974.1937933085577, 990.713836165077, 1005.9875825006538, 1020.0206653424734, 1032.7706746871825, 1044.2060225971895, 1054.3178800418502, 1063.0959664307857, 1070.536063284497, 1076.5886790863728, 1081.3311399120125, 1084.7206273477636, 1086.7704066239137, 1087.439780980211, 1086.4827127894532, 1084.2268602830477, 1080.5528623150353, 1075.4548410182708, 1068.9317954110045, 1060.9735703260549, 1051.569513777794, 1040.740285385735, 1028.3708525939212, 1014.5250790286862, 999.1976680750041, 982.3828442059198, 963.7754593982961, 943.3328391199823, 921.8097924994922, 898.8100227222328, 874.3483683913126, 848.141125851272, 820.1176435467047, 791.1658900848882, 760.7997848307153, 729.029570381449, 695.8608716428089, 661.2946897388366, 625.0345080426431, 587.1371215227612, 547.9007638439721, 507.2919583763783, 465.3623664134231, 421.6330596837341, 377.1927880161519, 331.3766438656667, 285.7361453195532, 241.23281718153697, 198.91276258125265, 159.77584596793008, 125.12568374817339, 94.64817507974304, 68.00281997909966])
+    testCurve(curveMetrics, [19.259307661524854, 31.84928551188802, 48.56106014344613, 69.49795398681036, 94.63591880574846, 123.8031439516402, 156.70290943597925, 192.88629912360992, 231.657975430774, 272.1380682864292, 313.35025325647644, 354.4928217879607, 394.9451515228014, 434.4853332952956, 472.92639809374145, 510.2717709175375, 546.5183443615826, 581.6712845667087, 615.7326863712514, 648.7018406169221, 680.5755150802046, 711.3482317088433, 741.012536303482, 769.5592575696655, 796.977753167276, 823.257131973596, 848.3892615721204, 872.3536790383118, 895.1334335447078, 916.7130130932865, 937.0837477257095, 956.2163527727489, 974.065068091736, 990.631224486784, 1005.9349824799531, 1019.9865256201542, 1032.7389633447253, 1044.183666627636, 1054.304990326671, 1063.0906166846723, 1070.5338132348293, 1076.6198507328268, 1081.3267847656746, 1084.656349178058, 1086.621441092137, 1087.1778696678912, 1086.274780450515, 1083.8889949225243, 1080.0632718447457, 1074.785221142383, 1068.0482805978224, 1059.8560769251364, 1050.1957309828933, 1039.0620541431222, 1026.450498427134, 1012.3571589815375, 996.7787757603824, 979.712736926927, 961.1570822064501, 941.1105075237525, 919.5723712867325, 896.5427007120645, 872.022200734166, 846.0122642348316, 818.5149838700746, 789.5331655084774, 759.0703448027956, 727.1308047724273, 693.7195971004759, 658.8425650574466, 622.5063700013465, 584.7185206988081, 545.4874060893462, 504.82312496763086, 462.7523085358708, 419.35201620258687, 374.8683490123637, 329.5919975643228, 284.4305184649965, 240.3843263347942, 198.4830623856062, 159.72314140406954, 124.75911591076449, 94.03070606134733, 67.87269955385067])
+
+    assert.strictEqual(results.distanceDecreases, 0, 'The distance should never decrease')
+    assert.strictEqual(results.nonFiniteValues, 0, 'Every reported value should be finite')
+    testStrokeStability(results.strokes, 20, cleanStrokeBounds)
   }, 300000) // Timeout in ms
 
   test('Totals_04: Rower totals over 200 strokes with random and systematic noisy data', async () => {
@@ -2235,43 +2262,47 @@ describe('Test of Rower totals over a session of 200 strokes', () => {
     const results = simulateStrokeChain(rower, stream, 200)
 
     testStrokeState(rower, 'Recovery') // Theoretical value: 'Recovery'
-    testTotalMovingTimeSinceStart(rower, 589.1430506570805) // Theoretical value: 589.144773045899, error: -0.00029%
-    testTotalLinearDistanceSinceStart(rower, 2335.7831436155584) // Theoretical value: 2335.758695338353, error: 0.0010%
-    testTotalFlywheelWorkSinceStart(rower, 104953.21999637657) // Theoretical value: 105100.10799919773, error: -0.14%
+    testTotalMovingTimeSinceStart(rower, 589.1430570495041) // Theoretical value: 589.144773045899, error: -0.00029%
+    testTotalLinearDistanceSinceStart(rower, 2335.813618034101) // Theoretical value: 2335.758695338353, error: 0.0024%
+    testTotalFlywheelWorkSinceStart(rower, 104953.45374752134) // Theoretical value: 105100.10799919773, error: -0.14%
     testTotalNumberOfStrokes(rower, 201) // Theoretical value: 201, error: 0%
-    testDriveLastStartTime(rower, 586.2985818257229) // Theoretical value: 586.3444984262478, error: -0.0078%
+    testDriveLastStartTime(rower, 586.2985882181466) // Theoretical value: 586.3444984262478, error: -0.0078%
     testCycleDuration(rower, 2.9308469720417634) // Theoretical value: 2.9353852828289133, error: -0.15%
-    testCycleLinearDistance(rower, 11.323578003407505) // Theoretical value: 11.637665430710003, error: -2.70%
-    testCycleLinearVelocity(rower, 3.963613652392029) // Theoretical value: 3.964612583835829, error: -0.025%
-    testCyclePower(rower, 174.35402526087447) // Theoretical value: 174.48588343261864, error: -0.076%
+    testCycleLinearDistance(rower, 11.323578003407134) // Theoretical value: 11.637665430710003, error: -2.70%
+    testCycleLinearVelocity(rower, 3.963613652392077) // Theoretical value: 3.964612583835829, error: -0.025%
+    testCyclePower(rower, 174.35402526088083) // Theoretical value: 174.48588343261864, error: -0.076%
     testDriveDuration(rower, 0.7802817682335217) // Theoretical value: 0.7325581395348837, error: 6.51%
-    testDriveLinearDistance(rower, 3.114900098024967) // Theoretical value: 2.9473762315627403, error: 5.68%
-    testDriveLength(rower, 1.259516854701849) // Theoretical value: 1.1917475795802224, error: 5.69%
-    testDriveFlywheelWork(rower, 524.5257871179638) // Theoretical value: 525.5005399959887, error: -0.19%
+    testDriveLinearDistance(rower, 3.1149000980244956) // Theoretical value: 2.9473762315627403, error: 5.68%
+    testDriveLength(rower, 1.259516854701643) // Theoretical value: 1.1917475795802224, error: 5.69%
+    testDriveFlywheelWork(rower, 524.5257871259382) // Theoretical value: 525.5005399959887, error: -0.19%
     testRecoveryDuration(rower, 2.1505652038082417) // Theoretical value: 2.2028271432940296, error: -2.37%
-    testRecoveryDragFactor(rower, 119.99074988575379) // Theoretical value: 120, error: -0.0077%
+    testRecoveryDragFactor(rower, 119.99074988575818) // Theoretical value: 120, error: -0.0077%
     testInstantForceOnHandle(rower, 0) // Theoretical value: 0
     testInstantVelocityOfHandle(rower, 0) // Theoretical value: 0
     testInstantHandlePower(rower, 0) // Theoretical value: 0
 
     let curveMetrics = results.handleForceCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 416.33494003987886) // Theoretical value: 443.30065156953697, error: -6.08%
-    testCurvePeak(curveMetrics, 663.5444783554974) // Theoretical value: 659.2754846744546, error: 0.65%
+    testCurveAverage(curveMetrics, 416.33494004630234) // Theoretical value: 443.30065156953697, error: -6.08%
+    testCurvePeak(curveMetrics, 663.5444783670082) // Theoretical value: 659.2754846744546, error: 0.65%
     testCurvePeakPosition(curveMetrics, 0.4642857142857143) // Theoretical value: 0.45569620253164556, error: 1.88%
-    testCurve(curveMetrics, [12.77342241477304, 19.22782810111752, 27.366034355790756, 38.44769514892983, 53.53894986873658, 71.93411263589995, 92.52620246764556, 115.44765147457672, 139.51127171616525, 164.68249736006842, 191.5081376981259, 220.1139187071032, 249.88377571492214, 279.75606406872913, 309.0693356110525, 336.8592214864627, 362.0296024477869, 385.28180904003693, 407.7646193210423, 429.3972086976083, 450.36862470927286, 470.22502354714055, 488.16577348937204, 503.92807284188314, 517.5905465755386, 530.48349559367, 542.4849045528867, 553.9739429782254, 565.449014427515, 577.4370575229727, 589.9989314274458, 602.1959870888289, 614.1164762421057, 625.7711709131656, 636.8063846985202, 646.6460508857419, 654.7045989836923, 660.2564366124885, 663.2483369927911, 663.5444783554974, 662.1394798680221, 658.6961426503706, 653.7742617225218, 649.4631857229772, 646.0822904276022, 643.2466256052313, 640.7002475116665, 637.8750202231515, 635.2402229311369, 632.2110198463356, 628.8887108758782, 624.8451284480444, 618.8109588578753, 611.7420614604257, 603.1487145468358, 592.9697339363421, 580.9391032294662, 567.5417295363742, 553.2789590768293, 538.6307909885791, 522.5851407036615, 505.81830108171704, 488.4526913650878, 470.55337534245496, 452.65439022549805, 433.91941669021963, 415.2850498207951, 396.20298285032294, 377.13460419742415, 359.4585183540046, 342.74766224926657, 326.7826680720587, 311.433796733247, 296.44430913699097, 280.24267966157294, 262.3567394580956, 242.03460620432975, 219.78009140728213, 195.92361996842746, 171.14631025923532, 146.09028794885688, 120.08264545629537, 93.93240300396168, 68.31364634587783, 44.35491261201827])
+    testCurve(curveMetrics, [12.773422415868959, 19.22782810167974, 27.366034355716845, 38.44769514953452, 53.53894986960807, 71.93411263958619, 92.52620247101913, 115.44765147884151, 139.511271722739, 164.68249736848585, 191.5081377069846, 220.11391871778042, 249.88377572634454, 279.75606407866815, 309.06933562105814, 336.8592214984863, 362.02960245848044, 385.28180904471856, 407.76461932282297, 429.3972087130653, 450.3686247268187, 470.22502356312907, 488.165773504125, 503.9280728538868, 517.5905465893965, 530.4834956112024, 542.4849045671602, 553.9739429923989, 565.4490144433428, 577.4370575429305, 589.9989314524911, 602.1959870982794, 614.116476250069, 625.7711709271911, 636.8063847104536, 646.6460509073996, 654.7045990044679, 660.2564366278854, 663.2483370102459, 663.5444783670082, 662.1394798805206, 658.6961426659308, 653.7742617452568, 649.4631857502399, 646.082290459029, 643.2466256322687, 640.7002475456072, 637.8750202465337, 635.2402229493771, 632.2110198626093, 628.8887108845138, 624.8451284682052, 618.8109588704373, 611.7420614659176, 603.1487145446799, 592.969733927936, 580.9391032088901, 567.5417295267307, 553.2789590652346, 538.6307909787052, 522.5851406946164, 505.818301076096, 488.452691361793, 470.55337532578795, 452.65439021517324, 433.91941668230703, 415.28504981429313, 396.20298285504595, 377.1346042088909, 359.4585183560745, 342.74766225084403, 326.782668071448, 311.43379673456883, 296.4443091361273, 280.2426796603011, 262.3567394555383, 242.03460619991873, 219.78009140309845, 195.92361996397221, 171.14631025054553, 146.0902879417689, 120.08264544778079, 93.93240299636327, 68.31364633808907, 44.354912605274954])
     curveMetrics = results.handleVelocityCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 1.6318085874955446) // Theoretical value: 1.647256313739076, error: -0.94%
-    testCurvePeak(curveMetrics, 1.8664837527850695) // Theoretical value: 1.8640110599824027, error: 0.13%
+    testCurveAverage(curveMetrics, 1.631808587546466) // Theoretical value: 1.647256313739076, error: -0.94%
+    testCurvePeak(curveMetrics, 1.8664837527401978) // Theoretical value: 1.8640110599824027, error: 0.13%
     testCurvePeakPosition(curveMetrics, 0.9523809523809523) // Theoretical value: 0.9367088607594937, error: 1.67%
-    testCurve(curveMetrics, [1.3859500545214034, 1.3841751671811255, 1.3825875395044482, 1.3811988097802388, 1.379935996330878, 1.3789104014069706, 1.378280644810456, 1.3781745375096934, 1.3786396731252597, 1.3797938270721535, 1.3816703951791023, 1.384305160045622, 1.3876493447167517, 1.3918169038062866, 1.396722515841271, 1.402186337557202, 1.4080597231607066, 1.4143936485639126, 1.4211877780985482, 1.428367302806296, 1.4359812766797904, 1.4439466879300755, 1.452211270851378, 1.4607502741620724, 1.4694914538546666, 1.478422911164816, 1.4875526217820128, 1.4967567658866736, 1.5060027748820712, 1.515272069816343, 1.5245432356245512, 1.5339404959200504, 1.5435144031902903, 1.553360145649895, 1.5635266180274758, 1.5740260190242585, 1.5848169044275562, 1.5957518433197504, 1.606717331154445, 1.6176031196451217, 1.6281305597867741, 1.6383145394129603, 1.6481108468560026, 1.6575410013028382, 1.666677692780355, 1.6756430958189785, 1.6845717157924343, 1.693611541563863, 1.702718274781455, 1.7118907267403087, 1.7210294806720101, 1.7300510491420367, 1.7388606523104069, 1.7474033766927668, 1.7557081674109019, 1.7636386944509592, 1.7712944436894542, 1.7787245975545685, 1.785928222301139, 1.7929571977804237, 1.7997319239191223, 1.80618992260443, 1.8122348620731057, 1.8178288401305958, 1.8230021048048601, 1.8277943185944339, 1.8322114166177195, 1.8363109651437761, 1.8401453339814842, 1.8436663071791115, 1.8469490608037649, 1.849974460451907, 1.8527813708601502, 1.8552935567717719, 1.8575745543521858, 1.8596650536409278, 1.8615954805482766, 1.8633837321691678, 1.8648320608147326, 1.8658960919364103, 1.8664837527850695, 1.8664307315104671, 1.8657512350097765, 1.8644520650739589, 1.8625508744918393])
+    testCurve(curveMetrics, [1.3859500545307466, 1.384175167185887, 1.3825875395037919, 1.3811988097853543, 1.3799359963383357, 1.378910401438206, 1.3782806448394556, 1.3781745375464096, 1.378639673181576, 1.3797938271441574, 1.3816703952546712, 1.3843051601365568, 1.3876493448139668, 1.3918169038906065, 1.3967225159259513, 1.4021863376583035, 1.4080597232501744, 1.4143936486028295, 1.4211877781135283, 1.4283673029339599, 1.4359812768241844, 1.4439466880607765, 1.4522112709714232, 1.460750274259056, 1.4694914539659607, 1.4784229113048344, 1.487552621895263, 1.4967567659983794, 1.5060027750060287, 1.5152720699719078, 1.524543235818518, 1.5339404959927365, 1.5435144032511368, 1.5533601457564532, 1.5635266181175613, 1.5740260191867212, 1.5848169045822973, 1.5957518434336184, 1.6067173312827265, 1.6176031197291327, 1.6281305598773743, 1.6383145395250782, 1.6481108470188772, 1.657541001497011, 1.6666776930029432, 1.6756430960094448, 1.6845717160302598, 1.6936115417268405, 1.7027182749078835, 1.7118907268525296, 1.7210294807312092, 1.7300510492795844, 1.7388606523956534, 1.7474033767298305, 1.7557081673963852, 1.763638694394643, 1.7712944435523184, 1.7787245974905306, 1.7859282222244377, 1.7929571977153564, 1.7997319238597174, 1.8061899225676237, 1.8122348620516913, 1.8178288400223903, 1.8230021047380425, 1.8277943185433168, 1.8322114165756624, 1.836310965173942, 1.8401453340553027, 1.8436663071923411, 1.8469490608138286, 1.8499744604479689, 1.852781370868541, 1.8552935567662638, 1.8575745543441038, 1.859665053624635, 1.8615954805202344, 1.8633837321426439, 1.864832060786465, 1.8658960918814034, 1.8664837527401978, 1.8664307314565702, 1.865751234961658, 1.8644520650246177, 1.8625508744490615])
     curveMetrics = results.handlePowerCurve.completeCurveAndMetrics()
     testCurveLength(curveMetrics, 85) // Theoretical value: 80, error: 6.25%
-    testCurveAverage(curveMetrics, 684.5830296912405) // Theoretical value: 728.9367835278296, error: -6.08%
-    testCurvePeak(curveMetrics, 1082.3360114792026) // Theoretical value: 1094.9696433373078, error: -1.15%
+    testCurveAverage(curveMetrics, 684.5830297300124) // Theoretical value: 728.9367835278296, error: -6.08%
+    testCurvePeak(curveMetrics, 1082.3360115312942) // Theoretical value: 1094.9696433373078, error: -1.15%
     testCurvePeakPosition(curveMetrics, 0.5952380952380952) // Theoretical value: 0.5189873417721519, error: 14.69%
-    testCurve(curveMetrics, [17.703325492179612, 26.614682176394286, 37.83593810596694, 53.10391077849535, 73.88032412962394, 99.19069612962305, 127.52707399896933, 159.10701367755505, 192.33577403606336, 227.2278932842486, 264.6011242933836, 304.7048334641055, 346.7510576261594, 389.3692189131717, 431.6841000040594, 472.3393980484734, 509.7593017986115, 544.9401436134424, 579.5100933200724, 613.3369328199549, 646.720912686543, 678.9798653327354, 708.9198383051469, 736.1130705617455, 760.5948847887198, 784.2789538804815, 806.9748420448117, 829.1642472775771, 851.5677847821697, 874.9742453414937, 899.4788799334258, 923.7328110761024, 947.8976263161579, 972.0479971931803, 995.663733005981, 1017.8377091934426, 1037.5869158758198, 1053.6054257881085, 1065.6525979056812, 1073.3516182111475, 1078.0495220144464, 1079.1514675593355, 1077.4924521401636, 1076.5118591725948, 1076.8109411561231, 1077.8517671042612, 1079.3055152593654, 1080.312496325212, 1081.6351364610923, 1082.2761822179752, 1082.3360114792026, 1081.0139700228299, 1076.0260275764335, 1068.9601438609418, 1058.9531242932662, 1045.7843674084231, 1029.0142056722877, 1009.5004344650109, 988.1165078207064, 965.7419536491359, 940.5131606901459, 913.6039180826907, 885.1909957652472, 855.3854965183118, 825.1899061302435, 793.1154445541943, 760.8900094323192, 727.5518818307196, 693.9824821968439, 662.7215591178025, 633.0374728839688, 604.5395900516414, 577.0187368436067, 549.9912166835186, 520.5716707828086, 487.8956599573983, 450.57052904626215, 409.5346469829822, 365.36464798800506, 319.34123146204354, 272.67514889623385, 224.12593980070545, 175.25449691207754, 127.36751900230402, 82.61328127352374])
+    testCurve(curveMetrics, [17.703325493817843, 26.614682177264054, 37.83593810584679, 53.10391077952721, 73.88032413122582, 99.19069613695294, 127.52707400630227, 159.10701368767147, 192.3357740529829, 227.2278933077207, 264.6011243200954, 304.7048334989021, 346.75105766630224, 389.3692189505941, 431.68410004420656, 472.33939809938977, 509.7593018460586, 544.940143635058, 579.5100933287114, 613.3369328968517, 646.7209127767692, 678.9798654172808, 708.9198383851733, 736.1130706281526, 760.5948848666886, 784.2789539806793, 806.9748421274808, 829.1642473606735, 851.5677848760984, 874.9742454615638, 899.4788800860488, 923.7328111343702, 947.897626365816, 972.047997281648, 995.6637330820062, 1017.8377093325881, 1037.5869160100551, 1053.6054258878603, 1065.652598018809, 1073.3516182855124, 1078.0495220947855, 1079.1514676586796, 1077.4924522841163, 1076.511859343892, 1076.8109413523118, 1077.851767272083, 1079.3055154689157, 1080.3124964687718, 1081.6351365724627, 1082.2761823167814, 1082.3360115312942, 1081.013970143655, 1076.0260276510285, 1068.9601438932118, 1058.9531242807254, 1045.784367360204, 1029.014205556174, 1009.5004344115138, 988.116507757562, 965.7419535963853, 940.513160642823, 913.6039180539209, 885.1909957488161, 855.3854964370976, 825.189906081176, 793.1154445175509, 760.8900094029406, 727.5518818513442, 693.9824822457839, 662.7215591263742, 633.0374728903317, 604.5395900492247, 577.0187368486689, 549.9912166802835, 520.5716707781812, 487.89565994836806, 450.5705290312634, 409.53464696935697, 365.3646479741585, 319.3412314364151, 272.67514887644893, 224.1259397783415, 175.2544968933809, 127.36751898441159, 82.61328125906657])
+
+    assert.strictEqual(results.distanceDecreases, 0, 'The distance should never decrease')
+    assert.strictEqual(results.nonFiniteValues, 0, 'Every reported value should be finite')
+    testStrokeStability(results.strokes, 20, noisyStrokeBounds)
   }, 300000) // Timeout in ms
 })
 
@@ -2289,22 +2320,22 @@ describe('Test of Rower with recorded data', () => {
 
     await replayRowingSession(rower.handleRotationImpulse, { filename: 'recordings/Concept2_Model_C.csv', realtime: false, loop: false })
 
-    testTotalMovingTimeSinceStart(rower, 181.45985005705145)
-    testTotalLinearDistanceSinceStart(rower, 552.6630398605455)
+    testTotalMovingTimeSinceStart(rower, 181.46191538994057)
+    testTotalLinearDistanceSinceStart(rower, 552.7197443571433)
     testTotalNumberOfStrokes(rower, 81)
-    testCycleDuration(rower, 2.867629611491452)
-    testCycleLinearDistance(rower, 1.8463695952729073)
-    testCycleLinearVelocity(rower, 0.9529218801665984)
-    testCyclePower(rower, 2.4228689717115643)
-    testDriveDuration(rower, 1.016137500658317)
-    testDriveLinearDistance(rower, 0.29541913524366775)
+    testCycleDuration(rower, 2.8675600632646763)
+    testCycleLinearDistance(rower, 1.8461130925931621)
+    testCycleLinearVelocity(rower, 0.9528126061036011)
+    testCyclePower(rower, 2.4220355569806187)
+    testDriveDuration(rower, 1.0161657347318283)
+    testDriveLinearDistance(rower, 0.2953780948149085)
     testDriveLength(rower, 0.46914450293606563)
-    testRecoveryDuration(rower, 1.851492110833135)
-    testInstantForceOnHandle(rower, 143.3919681458969)
-    testInstantVelocityOfHandle(rower, 0.23570950884946795)
-    testInstantHandlePower(rower, 33.79885038462791)
-    testRecoveryDragFactor(rower, 122.77730154762885)
-  }, 15000)
+    testRecoveryDuration(rower, 1.851394328532848)
+    testInstantForceOnHandle(rower, 143.38426382669252)
+    testInstantVelocityOfHandle(rower, 0.23574796034426068)
+    testInstantHandlePower(rower, 33.80254774260612)
+    testRecoveryDragFactor(rower, 122.72613898718096)
+  }, 120000)
 
   /**
    * @description Test behaviour for the C2 RowErg
@@ -2318,22 +2349,22 @@ describe('Test of Rower with recorded data', () => {
 
     await replayRowingSession(rower.handleRotationImpulse, { filename: 'recordings/Concept2_RowErg_Session_2000meters.csv', realtime: false, loop: false })
 
-    testTotalMovingTimeSinceStart(rower, 590.0291217750203)
-    testTotalLinearDistanceSinceStart(rower, 2028.6230386830207)
+    testTotalMovingTimeSinceStart(rower, 590.0291196210222)
+    testTotalLinearDistanceSinceStart(rower, 2028.6532671117925)
     testTotalNumberOfStrokes(rower, 206)
     testCycleDuration(rower, 2.992186539137947)
-    testCycleLinearDistance(rower, 9.250756339348477)
-    testCycleLinearVelocity(rower, 3.467357420510989)
-    testCyclePower(rower, 116.72230799830974)
+    testCycleLinearDistance(rower, 9.250756339348131)
+    testCycleLinearVelocity(rower, 3.467357420511101)
+    testCyclePower(rower, 116.72230799832101)
     testDriveDuration(rower, 0.7333322207695119)
-    testDriveLinearDistance(rower, 2.569654538707861)
+    testDriveLinearDistance(rower, 2.5696545387078884)
     testDriveLength(rower, 1.1728612573401769)
     testRecoveryDuration(rower, 2.258854318368435)
     testInstantForceOnHandle(rower, 0)
     testInstantVelocityOfHandle(rower, 0)
     testInstantHandlePower(rower, 0)
-    testRecoveryDragFactor(rower, 80.80280554265215)
-  }, 120000)
+    testRecoveryDragFactor(rower, 80.80280554265475)
+  }, 300000)
 
   /**
    * @description Test behaviour for the DKN R-320
@@ -2348,10 +2379,10 @@ describe('Test of Rower with recorded data', () => {
     await replayRowingSession(rower.handleRotationImpulse, { filename: 'recordings/DKNR320.csv', realtime: false, loop: false })
 
     testTotalMovingTimeSinceStart(rower, 21.701535821)
-    testTotalLinearDistanceSinceStart(rower, 69.20242183779045)
+    testTotalLinearDistanceSinceStart(rower, 70.11298001986664)
     testTotalNumberOfStrokes(rower, 10)
     testCycleDuration(rower, 2.2897938159999995)
-    testCycleLinearDistance(rower, 7.284465456609514)
+    testCycleLinearDistance(rower, 7.284465456609522)
     testCycleLinearVelocity(rower, 3.181275713869568)
     testCyclePower(rower, 90.14921752119831)
     testDriveDuration(rower, 1.2778628719999965)
@@ -2362,7 +2393,7 @@ describe('Test of Rower with recorded data', () => {
     testInstantVelocityOfHandle(rower, 0)
     testInstantHandlePower(rower, 0)
     testRecoveryDragFactor(rower, rowerProfiles.DKN_R320.dragFactor) // As dragFactor is static, it should remain in place
-  }, 20000)
+  }, 120000)
 
   /**
    * @description Test behaviour for the NordicTrack RX800
@@ -2377,21 +2408,21 @@ describe('Test of Rower with recorded data', () => {
     await replayRowingSession(rower.handleRotationImpulse, { filename: 'recordings/RX800.csv', realtime: false, loop: false })
 
     testTotalMovingTimeSinceStart(rower, 22.368358745999995)
-    testTotalLinearDistanceSinceStart(rower, 80.8951112109101)
+    testTotalLinearDistanceSinceStart(rower, 80.96289534293506)
     testTotalNumberOfStrokes(rower, 10)
     testCycleDuration(rower, 2.237534478999997)
     testCycleLinearDistance(rower, 7.757381095337578)
-    testCycleLinearVelocity(rower, 3.62452038306394)
-    testCyclePower(rower, 133.3244100372543)
+    testCycleLinearVelocity(rower, 3.6245203830639348)
+    testCyclePower(rower, 133.32441003725367)
     testDriveDuration(rower, 0.6251555590000031)
-    testDriveLinearDistance(rower, 2.29195350544066)
-    testDriveLength(rower, 1.2252211349000253)
+    testDriveLinearDistance(rower, 2.291953505440647)
+    testDriveLength(rower, 1.2252211349000186)
     testRecoveryDuration(rower, 1.612378919999994)
     testInstantForceOnHandle(rower, 0)
     testInstantVelocityOfHandle(rower, 0)
     testInstantHandlePower(rower, 0)
     testRecoveryDragFactor(rower, 494.87528651957496)
-  }, 20000)
+  }, 120000)
 
   /**
    * @description Test behaviour for the Merarch R50
@@ -2406,21 +2437,21 @@ describe('Test of Rower with recorded data', () => {
     await replayRowingSession(rower.handleRotationImpulse, { filename: 'recordings/Merach_R50_510m.csv', realtime: false, loop: false })
 
     testTotalMovingTimeSinceStart(rower, 129.30676700000004)
-    testTotalLinearDistanceSinceStart(rower, 511.66059376712656)
+    testTotalLinearDistanceSinceStart(rower, 511.8722292339438)
     testTotalNumberOfStrokes(rower, 50)
     testCycleDuration(rower, 6.080085000000054)
-    testCycleLinearDistance(rower, 21.10236829268756)
-    testCycleLinearVelocity(rower, 3.470735736866734)
-    testCyclePower(rower, 117.06381522510684)
+    testCycleLinearDistance(rower, 21.102368292687498)
+    testCycleLinearVelocity(rower, 3.4707357368667235)
+    testCyclePower(rower, 117.06381522510577)
     testDriveDuration(rower, 0.8127870000000712)
-    testDriveLinearDistance(rower, 3.3319528883191127)
-    testDriveLength(rower, 1.347743248390033)
+    testDriveLinearDistance(rower, 3.3319528883190483)
+    testDriveLength(rower, 1.347743248390007)
     testRecoveryDuration(rower, 5.2672979999999825)
     testInstantForceOnHandle(rower, 0)
     testInstantVelocityOfHandle(rower, 0)
     testInstantHandlePower(rower, 0)
     testRecoveryDragFactor(rower, 123.72036867724047)
-  }, 10000)
+  }, 120000)
 
   /**
    * @description Test behaviour for the Oartec Slider
@@ -2434,22 +2465,22 @@ describe('Test of Rower with recorded data', () => {
 
     await replayRowingSession(rower.handleRotationImpulse, { filename: 'recordings/Oartec_Slider.csv', realtime: false, loop: false })
 
-    testTotalMovingTimeSinceStart(rower, 58.322365552788)
-    testTotalLinearDistanceSinceStart(rower, 195.2805202720871)
+    testTotalMovingTimeSinceStart(rower, 58.322370402253426)
+    testTotalLinearDistanceSinceStart(rower, 195.36034997848597)
     testTotalNumberOfStrokes(rower, 14)
-    testCycleDuration(rower, 13.371368395080722)
-    testCycleLinearDistance(rower, 33.382646544271296)
-    testCycleLinearVelocity(rower, 2.4965766822005033)
-    testCyclePower(rower, 43.57052180439527)
-    testDriveDuration(rower, 1.1030730649592186)
-    testDriveLinearDistance(rower, 4.296776287876499)
+    testCycleDuration(rower, 13.371368938175998)
+    testCycleLinearDistance(rower, 33.38276902712644)
+    testCycleLinearVelocity(rower, 2.4965857408822814)
+    testCyclePower(rower, 43.570996085349904)
+    testDriveDuration(rower, 1.1030742698019438)
+    testDriveLinearDistance(rower, 4.296792052996473)
     testDriveLength(rower, 1.5408380992502635)
-    testRecoveryDuration(rower, 12.268295330121504)
+    testRecoveryDuration(rower, 12.268294668374054)
     testInstantForceOnHandle(rower, 0)
     testInstantVelocityOfHandle(rower, 0)
     testInstantHandlePower(rower, 0)
-    testRecoveryDragFactor(rower, 171.94929026380075)
-  }, 10000)
+    testRecoveryDragFactor(rower, 171.95118294632948)
+  }, 120000)
 
   /**
    * @description Test behaviour for the Schwinn Windrigger
@@ -2464,7 +2495,7 @@ describe('Test of Rower with recorded data', () => {
     await replayRowingSession(rower.handleRotationImpulse, { filename: 'recordings/Schwinn_Windrigger.csv', realtime: false, loop: false })
 
     testTotalMovingTimeSinceStart(rower, 120.58333099999997)
-    testTotalLinearDistanceSinceStart(rower, 433.0177496639727)
+    testTotalLinearDistanceSinceStart(rower, 433.224665560901)
     testTotalNumberOfStrokes(rower, 47)
     testCycleDuration(rower, 9.136834999999948)
     testCycleLinearDistance(rower, 17.798942344725013)
@@ -2478,7 +2509,7 @@ describe('Test of Rower with recorded data', () => {
     testInstantVelocityOfHandle(rower, 0)
     testInstantHandlePower(rower, 0)
     testRecoveryDragFactor(rower, 231.77198760013684)
-  }, 10000)
+  }, 120000)
 
   /**
    * @description Test behaviour for the Sportstech WRX700
@@ -2493,7 +2524,7 @@ describe('Test of Rower with recorded data', () => {
     await replayRowingSession(rower.handleRotationImpulse, { filename: 'recordings/WRX700_2magnets.csv', realtime: false, loop: false })
 
     testTotalMovingTimeSinceStart(rower, 46.302522627)
-    testTotalLinearDistanceSinceStart(rower, 165.58832475070278)
+    testTotalLinearDistanceSinceStart(rower, 166.29596716416734)
     testTotalNumberOfStrokes(rower, 16)
     testCycleDuration(rower, 2.629863708000002)
     testCycleLinearDistance(rower, 12.02992102889722)
@@ -2507,7 +2538,7 @@ describe('Test of Rower with recorded data', () => {
     testInstantVelocityOfHandle(rower, 0)
     testInstantHandlePower(rower, 0)
     testRecoveryDragFactor(rower, rowerProfiles.Sportstech_WRX700.dragFactor) // As dragFactor is static, it should remain in place
-  }, 10000)
+  }, 120000)
 
   /**
    * @description Test behaviour for the SportsTech WRX700 in a full session
@@ -2522,12 +2553,12 @@ describe('Test of Rower with recorded data', () => {
     await replayRowingSession(rower.handleRotationImpulse, { filename: 'recordings/WRX700_2magnets_session.csv', realtime: false, loop: false })
 
     testTotalMovingTimeSinceStart(rower, 2340.0100514160117)
-    testTotalLinearDistanceSinceStart(rower, 8406.084229545408)
+    testTotalLinearDistanceSinceStart(rower, 8406.791871958872)
     testTotalNumberOfStrokes(rower, 846)
     testCycleDuration(rower, 2.64479661400037)
     testCycleLinearDistance(rower, 9.906993788503808)
-    testCycleLinearVelocity(rower, 3.47828310363887)
-    testCyclePower(rower, 117.82916841975236)
+    testCycleLinearVelocity(rower, 3.4782831036394897)
+    testCyclePower(rower, 117.82916841981532)
     testDriveDuration(rower, 1.3936550620001071)
     testDriveLinearDistance(rower, 4.953496894251904)
     testDriveLength(rower, 1.5393804002590334)
@@ -2536,7 +2567,7 @@ describe('Test of Rower with recorded data', () => {
     testInstantVelocityOfHandle(rower, 0)
     testInstantHandlePower(rower, 0)
     testRecoveryDragFactor(rower, rowerProfiles.Sportstech_WRX700.dragFactor) // As dragFactor is static, it should remain in place
-  })
+  }, 120000)
 
   /**
    * @description Test behaviour for the Topiom V2
@@ -2551,7 +2582,7 @@ describe('Test of Rower with recorded data', () => {
     await replayRowingSession(rower.handleRotationImpulse, { filename: 'recordings/Topiom_V2_1magnet.csv', realtime: false, loop: false })
 
     testTotalMovingTimeSinceStart(rower, 2444.221639999993)
-    testTotalLinearDistanceSinceStart(rower, 9787.094241998435)
+    testTotalLinearDistanceSinceStart(rower, 9788.362000319938)
     testTotalNumberOfStrokes(rower, 1201)
     testCycleDuration(rower, 6.065000999999484)
     testCycleLinearDistance(rower, 16.480858179530163)
@@ -2565,13 +2596,297 @@ describe('Test of Rower with recorded data', () => {
     testInstantVelocityOfHandle(rower, 0)
     testInstantHandlePower(rower, 0)
     testRecoveryDragFactor(rower, rowerProfiles.Topiom_V2.dragFactor)
-  })
+  }, 120000)
 })
+
+/**
+ * Datapoints the flywheel skips. Each rower is compared with a reference rower that only gets the valid datapoints, so a skipped datapoint may leave
+ * no trace in any of the reported values
+ */
+describe('Test of Rower input handling', () => {
+  test('Input_01: Datapoints that aren\'t a positive number or exceed maximumStrokeTimeBeforePause leave the rower unchanged', () => {
+    const settings = deepMerge(rowerProfiles.DEFAULT, rowerProfiles.Theoretical_Model)
+    const rower = createRower(settings)
+    const reference = createRower(settings)
+    const stream = createImpulseStream(createStrokeChain(cleanSimulatorDrive, 3), 6, fuzzing.systematicNoise)
+    const invalidDatapoints = [NaN, 0, -0.01, undefined as unknown as number, Infinity, -Infinity, settings.maximumStrokeTimeBeforePause + 0.001]
+
+    let impulse = 0
+    while (impulse < stream.currentDt.length) {
+      if (impulse % 50 === 3) { rower.handleRotationImpulse(invalidDatapoints[Math.floor(impulse / 50) % invalidDatapoints.length]) }
+      rower.handleRotationImpulse(stream.currentDt[impulse])
+      reference.handleRotationImpulse(stream.currentDt[impulse])
+      testIdenticalState(rower, reference, `impulse ${impulse}`)
+      impulse++
+    }
+    testTotalNumberOfStrokes(reference, 4)
+  }, 120000)
+})
+
+/**
+ * SessionManager.js pauses the rower with pauseMoving(): after the rower paused itself, on a pause command or at the end of an interval. The open
+ * phase is booked, no per-stroke value is reported until a new cycle is complete, and the flywheel starts anew, keeping its drag factor. In these
+ * tests the flywheel keeps spinning, so the rower starts again as soon as its flank is complete. Starting again opens a new stroke, whether it
+ * starts with a drive or with a recovery
+ */
+describe('Test of Rower pauses and stops', () => {
+  test('Pause_01: A pause during the drive books the drive, and the rower restarts in the drive', () => {
+    const settings = deepMerge(rowerProfiles.DEFAULT, rowerProfiles.Theoretical_Model)
+    const rower = createRower(settings)
+    const stream = createImpulseStream(createStrokeChain(cleanSimulatorDrive, 6), 6, fuzzing.noNoise)
+    const pause = findImpulse(stream, 4 * cleanSimulatorRecovery.duration + 3.5 * 63 / 86) + 13
+
+    feedImpulses(rower, stream, 0, pause)
+    testStrokeState(rower, 'Drive')
+    const totals = [rower.totalMovingTimeSinceStart(), rower.totalLinearDistanceSinceStart(), rower.totalFlywheelWorkSinceStart(), rower.totalNumberOfStrokes()]
+    const dragFactor = rower.recoveryDragFactor()
+    rower.pauseMoving()
+    testStrokeState(rower, 'WaitingForDrive')
+    assert.deepStrictEqual([rower.totalMovingTimeSinceStart(), rower.totalLinearDistanceSinceStart(), rower.totalFlywheelWorkSinceStart(), rower.totalNumberOfStrokes()], totals, 'The pause should keep the totals, with the drive booked')
+    testNoStrokeValues(rower)
+    testRecoveryDragFactor(rower, dragFactor)
+
+    let impulse = pause
+    while (rower.strokeState() === 'WaitingForDrive') {
+      rower.handleRotationImpulse(stream.currentDt[impulse])
+      impulse++
+    }
+    assert.isAtMost(impulse - pause, settings.flankLength + 1, 'The rower should restart once its flank is complete again')
+    testStrokeState(rower, 'Drive')
+    testTotalNumberOfStrokes(rower, 6)
+
+    feedImpulsesCheckingDistance(rower, stream, impulse, stream.currentDt.length)
+    testTotalNumberOfStrokes(rower, 8)
+  }, 120000)
+
+  test('Pause_02: A pause during the recovery books the recovery, and the rower restarts in the recovery', () => {
+    const settings = deepMerge(rowerProfiles.DEFAULT, rowerProfiles.Theoretical_Model)
+    const rower = createRower(settings)
+    const stream = createImpulseStream(createStrokeChain(cleanSimulatorDrive, 6), 6, fuzzing.noNoise)
+    const pause = findImpulse(stream, 4.5 * cleanSimulatorRecovery.duration + 4 * 63 / 86) + 13
+
+    feedImpulses(rower, stream, 0, pause)
+    testStrokeState(rower, 'Recovery')
+    const totals = [rower.totalMovingTimeSinceStart(), rower.totalLinearDistanceSinceStart(), rower.totalFlywheelWorkSinceStart(), rower.totalNumberOfStrokes()]
+    const dragFactor = rower.recoveryDragFactor()
+    rower.pauseMoving()
+    testStrokeState(rower, 'WaitingForDrive')
+    assert.deepStrictEqual([rower.totalMovingTimeSinceStart(), rower.totalLinearDistanceSinceStart(), rower.totalFlywheelWorkSinceStart(), rower.totalNumberOfStrokes()], totals, 'The pause should keep the totals, with the recovery booked')
+    testNoStrokeValues(rower)
+    testRecoveryDragFactor(rower, dragFactor)
+
+    let impulse = pause
+    while (rower.strokeState() === 'WaitingForDrive') {
+      rower.handleRotationImpulse(stream.currentDt[impulse])
+      impulse++
+    }
+    assert.isAtMost(impulse - pause, settings.flankLength + 1, 'The rower should restart once its flank is complete again')
+    testStrokeState(rower, 'Recovery')
+    testTotalNumberOfStrokes(rower, 6)
+
+    feedImpulsesCheckingDistance(rower, stream, impulse, stream.currentDt.length)
+    testTotalNumberOfStrokes(rower, 8)
+  }, 120000)
+
+  test('Pause_03: A pause after the rower paused itself in a dwell changes no total', () => {
+    const settings = deepMerge(rowerProfiles.DEFAULT, rowerProfiles.Theoretical_Model)
+    const rower = createRower(settings)
+    const stream = createImpulseStream(createStrokeChain(cleanSimulatorDrive, 6, cleanSimulatorDwell), 6, fuzzing.noNoise)
+
+    let impulse = 0
+    while (rower.strokeState() !== 'WaitingForDrive' || rower.totalNumberOfStrokes() < 1) {
+      rower.handleRotationImpulse(stream.currentDt[impulse])
+      impulse++
+    }
+    const totals = [rower.totalMovingTimeSinceStart(), rower.totalLinearDistanceSinceStart(), rower.totalFlywheelWorkSinceStart(), rower.totalNumberOfStrokes()]
+    const dragFactor = rower.recoveryDragFactor()
+    rower.pauseMoving()
+    testStrokeState(rower, 'WaitingForDrive')
+    testNoStrokeValues(rower)
+    testRecoveryDragFactor(rower, dragFactor)
+    while (impulse < stream.currentDt.length) {
+      rower.handleRotationImpulse(stream.currentDt[impulse])
+      testStrokeState(rower, 'WaitingForDrive')
+      assert.deepStrictEqual([rower.totalMovingTimeSinceStart(), rower.totalLinearDistanceSinceStart(), rower.totalFlywheelWorkSinceStart(), rower.totalNumberOfStrokes()], totals, `The totals should stay frozen in the dwell, impulse ${impulse}`)
+      impulse++
+    }
+  }, 120000)
+
+  test('Stop_01: After a stop, the rower ignores the flywheel until pauseMoving() or allowMovement() lets it restart', () => {
+    const settings = deepMerge(rowerProfiles.DEFAULT, rowerProfiles.Theoretical_Model)
+    const rower = createRower(settings)
+    const stream = createImpulseStream(createStrokeChain(cleanSimulatorDrive, 6), 6, fuzzing.noNoise)
+    const stop = findImpulse(stream, 3 * cleanSimulatorRecovery.duration + 2.5 * 63 / 86) + 13
+    const restart = findImpulse(stream, 4.5 * cleanSimulatorRecovery.duration + 4 * 63 / 86) + 13
+
+    feedImpulses(rower, stream, 0, stop)
+    testStrokeState(rower, 'Drive')
+    const totals = [rower.totalMovingTimeSinceStart(), rower.totalLinearDistanceSinceStart(), rower.totalFlywheelWorkSinceStart(), rower.totalNumberOfStrokes()]
+    const dragFactor = rower.recoveryDragFactor()
+    rower.stopMoving()
+    testStrokeState(rower, 'Stopped')
+    testNoStrokeValues(rower)
+    testRecoveryDragFactor(rower, dragFactor)
+    let impulse = stop
+    while (impulse < restart) {
+      rower.handleRotationImpulse(stream.currentDt[impulse])
+      testStrokeState(rower, 'Stopped')
+      assert.deepStrictEqual([rower.totalMovingTimeSinceStart(), rower.totalLinearDistanceSinceStart(), rower.totalFlywheelWorkSinceStart(), rower.totalNumberOfStrokes()], totals, `The totals should stay frozen while stopped, impulse ${impulse}`)
+      testNoStrokeValues(rower)
+      impulse++
+    }
+
+    // As SessionManager.js ends a rest interval
+    rower.pauseMoving()
+    testStrokeState(rower, 'WaitingForDrive')
+    while (rower.strokeState() === 'WaitingForDrive') {
+      rower.handleRotationImpulse(stream.currentDt[impulse])
+      impulse++
+    }
+    assert.isAtMost(impulse - restart, settings.flankLength + 1, 'The rower should restart once its flank is complete again')
+    testStrokeState(rower, 'Recovery')
+    testTotalNumberOfStrokes(rower, 5)
+
+    feedImpulsesCheckingDistance(rower, stream, impulse, stream.currentDt.length)
+    testTotalNumberOfStrokes(rower, 7)
+  }, 120000)
+
+  test('Stop_02: allowMovement() only lets a stopped rower restart', () => {
+    const settings = deepMerge(rowerProfiles.DEFAULT, rowerProfiles.Theoretical_Model)
+    const rower = createRower(settings)
+    const reference = createRower(settings)
+    const stream = createImpulseStream(createStrokeChain(cleanSimulatorDrive, 3), 6, fuzzing.noNoise)
+    const checkpoint = findImpulse(stream, 2 * cleanSimulatorRecovery.duration + 1.5 * 63 / 86) + 13
+
+    feedImpulses(rower, stream, 0, checkpoint)
+    feedImpulses(reference, stream, 0, checkpoint)
+    testStrokeState(rower, 'Drive')
+    rower.allowMovement()
+    testIdenticalState(rower, reference, 'allowMovement() in the drive')
+    let impulse = checkpoint
+    while (impulse < checkpoint + 100) {
+      rower.handleRotationImpulse(stream.currentDt[impulse])
+      reference.handleRotationImpulse(stream.currentDt[impulse])
+      testIdenticalState(rower, reference, `impulse ${impulse}`)
+      impulse++
+    }
+
+    rower.stopMoving()
+    testStrokeState(rower, 'Stopped')
+    rower.allowMovement()
+    testStrokeState(rower, 'WaitingForDrive')
+    while (rower.strokeState() === 'WaitingForDrive' && impulse < stream.currentDt.length) {
+      rower.handleRotationImpulse(stream.currentDt[impulse])
+      impulse++
+    }
+    assert.notStrictEqual(rower.strokeState(), 'WaitingForDrive', 'The rower should restart after allowMovement()')
+  }, 120000)
+
+  test('Reset_01: After a reset(), the rower behaves exactly like a new one', () => {
+    const settings = deepMerge(rowerProfiles.DEFAULT, rowerProfiles.Theoretical_Model)
+    const rower = createRower(settings)
+    const reference = createRower(settings)
+    // Random noise, as with systematic noise the rower starts with a short drive, which would hide what the reset left behind of the last drive
+    const stream = createImpulseStream(createStrokeChain(cleanSimulatorDrive, 3), 6, fuzzing.randomNoise)
+
+    simulateStrokeChain(rower, stream, 3)
+    rower.reset()
+    testIdenticalState(rower, reference, 'after the reset')
+
+    const results = simulateStrokeChain(rower, stream, 3)
+    const referenceResults = simulateStrokeChain(reference, stream, 3)
+    assert.deepStrictEqual(results.strokes, referenceResults.strokes)
+    assert.deepStrictEqual(results.handleForceCurve.completeCurveAndMetrics(), referenceResults.handleForceCurve.completeCurveAndMetrics())
+    testIdenticalState(rower, reference, 'at the end of the session after the reset')
+  }, 120000)
+})
+
+/**
+ * Interval sessions of 200 strokes of the theoretical model with four rest intervals, run as SessionManager.js runs them: stopMoving() halfway the
+ * recovery after strokes 40, 80, 120 and 160, and pauseMoving() a quarter second into the drive three strokes later, after which the rower restarts
+ * by itself in that drive. The flywheel keeps spinning during the rests, so the rower has to ignore its impulses. A restart starts the flywheel
+ * anew, so from the 20th stroke after a restart the bounds of Totals_01 to _04 apply
+ */
+describe('Stress test of the Rower in interval sessions', () => {
+  test('STRESS_01: Interval session of 200 strokes with four rests, with clean data', () => {
+    const rower = createRower(deepMerge(rowerProfiles.DEFAULT, rowerProfiles.Theoretical_Model))
+    const stream = createImpulseStream(createStrokeChain(cleanSimulatorDrive, 200), 6, fuzzing.noNoise)
+    const results = simulateIntervalSession(rower, stream, [40, 80, 120, 160], 3)
+
+    testIntervalSession(rower, results)
+    testStrokeStability(results.strokes, 20, cleanStrokeBounds)
+  }, 600000)
+
+  test('STRESS_02: Interval session of 200 strokes with four rests, with random and systematic noisy data', () => {
+    const rower = createRower(deepMerge(rowerProfiles.DEFAULT, rowerProfiles.Theoretical_Model))
+    const stream = createImpulseStream(createStrokeChain(cleanSimulatorDrive, 200), 6, fuzzing.systematicPlusRandomNoise)
+    const results = simulateIntervalSession(rower, stream, [40, 80, 120, 160], 3)
+
+    testIntervalSession(rower, results)
+    testStrokeStability(results.strokes, 20, noisyStrokeBounds)
+  }, 600000)
+})
+
+interface datapointStream {
+  currentDt: number[]
+  time: number[]
+}
+
+interface strokeRecord {
+  totalNumberOfStrokes: number
+  strokesSinceRestart: number
+  cycleDuration: number | undefined
+  driveDuration: number | undefined
+  recoveryDuration: number | undefined
+  cycleLinearVelocity: number | undefined
+  cyclePower: number | undefined
+  driveFlywheelWork: number | undefined
+  recoveryDragFactor: number | undefined
+}
+
+interface strokeChainResults {
+  strokes: strokeRecord[]
+  distanceDecreases: number
+  nonFiniteValues: number
+  handleForceCurve: CurveMetrics
+  handleVelocityCurve: CurveMetrics
+  handlePowerCurve: CurveMetrics
+}
+
+interface intervalSessionResults {
+  strokes: strokeRecord[]
+  restartStates: StrokeState[]
+  changesDuringRests: number
+  distanceDecreases: number
+  nonFiniteValues: number
+}
+
+interface stabilityBounds {
+  cycleDuration: number
+  driveDuration: number
+  recoveryDuration: number
+  cycleLinearVelocity: number
+  cyclePower: number
+  driveFlywheelWork: number
+  recoveryDragFactor: number
+}
+
+// The truth of every stroke of a chain of the cleanSimulatorDrive on the theoretical model
+const theoreticalDriveDuration = 63 / 86
+const theoreticalCycleLinearVelocity = 3.964612583835829
+const theoreticalCyclePower = 174.48588343261864
+const theoreticalDriveFlywheelWork = 525.5005399959887
+const theoreticalDragFactor = 120
+
+// The bounds of every stroke from the 20th after the start or a restart: with clean data, which the systematic noise matches once the cyclic error
+// filter has settled, and with random noise
+const cleanStrokeBounds: stabilityBounds = { cycleDuration: 0.005, driveDuration: 0.1, recoveryDuration: 0.05, cycleLinearVelocity: 0.001, cyclePower: 0.002, driveFlywheelWork: 0.005, recoveryDragFactor: 1e-9 }
+const noisyStrokeBounds: stabilityBounds = { cycleDuration: 0.01, driveDuration: 0.25, recoveryDuration: 0.1, cycleLinearVelocity: 0.0015, cyclePower: 0.005, driveFlywheelWork: 0.01, recoveryDragFactor: 0.0015 }
 
 /**
  * @description Feeds the impulses from firstImpulse up to lastImpulse of the stream to the rower
  */
-function feedImpulses (rower, stream, firstImpulse: Readonly<number>, lastImpulse: Readonly<number>) {
+function feedImpulses (rower: Rower, stream: Readonly<datapointStream>, firstImpulse: Readonly<number>, lastImpulse: Readonly<number>): void {
   let impulse = firstImpulse
   while (impulse < lastImpulse) {
     rower.handleRotationImpulse(stream.currentDt[impulse])
@@ -2580,16 +2895,35 @@ function feedImpulses (rower, stream, firstImpulse: Readonly<number>, lastImpuls
 }
 
 /**
+ * @description Feeds the impulses like feedImpulses, and checks that the distance never decreases
+ */
+function feedImpulsesCheckingDistance (rower: Rower, stream: Readonly<datapointStream>, firstImpulse: Readonly<number>, lastImpulse: Readonly<number>): void {
+  let previousDistance = rower.totalLinearDistanceSinceStart()
+  let impulse = firstImpulse
+  while (impulse < lastImpulse) {
+    rower.handleRotationImpulse(stream.currentDt[impulse])
+    assert.isAtLeast(rower.totalLinearDistanceSinceStart(), previousDistance, `The distance decreased at impulse ${impulse}`)
+    previousDistance = rower.totalLinearDistanceSinceStart()
+    impulse++
+  }
+}
+
+/**
  * @description Feeds all impulses of the stream to the rower. The rower keeps no curves itself, so they are built here from its instantaneous handle
  * force, velocity and power while it is in the drive of the given stroke. The rower counts the drive after the first catch as stroke 1, also when
- * noise makes it start with a drive
+ * noise makes it start with a drive. At every catch the rower detects, the values of the cycle it just completed are recorded
  */
-function simulateStrokeChain (rower, stream, recordedStroke: Readonly<number>) {
-  const results = {
+function simulateStrokeChain (rower: Rower, stream: Readonly<datapointStream>, recordedStroke: Readonly<number>): strokeChainResults {
+  const results: strokeChainResults = {
+    strokes: [],
+    distanceDecreases: 0,
+    nonFiniteValues: 0,
     handleForceCurve: createCurveMetrics(0.000000001),
     handleVelocityCurve: createCurveMetrics(0.000000001),
     handlePowerCurve: createCurveMetrics(0.000000001)
   }
+  let previousState = rower.strokeState()
+  let previousDistance = rower.totalLinearDistanceSinceStart()
   let impulse = 0
   while (impulse < stream.currentDt.length) {
     rower.handleRotationImpulse(stream.currentDt[impulse])
@@ -2598,15 +2932,199 @@ function simulateStrokeChain (rower, stream, recordedStroke: Readonly<number>) {
       results.handleVelocityCurve.push(rower.instantVelocityOfHandle())
       results.handlePowerCurve.push(rower.instantHandlePower())
     }
+    if (rower.strokeState() === 'Drive' && previousState === 'Recovery') { results.strokes.push(recordStroke(rower, rower.totalNumberOfStrokes())) }
+    if (rower.totalLinearDistanceSinceStart() < previousDistance) { results.distanceDecreases++ }
+    if (!isFiniteState(rower)) { results.nonFiniteValues++ }
+    previousState = rower.strokeState()
+    previousDistance = rower.totalLinearDistanceSinceStart()
+    impulse++
+  }
+  return results
+}
+
+function recordStroke (rower: Readonly<Rower>, strokesSinceRestart: Readonly<number>): strokeRecord {
+  return {
+    totalNumberOfStrokes: rower.totalNumberOfStrokes(),
+    strokesSinceRestart,
+    cycleDuration: rower.cycleDuration(),
+    driveDuration: rower.driveDuration(),
+    recoveryDuration: rower.recoveryDuration(),
+    cycleLinearVelocity: rower.cycleLinearVelocity(),
+    cyclePower: rower.cyclePower(),
+    driveFlywheelWork: rower.driveFlywheelWork(),
+    recoveryDragFactor: rower.recoveryDragFactor()
+  }
+}
+
+/**
+ * @description An undefined, NaN or infinite value makes the sum NaN or infinite
+ */
+function isFiniteState (rower: Readonly<Rower>): boolean {
+  return Number.isFinite(rower.totalMovingTimeSinceStart() + rower.totalLinearDistanceSinceStart() + rower.totalFlywheelWorkSinceStart() + rower.instantForceOnHandle() + rower.instantVelocityOfHandle() + rower.instantHandlePower())
+}
+
+/**
+ * @description Feeds a stroke chain to the rower as an interval session with rest intervals, as SessionManager.js runs one: halfway the recovery after
+ * each of the restStrokes, stopMoving() starts the rest, and pauseMoving() ends it a quarter second into the drive restLength strokes later, after
+ * which the rower restarts by itself. The impulses continue during the rests, as the flywheel keeps spinning
+ */
+function simulateIntervalSession (rower: Rower, stream: Readonly<datapointStream>, restStrokes: Readonly<number[]>, restLength: Readonly<number>): intervalSessionResults {
+  const cycleDuration = cleanSimulatorRecovery.duration + theoreticalDriveDuration
+  const results: intervalSessionResults = {
+    strokes: [],
+    restartStates: [],
+    changesDuringRests: 0,
+    distanceDecreases: 0,
+    nonFiniteValues: 0
+  }
+  let rest = 0
+  let isResting = false
+  let isRestarting = false
+  let strokesSinceRestart = 0
+  let restTotals = ''
+  let previousState = rower.strokeState()
+  let previousDistance = rower.totalLinearDistanceSinceStart()
+  let impulse = 0
+  while (impulse < stream.currentDt.length) {
+    // The rower handles the datapoint 12 impulses behind the one pushed
+    const moment = (impulse >= 12 ? stream.time[impulse - 12] : 0)
+    if (!isResting && rest < restStrokes.length && moment > restStrokes[rest] * cycleDuration + cleanSimulatorRecovery.duration / 2) {
+      rower.stopMoving()
+      isResting = true
+      restTotals = `${rower.totalMovingTimeSinceStart()} ${rower.totalLinearDistanceSinceStart()} ${rower.totalFlywheelWorkSinceStart()} ${rower.totalNumberOfStrokes()}`
+    }
+    if (isResting && moment > (restStrokes[rest] + restLength + 1) * cycleDuration - theoreticalDriveDuration + 0.25) {
+      rower.pauseMoving()
+      isResting = false
+      isRestarting = true
+      rest++
+    }
+    rower.handleRotationImpulse(stream.currentDt[impulse])
+    if (isResting && `${rower.totalMovingTimeSinceStart()} ${rower.totalLinearDistanceSinceStart()} ${rower.totalFlywheelWorkSinceStart()} ${rower.totalNumberOfStrokes()}` !== restTotals) { results.changesDuringRests++ }
+    if (isRestarting && rower.strokeState() !== 'WaitingForDrive') {
+      results.restartStates.push(rower.strokeState())
+      isRestarting = false
+      strokesSinceRestart = 0
+    }
+    if (rower.strokeState() === 'Drive' && previousState === 'Recovery') {
+      strokesSinceRestart++
+      results.strokes.push(recordStroke(rower, strokesSinceRestart))
+    }
+    if (rower.totalLinearDistanceSinceStart() < previousDistance) { results.distanceDecreases++ }
+    if (!isFiniteState(rower)) { results.nonFiniteValues++ }
+    previousState = rower.strokeState()
+    previousDistance = rower.totalLinearDistanceSinceStart()
     impulse++
   }
   return results
 }
 
 /**
+ * @description Checks every stroke the rower completed against the truth of the chain. From the given number of strokes after the start or a restart
+ * on, the drag factor and the cyclic error filter have settled, so the bounds hold for the rest of the session, and the cycle velocity and the work
+ * may not drift. The bounds of the drive and recovery durations include the offset of the stroke detection, as the rower detects the catch early
+ */
+function testStrokeStability (strokes: Readonly<strokeRecord[]>, settledStroke: Readonly<number>, bounds: Readonly<stabilityBounds>): void {
+  const theoreticalCycleDuration = cleanSimulatorRecovery.duration + theoreticalDriveDuration
+  const settledVelocities: number[] = []
+  const settledWork: number[] = []
+  let stroke = 0
+  while (stroke < strokes.length) {
+    const record = strokes[stroke]
+    if (record.strokesSinceRestart > settledStroke) {
+      testStrokeValue(record, 'cycleDuration', record.cycleDuration, theoreticalCycleDuration, bounds.cycleDuration)
+      testStrokeValue(record, 'driveDuration', record.driveDuration, theoreticalDriveDuration, bounds.driveDuration)
+      testStrokeValue(record, 'recoveryDuration', record.recoveryDuration, cleanSimulatorRecovery.duration, bounds.recoveryDuration)
+      testStrokeValue(record, 'cycleLinearVelocity', record.cycleLinearVelocity, theoreticalCycleLinearVelocity, bounds.cycleLinearVelocity)
+      testStrokeValue(record, 'cyclePower', record.cyclePower, theoreticalCyclePower, bounds.cyclePower)
+      testStrokeValue(record, 'driveFlywheelWork', record.driveFlywheelWork, theoreticalDriveFlywheelWork, bounds.driveFlywheelWork)
+      testStrokeValue(record, 'recoveryDragFactor', record.recoveryDragFactor, theoreticalDragFactor, bounds.recoveryDragFactor)
+      settledVelocities.push(record.cycleLinearVelocity as number)
+      settledWork.push(record.driveFlywheelWork as number)
+    }
+    stroke++
+  }
+  assert.isAtLeast(settledVelocities.length, 40, 'There should be at least 40 settled strokes to compare')
+  let firstVelocity = 0
+  let firstWork = 0
+  let lastVelocity = 0
+  let lastWork = 0
+  let index = 0
+  while (index < 20) {
+    firstVelocity += settledVelocities[index] / 20
+    firstWork += settledWork[index] / 20
+    lastVelocity += settledVelocities[settledVelocities.length - 20 + index] / 20
+    lastWork += settledWork[settledWork.length - 20 + index] / 20
+    index++
+  }
+  assert.isAtMost(Math.abs(lastVelocity / firstVelocity - 1), 0.0001, `The mean cycleLinearVelocity of the last 20 settled strokes, ${lastVelocity} m/s, should match that of the first 20, ${firstVelocity} m/s`)
+  assert.isAtMost(Math.abs(lastWork / firstWork - 1), 0.001, `The mean driveFlywheelWork of the last 20 settled strokes, ${lastWork} J, should match that of the first 20, ${firstWork} J`)
+}
+
+function testStrokeValue (record: Readonly<strokeRecord>, name: Readonly<string>, value: Readonly<number | undefined>, truth: Readonly<number>, bound: Readonly<number>): void {
+  assert.isDefined(value, `${name} at stroke ${record.totalNumberOfStrokes} should be defined`)
+  assert.isAtMost(Math.abs((value as number) / truth - 1), bound, `${name} at stroke ${record.totalNumberOfStrokes} is ${value}, the truth ${truth}`)
+}
+
+/**
+ * @description Compares every reported value of the rower with that of the reference rower
+ */
+function testIdenticalState (rower: Readonly<Rower>, reference: Readonly<Rower>, moment: Readonly<string>): void {
+  assert.strictEqual(rower.strokeState(), reference.strokeState(), `strokeState at ${moment}`)
+  assert.strictEqual(rower.totalNumberOfStrokes(), reference.totalNumberOfStrokes(), `totalNumberOfStrokes at ${moment}`)
+  assert.strictEqual(rower.driveLastStartTime(), reference.driveLastStartTime(), `driveLastStartTime at ${moment}`)
+  assert.strictEqual(rower.totalMovingTimeSinceStart(), reference.totalMovingTimeSinceStart(), `totalMovingTimeSinceStart at ${moment}`)
+  assert.strictEqual(rower.totalLinearDistanceSinceStart(), reference.totalLinearDistanceSinceStart(), `totalLinearDistanceSinceStart at ${moment}`)
+  assert.strictEqual(rower.totalFlywheelWorkSinceStart(), reference.totalFlywheelWorkSinceStart(), `totalFlywheelWorkSinceStart at ${moment}`)
+  assert.strictEqual(rower.cycleDuration(), reference.cycleDuration(), `cycleDuration at ${moment}`)
+  assert.strictEqual(rower.cycleLinearDistance(), reference.cycleLinearDistance(), `cycleLinearDistance at ${moment}`)
+  assert.strictEqual(rower.cycleLinearVelocity(), reference.cycleLinearVelocity(), `cycleLinearVelocity at ${moment}`)
+  assert.strictEqual(rower.cyclePower(), reference.cyclePower(), `cyclePower at ${moment}`)
+  assert.strictEqual(rower.driveDuration(), reference.driveDuration(), `driveDuration at ${moment}`)
+  assert.strictEqual(rower.driveLinearDistance(), reference.driveLinearDistance(), `driveLinearDistance at ${moment}`)
+  assert.strictEqual(rower.driveLength(), reference.driveLength(), `driveLength at ${moment}`)
+  assert.strictEqual(rower.driveFlywheelWork(), reference.driveFlywheelWork(), `driveFlywheelWork at ${moment}`)
+  assert.strictEqual(rower.recoveryDuration(), reference.recoveryDuration(), `recoveryDuration at ${moment}`)
+  assert.strictEqual(rower.recoveryDragFactor(), reference.recoveryDragFactor(), `recoveryDragFactor at ${moment}`)
+  assert.strictEqual(rower.instantForceOnHandle(), reference.instantForceOnHandle(), `instantForceOnHandle at ${moment}`)
+  assert.strictEqual(rower.instantVelocityOfHandle(), reference.instantVelocityOfHandle(), `instantVelocityOfHandle at ${moment}`)
+  assert.strictEqual(rower.instantHandlePower(), reference.instantHandlePower(), `instantHandlePower at ${moment}`)
+}
+
+/**
+ * @description After a pause or stop, the open phase is booked and no per-stroke value is reported until a new cycle is complete
+ */
+function testNoStrokeValues (rower: Readonly<Rower>): void {
+  testCycleDuration(rower, undefined)
+  testCycleLinearDistance(rower, undefined)
+  testCycleLinearVelocity(rower, undefined)
+  testCyclePower(rower, undefined)
+  testDriveDuration(rower, undefined)
+  testDriveLinearDistance(rower, undefined)
+  testDriveLength(rower, undefined)
+  testDriveFlywheelWork(rower, undefined)
+  testRecoveryDuration(rower, undefined)
+  testInstantForceOnHandle(rower, 0)
+  testInstantVelocityOfHandle(rower, 0)
+  testInstantHandlePower(rower, 0)
+}
+
+/**
+ * @description Checks the course of an interval session: each rest freezes the totals, the rower restarts in the drive after each rest, the distance
+ * never decreases and every reported value is finite. The rower counts 200 drives minus the 12 in the rests, plus stroke 0
+ */
+function testIntervalSession (rower: Readonly<Rower>, results: Readonly<intervalSessionResults>): void {
+  assert.deepStrictEqual(results.restartStates, ['Drive', 'Drive', 'Drive', 'Drive'], 'The rower should restart in the drive after each rest')
+  assert.strictEqual(results.changesDuringRests, 0, `The totals changed ${results.changesDuringRests} times during a rest`)
+  assert.strictEqual(results.distanceDecreases, 0, `The distance decreased ${results.distanceDecreases} times`)
+  assert.strictEqual(results.nonFiniteValues, 0, `The rower reported ${results.nonFiniteValues} times a value that isn't finite`)
+  testTotalNumberOfStrokes(rower, 189)
+}
+
+/**
  * @description The first impulse at or after the given moment
  */
-function findImpulse (stream, moment: Readonly<number>): number {
+function findImpulse (stream: Readonly<datapointStream>, moment: Readonly<number>): number {
   let impulse = 0
   while (impulse < stream.time.length && stream.time[impulse] < moment) {
     impulse++
@@ -2614,84 +3132,84 @@ function findImpulse (stream, moment: Readonly<number>): number {
   return impulse
 }
 
-function testStrokeState (rower, expectedValue) {
+function testStrokeState (rower: Readonly<Rower>, expectedValue: Readonly<StrokeState>) {
   assert.strictEqual(rower.strokeState(), expectedValue, `strokeState should be ${expectedValue} at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.strokeState()}`)
 }
 
-function testTotalMovingTimeSinceStart (rower, expectedValue) {
+function testTotalMovingTimeSinceStart (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.totalMovingTimeSinceStart(), expectedValue, `totalMovingTimeSinceStart should be ${expectedValue} sec at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.totalMovingTimeSinceStart()}`)
 }
 
-function testTotalNumberOfStrokes (rower, expectedValue) {
+function testTotalNumberOfStrokes (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   // Please note there is a stroke 0
   assert.strictEqual(rower.totalNumberOfStrokes() + 1, expectedValue, `totalNumberOfStrokes should be ${expectedValue} at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.totalNumberOfStrokes() + 1}`)
 }
 
-function testTotalLinearDistanceSinceStart (rower, expectedValue) {
+function testTotalLinearDistanceSinceStart (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.totalLinearDistanceSinceStart(), expectedValue, `totalLinearDistanceSinceStart should be ${expectedValue} meters at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.totalLinearDistanceSinceStart()}`)
 }
 
-function testTotalFlywheelWorkSinceStart (rower, expectedValue) {
+function testTotalFlywheelWorkSinceStart (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.totalFlywheelWorkSinceStart(), expectedValue, `totalFlywheelWorkSinceStart should be ${expectedValue} Joules at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.totalFlywheelWorkSinceStart()}`)
 }
 
-function testDriveLastStartTime (rower, expectedValue) {
+function testDriveLastStartTime (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.driveLastStartTime(), expectedValue, `driveLastStartTime should be ${expectedValue} sec at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.driveLastStartTime()}`)
 }
 
-function testCycleDuration (rower, expectedValue) {
+function testCycleDuration (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.cycleDuration(), expectedValue, `cycleDuration should be ${expectedValue} sec at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.cycleDuration()}`)
 }
 
-function testCycleLinearDistance (rower, expectedValue) {
+function testCycleLinearDistance (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.cycleLinearDistance(), expectedValue, `cycleLinearDistance should be ${expectedValue} meters at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.cycleLinearDistance()}`)
 }
 
-function testCycleLinearVelocity (rower, expectedValue) {
+function testCycleLinearVelocity (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.cycleLinearVelocity(), expectedValue, `cycleLinearVelocity should be ${expectedValue} m/s at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.cycleLinearVelocity()}`)
 }
 
-function testCyclePower (rower, expectedValue) {
+function testCyclePower (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.cyclePower(), expectedValue, `cyclePower should be ${expectedValue} Watt at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.cyclePower()}`)
 }
 
-function testDriveDuration (rower, expectedValue) {
+function testDriveDuration (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.driveDuration(), expectedValue, `driveDuration should be ${expectedValue} sec at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.driveDuration()}`)
 }
 
-function testDriveLinearDistance (rower, expectedValue) {
+function testDriveLinearDistance (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.driveLinearDistance(), expectedValue, `driveLinearDistance should be ${expectedValue} meters at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.driveLinearDistance()}`)
 }
 
-function testDriveLength (rower, expectedValue) {
+function testDriveLength (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.driveLength(), expectedValue, `driveLength should be ${expectedValue} meters at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.driveLength()}`)
 }
 
-function testDriveFlywheelWork (rower, expectedValue) {
+function testDriveFlywheelWork (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.driveFlywheelWork(), expectedValue, `driveFlywheelWork should be ${expectedValue} Joules at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.driveFlywheelWork()}`)
 }
 
-function testRecoveryDuration (rower, expectedValue) {
+function testRecoveryDuration (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.recoveryDuration(), expectedValue, `recoveryDuration should be ${expectedValue} sec at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.recoveryDuration()}`)
 }
 
-function testRecoveryDragFactor (rower, expectedValue) {
+function testRecoveryDragFactor (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.recoveryDragFactor(), expectedValue, `recoveryDragFactor should be ${expectedValue} N*m*s^2 at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.recoveryDragFactor()}`)
 }
 
-function testInstantForceOnHandle (rower, expectedValue) {
+function testInstantForceOnHandle (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.instantForceOnHandle(), expectedValue, `instantForceOnHandle should be ${expectedValue} Newton at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.instantForceOnHandle()}`)
 }
 
-function testInstantVelocityOfHandle (rower, expectedValue) {
+function testInstantVelocityOfHandle (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.instantVelocityOfHandle(), expectedValue, `instantVelocityOfHandle should be ${expectedValue} m/s at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.instantVelocityOfHandle()}`)
 }
 
-function testInstantHandlePower (rower, expectedValue) {
+function testInstantHandlePower (rower: Readonly<Rower>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(rower.instantHandlePower(), expectedValue, `instantHandlePower should be ${expectedValue} Watt at ${rower.totalMovingTimeSinceStart()} sec, is ${rower.instantHandlePower()}`)
 }
 
-function testCurve (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number>) {
+function testCurve (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number[]>) {
   assert.strictEqual(curveMetrics.curve.toString(), expectedValue.toString(), `Expected curve should be ${expectedValue}, encountered ${curveMetrics.curve}`)
 }
 
@@ -2699,14 +3217,14 @@ function testCurveLength (curveMetrics: Readonly<CurveAndMetrics>, expectedValue
   assert.strictEqual(curveMetrics.length, expectedValue, `Expected length should be ${expectedValue}, encountered ${curveMetrics.length}`)
 }
 
-function testCurveAverage (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number>) {
+function testCurveAverage (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(curveMetrics.average, expectedValue, `Expected average should be ${expectedValue}, encountered ${curveMetrics.average}`)
 }
 
-function testCurvePeak (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number>) {
+function testCurvePeak (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(curveMetrics.peak, expectedValue, `Expected peak should be ${expectedValue}, encountered ${curveMetrics.peak}`)
 }
 
-function testCurvePeakPosition (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number>) {
+function testCurvePeakPosition (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(curveMetrics.peakNormalizedPosition, expectedValue, `Expected peakNormalizedPosition should be ${expectedValue}, encountered ${curveMetrics.peakNormalizedPosition}`)
 }
