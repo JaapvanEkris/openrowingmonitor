@@ -4,7 +4,7 @@
  *
  * @file This creates a series with a maximum number of values. It allows for determining the Average, Median, Number of Positive, number of Negative
  * BE AWARE: The median function is extremely CPU intensive for larger series. Use the BinarySearchTree for that situation instead!
- * BE AWARE: Accumulators (seriesSum especially) are vulnerable to floating point rounding errors causing drift, thus the use of array.reduce
+ * BE AWARE: Accumulators (seriesSum especially) are vulnerable to floating point rounding errors causing drift, thus the sum is recalculated from the array
  */
 
 // ---------------------------------------------------------------------------
@@ -19,12 +19,12 @@ export interface Series {
   atSeriesEnd(): number | undefined
   numberOfValuesAbove(testedValue: Readonly<number>): number | undefined
   numberOfValuesEqualOrBelow(testedValue: Readonly<number>): number | undefined
+  sum(): number | undefined
   average(): number | undefined
   minimum(): number | undefined
   maximum(): number | undefined
   median(): number | undefined
   series(): number[]
-  sum(): number | undefined
   reset(): void
 }
 
@@ -42,6 +42,7 @@ export function createSeries (maxSeriesLength: Readonly<number> = 0): Series {
    * 'updateCountCeiling' is added as a future provision. It currently set to 1, forcing a sum recalc every push.
    * Setting it higher reduces CPU load, but also reduces accuracy due to accumulator rounding issues.
    * Special tests are present in the corresponding unit-tests, but testing of dependent modules show small deviations
+   * @todo Maintaining the running sum without drift over a prolonged time is an open point, which keeps updateCountCeiling at 1
    */
   const updateCountCeiling: number = maxSeriesLength > 0 ? Math.min(1, maxSeriesLength) : 1
   let seriesArray: number[] = []
@@ -155,7 +156,7 @@ export function createSeries (maxSeriesLength: Readonly<number> = 0): Series {
    * @returns {integer} count of values in the series above the tested value
    */
   function numberOfValuesAbove (testedValue: Readonly<number>): number | undefined {
-    if (!seriesArray.length > 0) { return undefined }
+    if (seriesArray.length === 0) { return undefined }
     if (testedValue === 0) {
       return numPos
     } else {
@@ -177,7 +178,7 @@ export function createSeries (maxSeriesLength: Readonly<number> = 0): Series {
    * @returns {integer} number of values in the series below or equal to the tested value
    */
   function numberOfValuesEqualOrBelow (testedValue: Readonly<number>): number | undefined {
-    if (!seriesArray.length > 0) { return undefined }
+    if (seriesArray.length === 0) { return undefined }
     if (testedValue === 0) {
       return numNeg
     } else {
@@ -195,13 +196,19 @@ export function createSeries (maxSeriesLength: Readonly<number> = 0): Series {
 
   /**
    * Calculates the sum of the entire series
-   * As a running sum becomes unstable after longer running sums, we need to summarise this via a reduce
+   * As a running sum becomes unstable after longer running sums, we need to summarise this via a loop over the array
    * @returns {float} sum of the entire series
    */
   function sum (): number | undefined {
-    if (!seriesArray.length > 0) { return undefined }
+    if (seriesArray.length === 0) { return undefined }
     if (seriesSum === null) {
-      seriesSum = seriesArray.reduce((total: number, item: number) => total + item)
+      let total: number = 0
+      let i: number = 0
+      while (i < seriesArray.length) {
+        total += seriesArray[i]
+        i++
+      }
+      seriesSum = total
     }
     return seriesSum
   }
@@ -223,14 +230,17 @@ export function createSeries (maxSeriesLength: Readonly<number> = 0): Series {
    * @returns {float} smallest element in the series
    */
   function minimum (): number | undefined {
-    if (seriesArray.length > 0) {
-      if (isNaN(min as number)) {
-        min = Math.min(...seriesArray)
+    if (seriesArray.length === 0) { return undefined }
+    if (min === undefined) {
+      // A loop instead of Math.min(...seriesArray), as spreading an array of more than about 125.000 values exceeds the call stack
+      let i: number = 1
+      min = seriesArray[0]
+      while (i < seriesArray.length) {
+        if (seriesArray[i] < min) { min = seriesArray[i] }
+        i++
       }
-      return min
-    } else {
-      return undefined
     }
+    return min
   }
 
   /**
@@ -238,14 +248,17 @@ export function createSeries (maxSeriesLength: Readonly<number> = 0): Series {
    * @returns {float} largest value in the series
    */
   function maximum (): number | undefined {
-    if (seriesArray.length > 0) {
-      if (isNaN(max as number)) {
-        max = Math.max(...seriesArray)
+    if (seriesArray.length === 0) { return undefined }
+    if (max === undefined) {
+      // A loop instead of Math.max(...seriesArray), as spreading an array of more than about 125.000 values exceeds the call stack
+      let i: number = 1
+      max = seriesArray[0]
+      while (i < seriesArray.length) {
+        if (seriesArray[i] > max) { max = seriesArray[i] }
+        i++
       }
-      return max
-    } else {
-      return undefined
     }
+    return max
   }
 
   /**
@@ -266,14 +279,10 @@ export function createSeries (maxSeriesLength: Readonly<number> = 0): Series {
 
   /**
    * Returns the entire series
-   * @returns {float[]} the entire series as an array
+   * @returns {float[]} a copy of the entire series, as changing the series itself from outside would bypass the counters, minimum, maximum and sum
    */
   function series (): number[] {
-    if (seriesArray.length > 0) {
-      return seriesArray
-    } else {
-      return []
-    }
+    return seriesArray.slice()
   }
 
   /**
