@@ -22,8 +22,8 @@ export interface MovingRegressor {
   coefficientC(position?: Readonly<number>): number | undefined
   firstDerivative(position?: Readonly<number>): number | undefined
   secondDerivative(position?: Readonly<number>): number | undefined
-  projectX(position: Readonly<number>, x: Readonly<number>): number
-  projectY(position: Readonly<number>, y: Readonly<number>): number[]
+  projectX(position: Readonly<number>, x: Readonly<number>): number | undefined
+  projectY(position: Readonly<number>, y: Readonly<number>): number[] | undefined
   reset(): void
 }
 
@@ -45,10 +45,12 @@ export function createMovingRegressor (bandwidth: Readonly<number>): MovingRegre
   /**
    * @param {float} x - the x value of the datapoint
    * @param {float} y - the y value of the datapoint
-   * @param {float} w - optional weight (default = 1)
+   * @param {float} w - optional weight (default = 1, an invalid or negative weight counts as 0.01)
    */
   function push (x: Readonly<number>, y: Readonly<number>, w: Readonly<number> = 1): void {
-    if (x === undefined || isNaN(x) || y === undefined || isNaN(y) || w === undefined || isNaN(w)) { return }
+    // Only the datapoints the quadratic regressor rejects as well, so the matrices stay aligned with its flank. The weight is passed on, as the
+    // quadratic regressor counts an invalid or negative weight as 0.01, like the other regressors
+    if (x === undefined || isNaN(x) || y === undefined || isNaN(y)) { return }
     quadraticTheilSenRegressor.push(x, y, w)
 
     // Shift the matrices to make room for a new datapoint
@@ -94,10 +96,12 @@ export function createMovingRegressor (bandwidth: Readonly<number>): MovingRegre
 
   /**
    * @param {integer} position - position in the flank (default = 0)
-   * @returns {float} coefficient a of y = ax^2 + bx + c
+   * @returns {float} coefficient a of y = ax^2 + bx + c, undefined for a position that doesn't exist
    */
   function coefficientA (position: Readonly<number> = 0): number | undefined {
-    if (aMatrix.length === flankLength && position < aMatrix.length && aMatrix[position].reliableWeighted()) {
+    // The matrices are aligned with the flank of the quadratic regressor, whose X.get returns undefined for every position that doesn't exist:
+    // negative, beyond the end of the flank or not a whole number
+    if (aMatrix.length === flankLength && quadraticTheilSenRegressor.X.get(position) !== undefined && aMatrix[position]!.reliableWeighted()) {
       return aMatrix[position]!.weighedAverage()
     }
     return undefined
@@ -105,10 +109,10 @@ export function createMovingRegressor (bandwidth: Readonly<number>): MovingRegre
 
   /**
    * @param {integer} position - position in the flank (default = 0)
-   * @returns {float} coefficient b of y = ax^2 + bx + c
+   * @returns {float} coefficient b of y = ax^2 + bx + c, undefined for a position that doesn't exist
    */
   function coefficientB (position: Readonly<number> = 0): number | undefined {
-    if (bMatrix.length === flankLength && position < aMatrix.length && bMatrix[position].reliableWeighted()) {
+    if (bMatrix.length === flankLength && quadraticTheilSenRegressor.X.get(position) !== undefined && bMatrix[position]!.reliableWeighted()) {
       return bMatrix[position]!.weighedAverage()
     }
     return undefined
@@ -116,10 +120,10 @@ export function createMovingRegressor (bandwidth: Readonly<number>): MovingRegre
 
   /**
    * @param {integer} position - position in the flank (default = 0)
-   * @returns {float} coefficient c of y = ax^2 + bx + c
+   * @returns {float} coefficient c of y = ax^2 + bx + c, undefined for a position that doesn't exist
    */
   function coefficientC (position: Readonly<number> = 0): number | undefined {
-    if (cMatrix.length === flankLength && position < aMatrix.length && cMatrix[position].reliableWeighted()) {
+    if (cMatrix.length === flankLength && quadraticTheilSenRegressor.X.get(position) !== undefined && cMatrix[position]!.reliableWeighted()) {
       return cMatrix[position]!.weighedAverage()
     }
     return undefined
@@ -127,21 +131,22 @@ export function createMovingRegressor (bandwidth: Readonly<number>): MovingRegre
 
   /**
    * @param {integer} position - position in the flank (default = 0)
-   * @returns {float} first derivative of y = ax^2 + bx + c at the stored x
+   * @returns {float} first derivative of y = ax^2 + bx + c at the stored x, undefined for a position that doesn't exist
    */
   function firstDerivative (position: Readonly<number> = 0): number | undefined {
-    if (aMatrix.length === flankLength && position < aMatrix.length && aMatrix[position].reliableWeighted() && bMatrix[position].reliableWeighted()) {
-      return (aMatrix[position]!.weighedAverage() * 2 * quadraticTheilSenRegressor.X.get(position)) + bMatrix[position]!.weighedAverage()
+    const positionX: number | undefined = quadraticTheilSenRegressor.X.get(position)
+    if (aMatrix.length === flankLength && positionX !== undefined && aMatrix[position]!.reliableWeighted() && bMatrix[position]!.reliableWeighted()) {
+      return (aMatrix[position]!.weighedAverage() * 2 * positionX) + bMatrix[position]!.weighedAverage()
     }
     return undefined
   }
 
   /**
    * @param {integer} position - position in the flank (default = 0)
-   * @returns {float} second derivative of y = ax^2 + bx + c (= 2a)
+   * @returns {float} second derivative of y = ax^2 + bx + c (= 2a), undefined for a position that doesn't exist
    */
   function secondDerivative (position: Readonly<number> = 0): number | undefined {
-    if (aMatrix.length === flankLength && position < aMatrix.length && aMatrix[position].reliableWeighted()) {
+    if (aMatrix.length === flankLength && quadraticTheilSenRegressor.X.get(position) !== undefined && aMatrix[position]!.reliableWeighted()) {
       return aMatrix[position]!.weighedAverage() * 2
     }
     return undefined
@@ -150,24 +155,27 @@ export function createMovingRegressor (bandwidth: Readonly<number>): MovingRegre
   /**
    * @param {integer} position - position in the flank
    * @param {float} x - x value to project onto the fitted function
-   * @returns {float} y = ax^2 + bx + c evaluated at x
+   * @returns {float} y = ax^2 + bx + c evaluated at x, undefined when the coefficients are undefined
    */
-  function projectX (position: Readonly<number>, x: Readonly<number>): number {
-    if (aMatrix[position]!.length() >= 3 && aMatrix[position].reliableWeighted() && bMatrix[position].reliableWeighted() && cMatrix[position].reliableWeighted()) {
-      return (aMatrix[position]!.weighedAverage() * Math.pow(x, 2)) + (bMatrix[position]!.weighedAverage() * x) + cMatrix[position]!.weighedAverage()
-    }
-    return undefined
+  function projectX (position: Readonly<number>, x: Readonly<number>): number | undefined {
+    // Built on the coefficients, so a projection exists exactly when they do, as in the quadratic regressor
+    const a: number | undefined = coefficientA(position)
+    const b: number | undefined = coefficientB(position)
+    const c: number | undefined = coefficientC(position)
+    if (a === undefined || b === undefined || c === undefined) { return undefined }
+    return (a * Math.pow(x, 2)) + (b * x) + c
   }
 
   /**
    * @param {integer} position - position in the flank
    * @param {float} y - y value to project back onto the fitted function
-   * @returns {float[]} array of x values satisfying ax^2 + bx + c = y
+   * @returns {float[]} array of x values satisfying ax^2 + bx + c = y, undefined when the coefficients are undefined or the fit is a horizontal line
    */
-  function projectY (position: Readonly<number>, y: Readonly<number>): number[] {
-    const a: number = aMatrix[position]!.weighedAverage()
-    const b: number = bMatrix[position]!.weighedAverage()
-    const c: number = cMatrix[position]!.weighedAverage()
+  function projectY (position: Readonly<number>, y: Readonly<number>): number[] | undefined {
+    // Built on the coefficients, so a projection exists exactly when they do, as in the quadratic regressor
+    const a: number | undefined = coefficientA(position)
+    const b: number | undefined = coefficientB(position)
+    const c: number | undefined = coefficientC(position)
 
     if (a === undefined || b === undefined || c === undefined) { return undefined }
 
@@ -175,8 +183,8 @@ export function createMovingRegressor (bandwidth: Readonly<number>): MovingRegre
 
     switch (true) {
       case (a === 0 && b === 0):
-        // Horizontal flat line: return the original x observation
-        return [quadraticTheilSenRegressor.X.get(position)]
+        // A horizontal line reaches no other y and every x at y = c, so there is no projection, as in TSLinearSeries.projectY with a slope of 0
+        return undefined
       case (a === 0): {
         // Tilted line: avoid division by zero
         const projection: number = (y - c) / b
