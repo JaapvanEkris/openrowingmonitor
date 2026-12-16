@@ -2,17 +2,19 @@
 /**
  * @copyright {@link https://github.com/JaapvanEkris/openrowingmonitor|OpenRowingMonitor}
  *
- * @file This creates a weighed series with a maximum number of values. It allows for determining the Average, Weighed Averge, Median, Number of Positive, number of Negative.
+ * @file This creates a weighed series with a maximum number of values. It allows for determining the average, the weighed average, the average
+ * weight, the median, and the number of values above or below a value.
  * DO NOT USE MEDIAN ON LARGE SERIES!
  */
 import { createSeries } from './Series.ts'
+import type { Series } from './Series.ts'
 
 // ---------------------------------------------------------------------------
 // Public interface
 // ---------------------------------------------------------------------------
 
 export interface WeighedSeries {
-  push(value: Readonly<number>, weight: Readonly<number>): void
+  push(value: Readonly<number>, weight?: Readonly<number>): void
   length(): number
   atSeriesBegin(): number | undefined
   atSeriesEnd(): number | undefined
@@ -22,6 +24,7 @@ export interface WeighedSeries {
   sum(): number | undefined
   average(): number | undefined
   weighedAverage(): number | undefined
+  averageWeight(): number | undefined
   minimum(): number | undefined
   maximum(): number | undefined
   median(): number | undefined
@@ -38,7 +41,7 @@ export interface WeighedSeries {
 /**
  * Creates a weighed series with a maximum number of values
  * @param {integer} maxSeriesLength - The maximum length of the weighed series, 0 for unlimited
- * @param {float} defaultValue - The default value to return if a function can't calculate a value, can be undefined
+ * @param {float} defaultValue - The value average() and weighedAverage() return when they can't calculate one, can be undefined
  * @returns A weighed series object with methods for statistical calculations
  */
 export function createWeighedSeries (maxSeriesLength: Readonly<number> = 0, defaultValue: Readonly<number> | undefined = undefined): WeighedSeries {
@@ -49,12 +52,14 @@ export function createWeighedSeries (maxSeriesLength: Readonly<number> = 0, defa
   /**
    * Adds a value and its weight to the series
    * @param {float} value - The value of the datapoint
-   * @param {float} weight - The weight of the datapoint
+   * @param {float} weight - The weight of the datapoint (default = 1, an invalid or negative weight counts as 0.01)
    */
-  function push (value: Readonly<number>, weight: Readonly<number>): void {
-    if (value === undefined || isNaN(value) || weight === undefined || isNaN(weight)) {
+  function push (value: Readonly<number>, weight: Readonly<number> = 1): void {
+    if (value === undefined || isNaN(value)) {
       return
     }
+    // A negative weight has no meaning in a weighted average, so it counts as an invalid weight
+    if (weight === undefined || isNaN(weight) || weight < 0) { weight = 0.01 }
     dataArray.push(value)
     weightArray.push(weight)
     weightedArray.push(value * weight)
@@ -138,16 +143,17 @@ export function createWeighedSeries (maxSeriesLength: Readonly<number> = 0, defa
    * @returns {float} The weighed average of the series, or defaultValue if empty or invalid
    */
   function weighedAverage (): number | undefined {
+    // The three series always have the same length, so their sums exist as soon as the series holds a value
     if (dataArray.length() > 0 && weightArray.sum() !== 0) {
-      return weightedArray.sum() / weightArray.sum()
+      return (weightedArray.sum() as number) / (weightArray.sum() as number)
     } else {
       return defaultValue
     }
   }
 
   /**
-   * Calculates the weighed average of the series
-   * @returns {float} The average weigh of the series, or undefined
+   * Calculates the average weight of the series
+   * @returns {float} The average weight of the series, or undefined if empty
    */
   function averageWeight (): number | undefined {
     if (weightArray.length() > 0) {
@@ -193,7 +199,7 @@ export function createWeighedSeries (maxSeriesLength: Readonly<number> = 0, defa
    * @returns {boolean} True if the weighted series contains data, false otherwise
    */
   function reliableWeighted (): boolean {
-    return (dataArray.length() > 0 && weightArray.sum() > 0)
+    return (dataArray.length() > 0 && (weightArray.sum() as number) > 0)
   }
 
   /**
