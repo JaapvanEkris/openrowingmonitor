@@ -12,7 +12,7 @@
  */
 /* eslint-disable max-lines -- There is a lot of state machine dependent math going on here. Hard to keep short while maintaining readability */
 import loglevel from 'loglevel'
-import { createFlywheel } from './Flywheel.ts'
+import { createFlywheel, type Flywheel } from './Flywheel.ts'
 
 const log = loglevel.getLogger('RowingEngine')
 
@@ -22,33 +22,10 @@ const log = loglevel.getLogger('RowingEngine')
 
 export type StrokeState = 'WaitingForDrive' | 'Drive' | 'Recovery' | 'Stopped'
 
-export type CurveData = number[]
-
 // ---------------------------------------------------------------------------
 // Not yet imported interfaces
 // ---------------------------------------------------------------------------
-/**
- * @param {object} rowerSettings - The rower settings configuration object
- * @param {integer} rowerSettings.numOfImpulsesPerRevolution - Number of impulses per flywheel revolution
- * @param {integer} rowerSettings.flankLength - Length of the flank used
- * @param {float} rowerSettings.minimumRecoveryTime - Minimum time a recovery should last (seconds)
- * @param {float} rowerSettings.maximumStrokeTimeBeforePause - Minimum time that has to pass after the last drive for a pause to kick in (seconds)
- * @param {float} rowerSettings.flywheelInertia - Inertia of the flywheel
- * @param {float} rowerSettings.dragFactor - (initial) Dragfactor
- * @param {boolean} rowerSettings.autoAdjustDragFactor - Indicates if the Flywheel.js is allowed to automatically adjust dragfactor (false turns the filter off)
- * @param {float} rowerSettings.minimumDragQuality - Minimum Goodness Of Fit before the calculated dragfactor is accepted
- * @param {integer} rowerSettings.dragFactorSmoothing - Number of recoveries to be weighed in the current dragfactor
- * @param {boolean} rowerSettings.autoAdjustRecoverySlope - Allow OpenRowingMonitor to adjust the recoverySlope based on the previous recoveries (and thus dragfactor)
- * @param {float} rowerSettings.minimumRecoverySlope - (initial) recovery slope
- * @param {float} rowerSettings.autoAdjustRecoverySlopeMargin - Margin to be maintained for the automatically adjusted recovery slope
- * @param {float} rowerSettings.minimumStrokeQuality - Minimum Goodness Of Fit for a slope to be considered reliable for stroke detection
- * @param {float} rowerSettings.sprocketRadius - Radius of the driving sprocket (centimeters)
- * @param {float} rowerSettings.minimumForceBeforeStroke - Minimum force for the flywheel to be considered powered (Newton)
- * @param {float} rowerSettings.systematicErrorAgressiveness - Agressiveness of the systematic error correction algorithm (0 turns the filter off)
- * @param {float} rowerSettings.systematicErrorNumberOfDatapoints - Number of datapoints for the systematic error correction algorithm to consider (typically two complete recov>
- * @param {float} rowerSettings.minimumTimeBetweenImpulses - minimum expected time between impulses (in seconds)
- * @param {float} rowerSettings.maximumTimeBetweenImpulses - maximum expected time between impulses (in seconds)
- */
+
 export interface RowerEngineSettings {
   readonly numOfImpulsesPerRevolution: number
   readonly flankLength: number
@@ -63,7 +40,6 @@ export interface RowerEngineSettings {
   readonly minimumRecoverySlope: number
   readonly autoAdjustRecoverySlopeMargin: number
   readonly minimumStrokeQuality: number
-  readonly sprocketRadius: number
   readonly minimumForceBeforeStroke: number
   readonly systematicErrorAgressiveness: number
   readonly systematicErrorNumberOfDatapoints: number
@@ -72,19 +48,6 @@ export interface RowerEngineSettings {
   readonly minimumTimeBetweenImpulses: number
   readonly maximumTimeBetweenImpulses: number
   readonly magicConstant: number
-}
-
-// ---------------------------------------------------------------------------
-// Structural interfaces for injected dependencies
-// ---------------------------------------------------------------------------
-
-export interface CurveMetrics {
-  reset(): void
-  push(x: number, y: number): void
-  average(): number | undefined
-  peak(): number | undefined
-  peakNormalizedPosition(): number | undefined
-  curve(): CurveData
 }
 
 // ---------------------------------------------------------------------------
@@ -111,12 +74,6 @@ export interface Rower {
   driveLinearDistance(): number | undefined
   driveLength(): number | undefined
   driveFlywheelWork(): number | undefined
-  driveAverageHandleForce(): number | undefined
-  drivePeakHandleForce(): number | undefined
-  drivePeakHandleForceNormalizedPosition(): number | undefined
-  driveHandleForceCurve(): CurveData | undefined
-  driveHandleVelocityCurve(): CurveData | undefined
-  driveHandlePowerCurve(): CurveData | undefined
   recoveryDuration(): number | undefined
   recoveryDragFactor(): number | undefined
   instantForceOnHandle(): number
@@ -127,7 +84,28 @@ export interface Rower {
 // ---------------------------------------------------------------------------
 // Implementatien
 // ---------------------------------------------------------------------------
-
+/**
+ * @param {object} rowerSettings - The rower settings configuration object
+ * @param {integer} rowerSettings.numOfImpulsesPerRevolution - Number of impulses per flywheel revolution
+ * @param {integer} rowerSettings.flankLength - Length of the flank used
+ * @param {float} rowerSettings.minimumRecoveryTime - Minimum time a recovery should last (seconds)
+ * @param {float} rowerSettings.maximumStrokeTimeBeforePause - Minimum time that has to pass after the last drive for a pause to kick in (seconds)
+ * @param {float} rowerSettings.flywheelInertia - Inertia of the flywheel
+ * @param {float} rowerSettings.dragFactor - (initial) Dragfactor
+ * @param {boolean} rowerSettings.autoAdjustDragFactor - Indicates if the Flywheel.js is allowed to automatically adjust dragfactor (false turns the filter off)
+ * @param {float} rowerSettings.minimumDragQuality - Minimum Goodness Of Fit before the calculated dragfactor is accepted
+ * @param {integer} rowerSettings.dragFactorSmoothing - Number of recoveries to be weighed in the current dragfactor
+ * @param {boolean} rowerSettings.autoAdjustRecoverySlope - Allow OpenRowingMonitor to adjust the recoverySlope based on the previous recoveries (and thus dragfactor)
+ * @param {float} rowerSettings.minimumRecoverySlope - (initial) recovery slope
+ * @param {float} rowerSettings.autoAdjustRecoverySlopeMargin - Margin to be maintained for the automatically adjusted recovery slope
+ * @param {float} rowerSettings.minimumStrokeQuality - Minimum Goodness Of Fit for a slope to be considered reliable for stroke detection
+ * @param {float} rowerSettings.sprocketRadius - Radius of the driving sprocket (centimeters)
+ * @param {float} rowerSettings.minimumForceBeforeStroke - Minimum force for the flywheel to be considered powered (Newton)
+ * @param {float} rowerSettings.systematicErrorAgressiveness - Agressiveness of the systematic error correction algorithm (0 turns the filter off)
+ * @param {float} rowerSettings.systematicErrorNumberOfDatapoints - Number of datapoints for the systematic error correction algorithm to consider (typically two complete recov>
+ * @param {float} rowerSettings.minimumTimeBetweenImpulses - minimum expected time between impulses (in seconds)
+ * @param {float} rowerSettings.maximumTimeBetweenImpulses - maximum expected time between impulses (in seconds)
+ */
 export function createRower (rowerSettings: Readonly<RowerEngineSettings>): Rower {
   const flywheel: Flywheel = createFlywheel(rowerSettings)
   const sprocketRadius: number = rowerSettings.sprocketRadius / 100
@@ -312,8 +290,9 @@ export function createRower (rowerSettings: Readonly<RowerEngineSettings>): Rowe
    * into the first stroke after the interruption. Last, the phase durations are invalidated, so no cycle is built from phases on
    * both sides of the interruption. When the state machine already detected the pause itself, there is no open phase to close.
    */
-  function roundupStrokeCycle (): void {
+  function forceFlywheelStop (): void {
     flywheel.maintainStateOnly()
+    // Force completion of the phase
     switch (_strokeState) {
       case ('Drive'):
         endDrivePhase()
@@ -380,13 +359,13 @@ export function createRower (rowerSettings: Readonly<RowerEngineSettings>): Rowe
 
   function pauseMoving (): void {
     log.debug(`*** PAUSE MOVING command recieved by RowingEngine at time: ${robustToFixed(flywheel.spinningTime(), 3)} sec, distance: ${robustToFixed(preliminaryTotalLinearDistance, 2)} meters`)
-    roundupStrokeCycle()
+    forceFlywheelStop()
     _strokeState = 'WaitingForDrive'
   }
 
   function stopMoving (): void {
     log.debug(`*** STOP MOVING command recieved by RowingEngine at time: ${robustToFixed(flywheel.spinningTime(), 3)} sec, distance: ${robustToFixed(preliminaryTotalLinearDistance, 2)} meters`)
-    roundupStrokeCycle()
+    forceFlywheelStop()
     _strokeState = 'Stopped'
   }
 
@@ -406,11 +385,11 @@ export function createRower (rowerSettings: Readonly<RowerEngineSettings>): Rowe
     recoveryPhaseStartAngularPosition = 0.0
     recoveryPhaseAngularDisplacement = 0.0
     _recoveryLinearDistance = 0.0
-    _cycleDuration = 0.0
-    _cycleLinearVelocity = 0.0
+    _cycleDuration = undefined
+    _cycleLinearVelocity = undefined
     totalLinearDistance = 0.0
     preliminaryTotalLinearDistance = 0.0
-    _cyclePower = 0.0
+    _cyclePower = undefined
     _driveLength = 0.0
   }
 
@@ -522,10 +501,6 @@ export function createRower (rowerSettings: Readonly<RowerEngineSettings>): Rowe
     }
   }
 
-  function currentDeltaTime (): number {
-    return flywheel.deltaTime()
-  }
-
   function instantForceOnHandle (): number {
     if (_strokeState === 'Drive' && flywheel.torque() > 0) {
       return (flywheel.torque() / sprocketRadius)
@@ -584,7 +559,6 @@ export function createRower (rowerSettings: Readonly<RowerEngineSettings>): Rowe
     driveFlywheelWork,
     recoveryDuration,
     recoveryDragFactor,
-    currentDeltaTime,
     instantForceOnHandle,
     instantVelocityOfHandle,
     instantHandlePower,
