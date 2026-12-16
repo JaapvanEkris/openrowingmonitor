@@ -1,13 +1,38 @@
 /**
  * @copyright {@link https://github.com/JaapvanEkris/openrowingmonitor|OpenRowingMonitor}
  *
- * @file Tests of the TSQuadraticSeries module
+ * @file Tests of the TSQuadraticSeries module:
+ * - Initialisation, pushes and pushing out of the series on parabolas, with and without noise and spikes
+ * - External examples with reference results (MathBits, VarsityTutors, VTUPulse, Uni Berlin, Statology, StatsDirect)
+ * - Input_01: invalid datapoints, which are ignored, and a missing weight, which counts as 1
+ * - Weights_01 to _04: weights that decide the parabola and the coefficients, weights scaled to another level, a datapoint without weight,
+ *   and the weights of invalid, negative and missing weight arguments
+ * - GoodnessOfFit_01 to _05: a fit worse than the average (SSE > SST), the minimum of 0.01 just below SSE = SST and for single datapoints,
+ *   the weighted geometric mean of the local goodness of fit, which equals the goodness of fit, and a datapoint without weight off a
+ *   (nearly) perfect fit, with and without spread in the other datapoints
+ * - Cache_01: each lazily calculated result as the first one asked for after a push, against a fresh series
+ * - Position_01 and _02: positions within the series and just beyond it, and positions that don't exist
+ * - The first and second derivatives of the basic curves of BasicCurves.ts and of the impulses of a flywheel sensor, with the four noise variants
+ * - A reset, the reset of an empty series, and the reuse of the series after a reset
+ * - Edge_01 to _08: straight, horizontal, vertical, identical and weightless series
+ * - Reference_01 to _04: long seeded sequences, compared after every push with a weighted Theil-Sen regression over all triples: windows of
+ *   3, 12 (the flank of the MovingWindowRegressor) and 5 datapoints (on coarse data with many equal coefficients), and an unlimited series
+ * - STRESS_Theoretical_01 and _02: an unlimited series of 500 datapoints and a window of 12 over 64,000 datapoints
+ *
+ * Test coverage:
+ *  - Statement coverage: 93.52%
+ *  - Branch coverge: 90.9%
+ *  - Function coverage: 100%
+ *  - Line coverage: 93.93%
  */
 // @vitest-environment node
 import { test, assert, describe } from 'vitest'
 import { alps, artificialStroke, camel, cleanSimulatorDrive, cleanSimulatorRecovery, createImpulseStream, createStrokeChain, dromedaryLeft, dromedaryRight, parabola, pyramid, fuzzing } from './BasicCurves.ts'
+import type { curveSimulator, fuzzingFunction, impulseStream } from './BasicCurves.ts'
 import { createCurveMetrics } from './CurveMetrics.ts'
+import type { CurveAndMetrics, CurveMetrics } from './CurveMetrics.ts'
 import { createTSQuadraticSeries } from './TSQuadraticSeries.ts'
+import type { TSQuadraticSeries } from './TSQuadraticSeries.ts'
 
 describe('Initialisation of the TSQuadraticSeries object', () => {
   /**
@@ -535,8 +560,8 @@ describe('Test behaviour of the TSQuadraticSeries object when data is pushed and
     testCoefficientC(dataSeries, 2.842857142857163) // We get a 2.8 instead of 4, which is quite acceptable (especially since ORM ignores the C)
     testGoodnessOfFitEquals(dataSeries, 0.9991656951087963)
     testLocalGoodnessOfFit(dataSeries, 7, 0.999948162153887)
-    testLocalGoodnessOfFit(dataSeries, 8, 0.9957309399005273) // First spike
-    testLocalGoodnessOfFit(dataSeries, 9, 0.9963415717801757) // Second spike
+    testLocalGoodnessOfFit(dataSeries, 8, 0.9957309399005275) // First spike
+    testLocalGoodnessOfFit(dataSeries, 9, 0.9963415717801759) // Second spike
     dataSeries.push(-1, 3)
     testCoefficientA(dataSeries, 3.9555555555555557)
     testCoefficientB(dataSeries, 3.37777777777778)
@@ -747,6 +772,402 @@ describe('Test behaviour of the TSQuadraticSeries object with external test case
 /**
  * This group tests the results of the functions actually used. Please note: these exact same tests are also used in Flywheel.test.js
  */
+describe('Test of invalid input to the TSQuadraticSeries object', () => {
+  test('Input_01: Series with invalid datapoints, which are ignored and don\'t push out a datapoint, and a missing weight, which counts as 1', () => {
+    const dataSeries = createTSQuadraticSeries(4)
+    dataSeries.push(NaN, 1)
+    dataSeries.push(1, NaN)
+    dataSeries.push(undefined as unknown as number, 1)
+    dataSeries.push(1, undefined as unknown as number)
+    testLength(dataSeries, 0)
+    dataSeries.push(0, 1)
+    dataSeries.push(1, 3, 2)
+    dataSeries.push(2, 4, undefined)
+    dataSeries.push(3, 11)
+    dataSeries.push(NaN, 15)
+    dataSeries.push(4, NaN)
+    dataSeries.push(undefined as unknown as number, 15)
+    dataSeries.push(4, undefined as unknown as number)
+    testLength(dataSeries, 4)
+    testXSeries(dataSeries, [0, 1, 2, 3])
+    testYSeries(dataSeries, [1, 3, 4, 11])
+    const explicitSeries = createTSQuadraticSeries(4)
+    explicitSeries.push(0, 1, 1)
+    explicitSeries.push(1, 3, 2)
+    explicitSeries.push(2, 4, 1)
+    explicitSeries.push(3, 11, 1)
+    testGoodnessOfFitEquals(dataSeries, explicitSeries.goodnessOfFit())
+    testCoefficientA(dataSeries, explicitSeries.coefficientA())
+    testCoefficientB(dataSeries, explicitSeries.coefficientB())
+    testCoefficientC(dataSeries, explicitSeries.coefficientC())
+    testLocalGoodnessOfFit(dataSeries, 0, explicitSeries.localGoodnessOfFit(0))
+    testLocalGoodnessOfFit(dataSeries, 3, explicitSeries.localGoodnessOfFit(3))
+  })
+})
+
+describe('Test of the weights of the TSQuadraticSeries object', () => {
+  // The datapoints lie on y = x^2 up to x = 2 and on y = -x^2 + 8x - 8 from x = 2. With uniform weights, the 10 coefficients A are -1, -2/3,
+  // -1/3, -1/3, 0, 0, 1/3, 1/3, 2/3 and 1, so A = 0, and the slopes 1, 1, 2, 2, 2, 7/3, 7/3, 3, 3 and 3 give B = 13/6 and C = -1/3. With weight 0
+  // on two datapoints, only the triple of the other three has weight, so the fit is the parabola through them. The weighted datapoints then have
+  // SST = 26/3, and the two datapoints without weight score exp(-3 * residual^2 / SST), the limit of a perfect fit
+  test('Weights_01: Series with 5 datapoints on two parabolas, where the weights decide the parabola', () => {
+    const uniformSeries = createTSQuadraticSeries(5)
+    uniformSeries.push(0, 0)
+    uniformSeries.push(1, 1)
+    uniformSeries.push(2, 4)
+    uniformSeries.push(3, 7)
+    uniformSeries.push(4, 8)
+    testCoefficientA(uniformSeries, 0) // Theoretical value: 0, error: 0%
+    testCoefficientB(uniformSeries, 2.166666666666667) // Theoretical value: 2.1666666666666665 (13/6), error: 2.0e-14%
+    testCoefficientC(uniformSeries, -0.3333333333333339) // Theoretical value: -0.3333333333333333 (-1/3), error: 1.8e-13%
+    testGoodnessOfFitEquals(uniformSeries, 0.9677777777777777) // Theoretical value: 0.9677777777777777 (871/900), error: 0%
+    const leftSeries = createTSQuadraticSeries(5)
+    leftSeries.push(0, 0, 1)
+    leftSeries.push(1, 1, 1)
+    leftSeries.push(2, 4, 1)
+    leftSeries.push(3, 7, 0)
+    leftSeries.push(4, 8, 0)
+    testIsReliable(leftSeries, true)
+    testCoefficientA(leftSeries, 1)
+    testCoefficientB(leftSeries, 0)
+    testCoefficientC(leftSeries, 0)
+    testXProjectionEquals(leftSeries, 3, 9)
+    testGoodnessOfFitEquals(leftSeries, 1)
+    testLocalGoodnessOfFit(leftSeries, 0, 1)
+    testLocalGoodnessOfFit(leftSeries, 2, 1)
+    testLocalGoodnessOfFit(leftSeries, 3, 0.2504200966936792) // Theoretical value: 0.25042009669367926 (exp(-18 / 13)), error: -2.2e-14%
+    testLocalGoodnessOfFit(leftSeries, 4, 0.01)
+    const rightSeries = createTSQuadraticSeries(5)
+    rightSeries.push(0, 0, 0)
+    rightSeries.push(1, 1, 0)
+    rightSeries.push(2, 4, 1)
+    rightSeries.push(3, 7, 1)
+    rightSeries.push(4, 8, 1)
+    testIsReliable(rightSeries, true)
+    testCoefficientA(rightSeries, -1)
+    testCoefficientB(rightSeries, 8)
+    testCoefficientC(rightSeries, -8)
+    testXProjectionEquals(rightSeries, 1, -1)
+    testGoodnessOfFitEquals(rightSeries, 1)
+    testLocalGoodnessOfFit(rightSeries, 0, 0.01)
+    testLocalGoodnessOfFit(rightSeries, 1, 0.2504200966936792) // Theoretical value: 0.25042009669367926 (exp(-18 / 13)), error: -2.2e-14%
+    testLocalGoodnessOfFit(rightSeries, 4, 1)
+  })
+
+  // With the weights 1, 2, 1, 0.5, 1 and 2, half of the total weight of 34.5 among the 20 triples is reached at the coefficient 37/30 (unweighted:
+  // 1). Multiplying all weights by 4 changes no result, as every sum and ratio of weights scales exactly
+  test('Weights_02: Series with 6 noisy datapoints, where the weights decide the fit, but not their overall level', () => {
+    const uniformSeries = createTSQuadraticSeries(6)
+    uniformSeries.push(0, 1)
+    uniformSeries.push(1, 3)
+    uniformSeries.push(2, 4)
+    uniformSeries.push(3, 11)
+    uniformSeries.push(4, 15)
+    uniformSeries.push(5, 27)
+    testCoefficientA(uniformSeries, 1) // Theoretical value: 1, error: 0%
+    testCoefficientB(uniformSeries, 0) // Theoretical value: 0, error: 0%
+    testCoefficientC(uniformSeries, 1.5) // Theoretical value: 1.5, error: 0%
+    testGoodnessOfFitEquals(uniformSeries, 0.9802426343154246) // Theoretical value: 0.9802426343154246 (2828/2885), error: 0%
+    const weightedSeries = createTSQuadraticSeries(6)
+    weightedSeries.push(0, 1, 1)
+    weightedSeries.push(1, 3, 2)
+    weightedSeries.push(2, 4, 1)
+    weightedSeries.push(3, 11, 0.5)
+    weightedSeries.push(4, 15, 1)
+    weightedSeries.push(5, 27, 2)
+    testCoefficientA(weightedSeries, 1.2333333333333334) // Theoretical value: 1.2333333333333334 (37/30), error: 0%
+    testCoefficientB(weightedSeries, -1.4000000000000006) // Theoretical value: -1.4, error: 4.8e-14%
+    testCoefficientC(weightedSeries, 3.166666666666667) // Theoretical value: 3.1666666666666665 (19/6), error: 1.4e-14%
+    testGoodnessOfFitEquals(weightedSeries, 0.9849340631998009) // Theoretical value: 0.9849340631998009 (79169/80380), error: 0%
+    testLocalGoodnessOfFit(weightedSeries, 0, 0.9568241370398262) // Theoretical value: 0.9568241370398262, error: 0%
+    testLocalGoodnessOfFit(weightedSeries, 1, 1) // Theoretical value: 1, error: 0%
+    testLocalGoodnessOfFit(weightedSeries, 2, 0.9842367208080739) // Theoretical value: 0.9842367208080739, error: 0%
+    testLocalGoodnessOfFit(weightedSeries, 3, 0.9918435371288916) // Theoretical value: 0.9918435371288916, error: 0%
+    testLocalGoodnessOfFit(weightedSeries, 4, 0.9514816358601158) // Theoretical value: 0.9514816358601158, error: 0%
+    testLocalGoodnessOfFit(weightedSeries, 5, 1) // Theoretical value: 1, error: 0%
+    const scaledSeries = createTSQuadraticSeries(6)
+    scaledSeries.push(0, 1, 4)
+    scaledSeries.push(1, 3, 8)
+    scaledSeries.push(2, 4, 4)
+    scaledSeries.push(3, 11, 2)
+    scaledSeries.push(4, 15, 4)
+    scaledSeries.push(5, 27, 8)
+    testCoefficientA(scaledSeries, weightedSeries.coefficientA())
+    testCoefficientB(scaledSeries, weightedSeries.coefficientB())
+    testCoefficientC(scaledSeries, weightedSeries.coefficientC())
+    testGoodnessOfFitEquals(scaledSeries, weightedSeries.goodnessOfFit())
+    testLocalGoodnessOfFit(scaledSeries, 0, weightedSeries.localGoodnessOfFit(0))
+    testLocalGoodnessOfFit(scaledSeries, 2, weightedSeries.localGoodnessOfFit(2))
+    testLocalGoodnessOfFit(scaledSeries, 4, weightedSeries.localGoodnessOfFit(4))
+  })
+
+  // The datapoint (2.5, 40) is far off the curve. Without weight, its triples and pairs have weight 0 and its terms in SSE, SST and the sum of the
+  // weights are 0, so every other result stays exactly the same. With weight 1, it changes the fit
+  test('Weights_03: A datapoint without weight leaves the fit unchanged, whatever its distance to the curve', () => {
+    const dataSeries = createTSQuadraticSeries(6)
+    dataSeries.push(0, 1, 1)
+    dataSeries.push(1, 3, 2)
+    dataSeries.push(2, 4, 1)
+    dataSeries.push(3, 11, 0.5)
+    dataSeries.push(4, 15, 1)
+    dataSeries.push(5, 27, 2)
+    const extendedSeries = createTSQuadraticSeries(7)
+    extendedSeries.push(0, 1, 1)
+    extendedSeries.push(1, 3, 2)
+    extendedSeries.push(2, 4, 1)
+    extendedSeries.push(2.5, 40, 0)
+    extendedSeries.push(3, 11, 0.5)
+    extendedSeries.push(4, 15, 1)
+    extendedSeries.push(5, 27, 2)
+    testIsReliable(extendedSeries, true)
+    testCoefficientA(extendedSeries, dataSeries.coefficientA())
+    testCoefficientB(extendedSeries, dataSeries.coefficientB())
+    testCoefficientC(extendedSeries, dataSeries.coefficientC())
+    testGoodnessOfFitEquals(extendedSeries, dataSeries.goodnessOfFit())
+    testLocalGoodnessOfFit(extendedSeries, 0, dataSeries.localGoodnessOfFit(0))
+    testLocalGoodnessOfFit(extendedSeries, 2, dataSeries.localGoodnessOfFit(2))
+    testLocalGoodnessOfFit(extendedSeries, 3, 0.01)
+    testLocalGoodnessOfFit(extendedSeries, 4, dataSeries.localGoodnessOfFit(3))
+    testLocalGoodnessOfFit(extendedSeries, 6, dataSeries.localGoodnessOfFit(5))
+    const weightedSeries = createTSQuadraticSeries(7)
+    weightedSeries.push(0, 1, 1)
+    weightedSeries.push(1, 3, 2)
+    weightedSeries.push(2, 4, 1)
+    weightedSeries.push(2.5, 40, 1)
+    weightedSeries.push(3, 11, 0.5)
+    weightedSeries.push(4, 15, 1)
+    weightedSeries.push(5, 27, 2)
+    testCoefficientA(weightedSeries, 1) // Theoretical value: 1, error: 0%
+    testCoefficientB(weightedSeries, 0) // Theoretical value: 0, error: 0%
+    testCoefficientC(weightedSeries, 2) // Theoretical value: 2, error: 0%
+    testGoodnessOfFitEquals(weightedSeries, 0.3300276663838977) // Theoretical value: 0.3300276663838976 (136943/414944), error: 3.4e-14%
+  })
+  // The datapoints with weight 1 lie on y = x^2, and the two with an invalid or a negative weight are off it. With a weight of 0.01, their
+  // triples and pairs weigh too little to move the coefficients, but their residuals of 3 and -5 still enter SSE: 0.01 * 9 + 0.01 * 25 = 0.34
+  test('Weights_04: Series with an invalid and a negative weight, which count as 0.01, and a missing weight, which counts as 1', () => {
+    const dataSeries = createTSQuadraticSeries(6)
+    dataSeries.push(0, 3, NaN)
+    dataSeries.push(1, 1)
+    dataSeries.push(2, 4, undefined)
+    dataSeries.push(3, 4, -2)
+    dataSeries.push(4, 16, 1)
+    dataSeries.push(5, 25)
+    testLength(dataSeries, 6)
+    testIsReliable(dataSeries, true)
+    testCoefficientA(dataSeries, 1)
+    testCoefficientB(dataSeries, 0)
+    testCoefficientC(dataSeries, 0)
+    testGoodnessOfFitEquals(dataSeries, 0.9990817725605452) // Theoretical value: 0.9990817725605452 (14871533/14885201), error: 0%
+    testLocalGoodnessOfFit(dataSeries, 0, 0.9068709785038577) // Theoretical value: 0.9068709785038577, error: 0%
+    testLocalGoodnessOfFit(dataSeries, 2, 1)
+    testLocalGoodnessOfFit(dataSeries, 3, 0.7622033341813217) // Theoretical value: 0.7622033341813216, error: 1.5e-14%
+  })
+})
+
+describe('Test of the goodness of fit of the TSQuadraticSeries object', () => {
+  // The coefficients A of the 4 triples are -5/2, -5/6, 5/6 and 5/2, so A = 0. The slopes give y = x / 12 - 13 / 8, with residuals 5/8, -35/24, 35/24 and
+  // -5/8: SSE = 725/144 exceeds SST = 5. The outer datapoints score 0.01^(4 * (5/8)^2 / SSE) = 0.01^(9/29), the inner two would fall below 0.01
+  test('GoodnessOfFit_01: Series with 4 datapoints, fitted worse than by their average', () => {
+    const dataSeries = createTSQuadraticSeries(4)
+    dataSeries.push(0, -1)
+    dataSeries.push(1, -3)
+    dataSeries.push(2, 0)
+    dataSeries.push(3, -2)
+    testCoefficientA(dataSeries, 0)
+    testCoefficientB(dataSeries, 0.08333333333333334) // Theoretical value: 0.08333333333333333 (1/12), error: 1.7e-14%
+    testCoefficientC(dataSeries, -1.625)
+    testGoodnessOfFitEquals(dataSeries, 0.01)
+    testLocalGoodnessOfFit(dataSeries, 0, 0.2395026619987485) // Theoretical value: 0.23950266199874853 (0.01^(9/29)), error: -1.2e-14%
+    testLocalGoodnessOfFit(dataSeries, 1, 0.01)
+    testLocalGoodnessOfFit(dataSeries, 2, 0.01)
+    testLocalGoodnessOfFit(dataSeries, 3, 0.2395026619987485) // Theoretical value: 0.23950266199874853 (0.01^(9/29)), error: -1.2e-14%
+  })
+
+  // The fit y = -x / 3 has residuals -1, 7/3, -7/3 and 1, so SSE = 116/9 is just below SST = 13: 1 - SSE / SST = 1/117 is held at 0.01. The outer
+  // datapoints score 0.01^(4 * 1 / SSE) = 0.01^(9/29), the inner two would fall below 0.01
+  test('GoodnessOfFit_02: Series with 4 datapoints, fitted just better than by their average', () => {
+    const dataSeries = createTSQuadraticSeries(4)
+    dataSeries.push(0, -1)
+    dataSeries.push(1, 2)
+    dataSeries.push(2, -3)
+    dataSeries.push(3, 0)
+    testCoefficientA(dataSeries, 0)
+    testCoefficientB(dataSeries, -0.33333333333333337) // Theoretical value: -0.3333333333333333 (-1/3), error: 1.7e-14%
+    testCoefficientC(dataSeries, 0)
+    testGoodnessOfFitEquals(dataSeries, 0.01)
+    testLocalGoodnessOfFit(dataSeries, 0, 0.23950266199874856) // Theoretical value: 0.23950266199874853 (0.01^(9/29)), error: 1.2e-14%
+    testLocalGoodnessOfFit(dataSeries, 1, 0.01)
+    testLocalGoodnessOfFit(dataSeries, 2, 0.01)
+    testLocalGoodnessOfFit(dataSeries, 3, 0.23950266199874856) // Theoretical value: 0.23950266199874853 (0.01^(9/29)), error: 1.2e-14%
+  })
+
+  // The local goodness of fit is GoF^(sum of weights * residual^2 / SSE), so its geometric mean, weighted with the datapoint weights, is the
+  // goodness of fit itself, as long as no datapoint is held at the minimum of 0.01
+  test('GoodnessOfFit_03: The weighted geometric mean of the local goodness of fit equals the goodness of fit', () => {
+    const uniformSeries = createTSQuadraticSeries(5)
+    uniformSeries.push(0, 0)
+    uniformSeries.push(1, 1)
+    uniformSeries.push(2, 4)
+    uniformSeries.push(3, 7)
+    uniformSeries.push(4, 8)
+    testWeightedGeometricMeanOfLocalGoodnessOfFit(uniformSeries, [1, 1, 1, 1, 1], 0.9677777777777777)
+    const weightedSeries = createTSQuadraticSeries(6)
+    weightedSeries.push(0, 1, 1)
+    weightedSeries.push(1, 3, 2)
+    weightedSeries.push(2, 4, 1)
+    weightedSeries.push(3, 11, 0.5)
+    weightedSeries.push(4, 15, 1)
+    weightedSeries.push(5, 27, 2)
+    testWeightedGeometricMeanOfLocalGoodnessOfFit(weightedSeries, [1, 2, 1, 0.5, 1, 2], 0.9849340631998009)
+  })
+
+  // The weighted datapoints lie on y = x^2 - 2x + 3, with SST = 193.2, and the datapoint (3, 10) without weight is 4 off the curve. As SSE goes to
+  // 0, the local goodness of fit GoF^(sum of weights * residual^2 / SSE) tends to exp(-(sum of weights) * residual^2 / SST), so a perfect fit gives
+  // that limit, and a weighted datapoint 0.000001 off the curve gives nearly the same
+  test('GoodnessOfFit_04: Series with a datapoint without weight, off a (nearly) perfect fit', () => {
+    const dataSeries = createTSQuadraticSeries(6)
+    dataSeries.push(0, 3, 1)
+    dataSeries.push(1, 2, 1)
+    dataSeries.push(2, 3, 1)
+    dataSeries.push(3, 10, 0)
+    dataSeries.push(4, 11, 1)
+    dataSeries.push(5, 18, 1)
+    testCoefficientA(dataSeries, 1)
+    testCoefficientB(dataSeries, -2)
+    testCoefficientC(dataSeries, 3)
+    testGoodnessOfFitEquals(dataSeries, 1)
+    testLocalGoodnessOfFit(dataSeries, 0, 1)
+    testLocalGoodnessOfFit(dataSeries, 3, 0.6609489490959457) // Theoretical value: 0.6609489490959457 (exp(-5 * 16 / 193.2)), error: 0%
+    testLocalGoodnessOfFit(dataSeries, 5, 1)
+    const nearlyPerfectSeries = createTSQuadraticSeries(6)
+    nearlyPerfectSeries.push(0, 3, 1)
+    nearlyPerfectSeries.push(1, 2.000001, 1)
+    nearlyPerfectSeries.push(2, 3, 1)
+    nearlyPerfectSeries.push(3, 10, 0)
+    nearlyPerfectSeries.push(4, 11, 1)
+    nearlyPerfectSeries.push(5, 18, 1)
+    testCoefficientA(nearlyPerfectSeries, 1)
+    testCoefficientB(nearlyPerfectSeries, -2)
+    testCoefficientC(nearlyPerfectSeries, 3)
+    testGoodnessOfFitEquals(nearlyPerfectSeries, 0.9999999999999948) // Theoretical value: 0.9999999999999948, error: 0%
+    testLocalGoodnessOfFit(nearlyPerfectSeries, 1, 0.9999999999999741) // Theoretical value: 0.9999999999999741, error: 0%
+    testLocalGoodnessOfFit(nearlyPerfectSeries, 3, 0.6609489337967915) // Theoretical value: 0.6609489337967915, error: 0%
+  })
+
+  // The weighted datapoints lie on the horizontal line y = 6, so SSE and SST are both 0, and the limit of the local goodness of fit is 0 for any
+  // datapoint off the line
+  test('GoodnessOfFit_05: Series with a datapoint without weight, off a perfect fit of datapoints without spread', () => {
+    const dataSeries = createTSQuadraticSeries(4)
+    dataSeries.push(1, 6, 1)
+    dataSeries.push(2, 6, 1)
+    dataSeries.push(3, 6, 1)
+    dataSeries.push(4, 9, 0)
+    testCoefficientA(dataSeries, 0)
+    testCoefficientB(dataSeries, 0)
+    testCoefficientC(dataSeries, 6)
+    testGoodnessOfFitEquals(dataSeries, 1)
+    testLocalGoodnessOfFit(dataSeries, 0, 1)
+    testLocalGoodnessOfFit(dataSeries, 2, 1)
+    testLocalGoodnessOfFit(dataSeries, 3, 0.01)
+  })
+})
+
+describe('Test of the lazy calculations of the TSQuadraticSeries object', () => {
+  // After every push, another function is the first to be asked for a result. The fresh series calculates its goodness of fit first, which
+  // calculates every value the other functions use
+  test('Cache_01: Each result, when it is the first to be asked for after a push, against a fresh series with the same datapoints', () => {
+    const dataSeries = createTSQuadraticSeries(5)
+    dataSeries.push(1, 2, 1)
+    dataSeries.push(2, 3, 2)
+    dataSeries.push(3, 7, 1)
+    dataSeries.push(4, 12, 0.5)
+    dataSeries.push(5, 24, 1)
+    const firstSeries = createTSQuadraticSeries(5)
+    firstSeries.push(1, 2, 1)
+    firstSeries.push(2, 3, 2)
+    firstSeries.push(3, 7, 1)
+    firstSeries.push(4, 12, 0.5)
+    firstSeries.push(5, 24, 1)
+    const firstGoodnessOfFit = firstSeries.goodnessOfFit()
+    testLocalGoodnessOfFit(dataSeries, 2, firstSeries.localGoodnessOfFit(2))
+    testGoodnessOfFitEquals(dataSeries, firstGoodnessOfFit)
+    dataSeries.push(6, 30, 2)
+    const secondSeries = createTSQuadraticSeries(5)
+    secondSeries.push(2, 3, 2)
+    secondSeries.push(3, 7, 1)
+    secondSeries.push(4, 12, 0.5)
+    secondSeries.push(5, 24, 1)
+    secondSeries.push(6, 30, 2)
+    const secondGoodnessOfFit = secondSeries.goodnessOfFit()
+    testXProjectionEquals(dataSeries, 6.5, secondSeries.projectX(6.5))
+    testLocalGoodnessOfFit(dataSeries, 4, secondSeries.localGoodnessOfFit(4))
+    testGoodnessOfFitEquals(dataSeries, secondGoodnessOfFit)
+    dataSeries.push(7, 47, 1)
+    const thirdSeries = createTSQuadraticSeries(5)
+    thirdSeries.push(3, 7, 1)
+    thirdSeries.push(4, 12, 0.5)
+    thirdSeries.push(5, 24, 1)
+    thirdSeries.push(6, 30, 2)
+    thirdSeries.push(7, 47, 1)
+    const thirdGoodnessOfFit = thirdSeries.goodnessOfFit()
+    testIntercept(dataSeries, 7, thirdSeries.intercept(7))
+    testSlope(dataSeries, 7, thirdSeries.slope(7))
+    testCoefficientC(dataSeries, thirdSeries.coefficientC())
+    testGoodnessOfFitEquals(dataSeries, thirdGoodnessOfFit)
+    dataSeries.push(8, 60, 0.5)
+    const fourthSeries = createTSQuadraticSeries(5)
+    fourthSeries.push(4, 12, 0.5)
+    fourthSeries.push(5, 24, 1)
+    fourthSeries.push(6, 30, 2)
+    fourthSeries.push(7, 47, 1)
+    fourthSeries.push(8, 60, 0.5)
+    const fourthGoodnessOfFit = fourthSeries.goodnessOfFit()
+    testCoefficientC(dataSeries, fourthSeries.coefficientC())
+    testFirstDerivativeAtPosition(dataSeries, 4, fourthSeries.firstDerivativeAtPosition(4))
+    testCoefficientB(dataSeries, fourthSeries.coefficientB())
+    testGoodnessOfFitEquals(dataSeries, fourthGoodnessOfFit)
+    testLocalGoodnessOfFit(dataSeries, 0, fourthSeries.localGoodnessOfFit(0))
+  })
+})
+
+describe('Test of the positions in the TSQuadraticSeries object', () => {
+  test('Position_01: Series of 4 datapoints on y = x^2, asked for positions within the series and just beyond it', () => {
+    const dataSeries = createTSQuadraticSeries(4)
+    dataSeries.push(0, 0)
+    dataSeries.push(1, 1)
+    dataSeries.push(2, 4)
+    dataSeries.push(3, 9)
+    testFirstDerivativeAtPosition(dataSeries, 0, 0)
+    testFirstDerivativeAtPosition(dataSeries, 3, 6)
+    testFirstDerivativeAtPosition(dataSeries, 4, undefined)
+    assert.strictEqual(dataSeries.firstDerivativeAtPosition(), 0, `Expected the first derivative without a position to be the one at position 0, encountered ${dataSeries.firstDerivativeAtPosition()}`)
+    testSecondDerivativeAtPosition(dataSeries, 3, 2)
+    testSecondDerivativeAtPosition(dataSeries, 4, undefined)
+    testLocalGoodnessOfFit(dataSeries, 3, 1)
+    testLocalGoodnessOfFit(dataSeries, 4, undefined)
+    testSlope(dataSeries, 1.5, 3)
+    testIntercept(dataSeries, 1.5, -2.25)
+    testXProjectionEquals(dataSeries, 1.5, 2.25)
+  })
+
+  test('Position_02: Series of 4 datapoints on y = x^2, asked for positions that don\'t exist', () => {
+    const dataSeries = createTSQuadraticSeries(4)
+    dataSeries.push(0, 0)
+    dataSeries.push(1, 1)
+    dataSeries.push(2, 4)
+    dataSeries.push(3, 9)
+    testFirstDerivativeAtPosition(dataSeries, -1, undefined)
+    testSecondDerivativeAtPosition(dataSeries, -1, undefined)
+    testLocalGoodnessOfFit(dataSeries, -1, undefined)
+    testFirstDerivativeAtPosition(dataSeries, 1.5, undefined)
+    testSecondDerivativeAtPosition(dataSeries, 1.5, undefined)
+    testLocalGoodnessOfFit(dataSeries, 1.5, undefined)
+    testFirstDerivativeAtPosition(dataSeries, NaN, undefined)
+    testSecondDerivativeAtPosition(dataSeries, NaN, undefined)
+    testLocalGoodnessOfFit(dataSeries, NaN, undefined)
+  })
+})
+
 describe('Test of more realistic application of the TSQuadraticSeries object', () => {
   /**
    * The data of the underlying test is based on y = pow(x, 2) + 4 x, where we have a spacing in y of 1/3th pi (i.e. a 6 magnet flywheel)
@@ -4340,6 +4761,59 @@ describe('Test behaviour of the TSQuadraticSeries object after a reset', () => {
     testCoefficientC(dataSeries, 2)
     testGoodnessOfFitEquals(dataSeries, 1)
   })
+
+  test('Reset of an empty series, and its use afterwards', () => {
+    const dataSeries = createTSQuadraticSeries(3)
+    dataSeries.reset()
+    testLength(dataSeries, 0)
+    testIsReliable(dataSeries, false)
+    testCoefficientA(dataSeries, undefined)
+    testGoodnessOfFitEquals(dataSeries, undefined)
+    testLocalGoodnessOfFit(dataSeries, 0, undefined)
+    dataSeries.push(0, 0)
+    dataSeries.push(1, 1)
+    dataSeries.push(2, 4)
+    testIsReliable(dataSeries, true)
+    testCoefficientA(dataSeries, 1)
+    testCoefficientB(dataSeries, 0)
+    testCoefficientC(dataSeries, 0)
+    testGoodnessOfFitEquals(dataSeries, 1)
+  })
+
+  // After the reset, fewer datapoints are pushed than the series holds, so any weight, weighted y or coefficient A left from before the reset
+  // would still be part of the fit
+  test('Reset of a full series with weights, against a fresh series with the datapoints pushed after the reset', () => {
+    const dataSeries = createTSQuadraticSeries(5)
+    dataSeries.push(1, 2, 1)
+    dataSeries.push(2, 3, 2)
+    dataSeries.push(3, 7, 1)
+    dataSeries.push(4, 12, 0.5)
+    dataSeries.push(5, 24, 1)
+    dataSeries.push(6, 30, 2)
+    testCoefficientA(dataSeries, 0.9166666666666667) // Theoretical value: 0.9166666666666666 (11/12), error: 1.2e-14%
+    testGoodnessOfFitEquals(dataSeries, 0.9857311240839167) // Theoretical value: 0.9857311240839166 (814553/826344), error: 1.1e-14%
+    testLocalGoodnessOfFit(dataSeries, 3, 0.9131629806259466) // Theoretical value: 0.9131629806259463, error: 3.6e-14%
+    dataSeries.reset()
+    dataSeries.push(0, 1, 1)
+    dataSeries.push(1, 3, 2)
+    dataSeries.push(2, 4, 0.5)
+    dataSeries.push(3, 11, 1)
+    const freshSeries = createTSQuadraticSeries(5)
+    freshSeries.push(0, 1, 1)
+    freshSeries.push(1, 3, 2)
+    freshSeries.push(2, 4, 0.5)
+    freshSeries.push(3, 11, 1)
+    testLength(dataSeries, 4)
+    testXSeries(dataSeries, [0, 1, 2, 3])
+    testCoefficientA(dataSeries, freshSeries.coefficientA())
+    testCoefficientB(dataSeries, freshSeries.coefficientB())
+    testCoefficientC(dataSeries, freshSeries.coefficientC())
+    testGoodnessOfFitEquals(dataSeries, freshSeries.goodnessOfFit())
+    testLocalGoodnessOfFit(dataSeries, 0, freshSeries.localGoodnessOfFit(0))
+    testLocalGoodnessOfFit(dataSeries, 1, freshSeries.localGoodnessOfFit(1))
+    testLocalGoodnessOfFit(dataSeries, 2, freshSeries.localGoodnessOfFit(2))
+    testLocalGoodnessOfFit(dataSeries, 3, freshSeries.localGoodnessOfFit(3))
+  })
 })
 
 describe('Test of edge cases in the TSQuadraticSeries object', () => {
@@ -4602,6 +5076,90 @@ describe('Test of edge cases in the TSQuadraticSeries object', () => {
   })
 })
 
+/**
+ * These compare the series after every push with a weighted Theil-Sen regression over all triples of the datapoints in the window (see
+ * referenceFit). The x values are multiples of 1/4, and the y values and weights are multiples of 1/8, so the weights of the triples add up
+ * exactly. The coefficients themselves aren't exact, but the reference calculates them with the same operations, so every result can be compared
+ * exactly. The functions are asked in a random order, so each lazily calculated value is also the first one asked for after a push. The sequences
+ * are seeded, so a failure reproduces
+ */
+describe('Test behaviour of the TSQuadraticSeries object against a regression over all triples', () => {
+  // A window of 3 holds a single triple, so a datapoint without weight leaves the series without a fit until it is pushed out
+  test('Reference_01: Series of 3 datapoints over 500 datapoints around y = 0.5x^2 - 2x + 1, with weights including 0', () => {
+    const windowLength = 3
+    const dataSeries = createTSQuadraticSeries(windowLength)
+    const points: ReferencePoint[] = []
+    const random = createSeededRandom(1)
+    const weights = [0, 0.5, 1, 2]
+    let x = 0
+    let step = 0
+    while (step < 500) {
+      x += (1 + Math.floor(random.next() * 8)) / 4
+      const point = { x, y: (0.5 * x * x) - (2 * x) + 1 + (Math.floor(random.next() * 33) - 16) / 8, weight: weights[Math.floor(random.next() * weights.length)] }
+      dataSeries.push(point.x, point.y, point.weight)
+      if (points.length >= windowLength) { points.shift() }
+      points.push(point)
+      testAgainstReference(dataSeries, points, random, step)
+      step++
+    }
+  }, 60000) // Timeout in ms
+
+  // The window of 12 is the flank length the MovingWindowRegressor uses
+  test('Reference_02: Series of 12 datapoints over 500 datapoints around y = 0.5x^2 - 2x + 1, with weights', () => {
+    const windowLength = 12
+    const dataSeries = createTSQuadraticSeries(windowLength)
+    const points: ReferencePoint[] = []
+    const random = createSeededRandom(2)
+    const weights = [0.5, 1, 2]
+    let x = 0
+    let step = 0
+    while (step < 500) {
+      x += (1 + Math.floor(random.next() * 8)) / 4
+      const point = { x, y: (0.5 * x * x) - (2 * x) + 1 + (Math.floor(random.next() * 33) - 16) / 8, weight: weights[Math.floor(random.next() * weights.length)] }
+      dataSeries.push(point.x, point.y, point.weight)
+      if (points.length >= windowLength) { points.shift() }
+      points.push(point)
+      testAgainstReference(dataSeries, points, random, step)
+      step++
+    }
+  }, 60000) // Timeout in ms
+
+  // Whole numbers close to y = x^2 give many equal coefficients, so the weighted medians often fall between equal values
+  test('Reference_03: Series of 5 datapoints over 500 coarse datapoints around y = x^2, with weights', () => {
+    const windowLength = 5
+    const dataSeries = createTSQuadraticSeries(windowLength)
+    const points: ReferencePoint[] = []
+    const random = createSeededRandom(3)
+    const weights = [0.5, 1, 2]
+    let x = 0
+    let step = 0
+    while (step < 500) {
+      x += 1 + Math.floor(random.next() * 2)
+      const point = { x, y: (x * x) + Math.floor(random.next() * 3) - 1, weight: weights[Math.floor(random.next() * weights.length)] }
+      dataSeries.push(point.x, point.y, point.weight)
+      if (points.length >= windowLength) { points.shift() }
+      points.push(point)
+      testAgainstReference(dataSeries, points, random, step)
+      step++
+    }
+  }, 60000) // Timeout in ms
+
+  test('Reference_04: Unlimited series with 40 datapoints around y = 0.5x^2 - 2x + 1, with weights including 0', () => {
+    const dataSeries = createTSQuadraticSeries()
+    const points: ReferencePoint[] = []
+    const random = createSeededRandom(4)
+    const weights = [0, 0.5, 1, 2]
+    let x = 0
+    while (points.length < 40) {
+      x += (1 + Math.floor(random.next() * 8)) / 4
+      const point = { x, y: (0.5 * x * x) - (2 * x) + 1 + (Math.floor(random.next() * 33) - 16) / 8, weight: weights[Math.floor(random.next() * weights.length)] }
+      dataSeries.push(point.x, point.y, point.weight)
+      points.push(point)
+      testAgainstReference(dataSeries, points, random, points.length)
+    }
+  }, 60000) // Timeout in ms
+})
+
 describe('Test behaviour of the TSQuadraticSeries object in larger datasets', () => {
   test('STRESS_Theoretical_01: Infinite series with 500 noiseless datapoints, ideal function y = x^2, uniform weights', () => {
     // Please note: this noiseless data results in +/- 0.3 * (500^3) identical A's. This stress-tests the balancing of the trees (otherwise it will result in a heap overflow)
@@ -4636,7 +5194,7 @@ describe('Test behaviour of the TSQuadraticSeries object in larger datasets', ()
   }, 180000) // Timeout in ms
 })
 
-function simulateFirstDerivativeOfFirstIntegralOfCurve (dataSeries, start: Readonly<number>, end: Readonly<number>, stepsize: Readonly<number>, primaryCurve: Readonly<curveSimulator>, noiseFunction: Readonly<fuzzingFunction>, resultCurve: CurveAndMetrics) {
+function simulateFirstDerivativeOfFirstIntegralOfCurve (dataSeries: TSQuadraticSeries, start: Readonly<number>, end: Readonly<number>, stepsize: Readonly<number>, primaryCurve: Readonly<curveSimulator>, noiseFunction: Readonly<fuzzingFunction>, resultCurve: CurveMetrics) {
   let i = start
   let previousResult = primaryCurve.projectX((i - 1) * stepsize).firstIntegral
   while (i <= end) {
@@ -4651,7 +5209,7 @@ function simulateFirstDerivativeOfFirstIntegralOfCurve (dataSeries, start: Reado
   }
 }
 
-function simulateSecondDerivativeOfSecondIntegralOfCurve (dataSeries, start: Readonly<number>, end: Readonly<number>, stepsize: Readonly<number>, primaryCurve: Readonly<curveSimulator>, noiseFunction: Readonly<fuzzingFunction>, resultCurve: CurveAndMetrics) {
+function simulateSecondDerivativeOfSecondIntegralOfCurve (dataSeries: TSQuadraticSeries, start: Readonly<number>, end: Readonly<number>, stepsize: Readonly<number>, primaryCurve: Readonly<curveSimulator>, noiseFunction: Readonly<fuzzingFunction>, resultCurve: CurveMetrics) {
   let i = start
   let previousResult = primaryCurve.projectX((i - 1) * stepsize).secondIntegral
   while (i <= end) {
@@ -4666,7 +5224,7 @@ function simulateSecondDerivativeOfSecondIntegralOfCurve (dataSeries, start: Rea
   }
 }
 
-function simulateFirstDerivativeOfImpulseStream (dataSeries, stream: Readonly<impulseStream>, resultCurve: CurveAndMetrics) {
+function simulateFirstDerivativeOfImpulseStream (dataSeries: TSQuadraticSeries, stream: Readonly<impulseStream>, resultCurve: CurveMetrics) {
   const driveStart = 3 * cleanSimulatorRecovery.duration + 2 * 63 / 86
   let time = 0
   let i = 0
@@ -4682,7 +5240,7 @@ function simulateFirstDerivativeOfImpulseStream (dataSeries, stream: Readonly<im
   }
 }
 
-function simulateSecondDerivativeOfImpulseStream (dataSeries, stream: Readonly<impulseStream>, resultCurve: CurveAndMetrics) {
+function simulateSecondDerivativeOfImpulseStream (dataSeries: TSQuadraticSeries, stream: Readonly<impulseStream>, resultCurve: CurveMetrics) {
   const driveStart = 3 * cleanSimulatorRecovery.duration + 2 * 63 / 86
   let time = 0
   let i = 0
@@ -4698,145 +5256,398 @@ function simulateSecondDerivativeOfImpulseStream (dataSeries, stream: Readonly<i
   }
 }
 
-function testLength (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+interface ReferencePoint {
+  readonly x: number
+  readonly y: number
+  readonly weight: number
+}
+
+interface ReferenceFit {
+  readonly coefficientA: number | undefined
+  readonly coefficientB: number | undefined
+  readonly coefficientC: number | undefined
+  readonly goodnessOfFit: number | undefined
+  readonly localGoodnessOfFit: Array<number | undefined>
+}
+
+interface SeededRandom {
+  next(): number
+}
+
+function createSeededRandom (seed: number): SeededRandom {
+  let state = seed >>> 0
+
+  function next (): number {
+    state = (state + 0x6D2B79F5) >>> 0
+    let mixed = state
+    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1)
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61)
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
+  }
+
+  return { next }
+}
+
+/**
+ * @description The weighted median as BinarySearchTree.ts defines it: the first value at which the cumulative weight reaches half of the total
+ * weight. When it reaches exactly half, the weighted median is the average of that value and the next value with weight
+ */
+function referenceWeightedMedian (values: Readonly<number[]>, weights: Readonly<number[]>): number | undefined {
+  const sortedValues: number[] = []
+  const sortedWeights: number[] = []
+  let totalWeight = 0
+  let index = 0
+  while (index < values.length) {
+    // A binary search, as an unlimited series of 40 datapoints has almost 10,000 triples
+    let lower = 0
+    let upper = sortedValues.length
+    while (lower < upper) {
+      const middle = Math.floor((lower + upper) / 2)
+      if (sortedValues[middle] <= values[index]) {
+        lower = middle + 1
+      } else {
+        upper = middle
+      }
+    }
+    sortedValues.splice(lower, 0, values[index])
+    sortedWeights.splice(lower, 0, weights[index])
+    totalWeight += weights[index]
+    index++
+  }
+  if (!(totalWeight > 0)) { return undefined }
+  let cumulativeWeight = 0
+  let position = 0
+  while (cumulativeWeight + sortedWeights[position] < totalWeight / 2) {
+    cumulativeWeight += sortedWeights[position]
+    position++
+  }
+  if (cumulativeWeight + sortedWeights[position] > totalWeight / 2) { return sortedValues[position] }
+  let nextPosition = position + 1
+  while (sortedWeights[nextPosition] === 0) {
+    nextPosition++
+  }
+  return (sortedValues[position] + sortedValues[nextPosition]) / 2
+}
+
+/**
+ * @description The weighted Theil-Sen regression of the datapoints: A is the weighted median of the second divided differences of all triples,
+ * weighted with the product of their weights. B is the weighted median of the slopes of all pairs of the residuals y - A * x^2, weighted with the
+ * product of both weights, and C the weighted median of the residuals y - A * x^2 - B * x. The goodness of fit and the local goodness of fit
+ * follow the definitions in TSLinearSeries.ts. As the callers use time for x, x increases, so no triple or pair has equal x values
+ */
+function referenceFit (points: Readonly<ReferencePoint[]>): ReferenceFit {
+  const localGoodnessOfFit: Array<number | undefined> = []
+  const quadraticCoefficients: number[] = []
+  const tripleWeights: number[] = []
+  let first = 0
+  while (first < points.length - 2) {
+    let second = first + 1
+    while (second < points.length - 1) {
+      let third = second + 1
+      while (third < points.length) {
+        const one = points[first]
+        const two = points[second]
+        const three = points[third]
+        quadraticCoefficients.push((((three.y - two.y) / (three.x - two.x)) - ((two.y - one.y) / (two.x - one.x))) / (three.x - one.x))
+        tripleWeights.push(one.weight * two.weight * three.weight)
+        third++
+      }
+      second++
+    }
+    first++
+  }
+  const coefficientA = referenceWeightedMedian(quadraticCoefficients, tripleWeights)
+  if (coefficientA === undefined) { return { coefficientA, coefficientB: undefined, coefficientC: undefined, goodnessOfFit: undefined, localGoodnessOfFit } }
+
+  const residuals: number[] = []
+  const slopes: number[] = []
+  const pairWeights: number[] = []
+  let later = 0
+  while (later < points.length) {
+    residuals.push(points[later].y - (coefficientA * Math.pow(points[later].x, 2)))
+    let earlier = 0
+    while (earlier < later) {
+      slopes.push((residuals[later] - residuals[earlier]) / (points[later].x - points[earlier].x))
+      pairWeights.push(points[earlier].weight * points[later].weight)
+      earlier++
+    }
+    later++
+  }
+  const coefficientB = referenceWeightedMedian(slopes, pairWeights) as number
+  const intercepts: number[] = []
+  const pointWeights: number[] = []
+  let weightSum = 0
+  let weightedYSum = 0
+  let index = 0
+  while (index < points.length) {
+    intercepts.push(residuals[index] - (coefficientB * points[index].x))
+    pointWeights.push(points[index].weight)
+    weightSum += points[index].weight
+    weightedYSum += points[index].weight * points[index].y
+    index++
+  }
+  const coefficientC = referenceWeightedMedian(intercepts, pointWeights) as number
+
+  const weightedAverageY = weightedYSum / weightSum
+  let sse = 0
+  let sst = 0
+  index = 0
+  while (index < points.length) {
+    const point = points[index]
+    sse += point.weight * Math.pow(point.y - ((coefficientA * point.x * point.x) + (coefficientB * point.x) + coefficientC), 2)
+    sst += point.weight * Math.pow(point.y - weightedAverageY, 2)
+    index++
+  }
+  let goodnessOfFit = 0.01
+  if (sse === 0) {
+    goodnessOfFit = 1
+  } else if (sse <= sst && sst !== 0) {
+    goodnessOfFit = Math.max(1 - (sse / sst), 0.01)
+  }
+  let localScale = -Infinity
+  if (sse > 0 && goodnessOfFit > 0.01) {
+    localScale = (weightSum * Math.log1p(-sse / sst)) / sse
+  } else if (sse > 0) {
+    localScale = (weightSum * Math.log(goodnessOfFit)) / sse
+  } else if (sst > 0) {
+    localScale = -weightSum / sst
+  }
+  index = 0
+  while (index < points.length) {
+    const point = points[index]
+    const squaredError = Math.pow(point.y - ((coefficientA * point.x * point.x) + (coefficientB * point.x) + coefficientC), 2)
+    localGoodnessOfFit.push(squaredError === 0 ? 1 : Math.max(Math.exp(squaredError * localScale), 0.01))
+    index++
+  }
+  return { coefficientA, coefficientB, coefficientC, goodnessOfFit, localGoodnessOfFit }
+}
+
+/**
+ * @description Compares the series with the regression over all triples of the same datapoints. The groups of functions are asked in a random
+ * order, so each group is sometimes the first to trigger the lazy calculations after a push
+ */
+function testAgainstReference (series: Readonly<TSQuadraticSeries>, points: Readonly<ReferencePoint[]>, random: Readonly<SeededRandom>, step: number): void {
+  const reference = referenceFit(points)
+  const isReliable = reference.coefficientA !== undefined
+  const coefficientA = reference.coefficientA as number
+  const coefficientB = reference.coefficientB as number
+  const coefficientC = reference.coefficientC as number
+  assert.strictEqual(series.length(), points.length, `Step ${step}: length should be ${points.length}, encountered ${series.length()}`)
+  assert.strictEqual(series.reliable(), isReliable, `Step ${step}: reliable should be ${isReliable}, encountered ${series.reliable()}`)
+
+  const groups = [0, 1, 2, 3, 4, 5]
+  let index = groups.length - 1
+  while (index > 0) {
+    const swapIndex = Math.floor(random.next() * (index + 1))
+    const swapValue = groups[index]
+    groups[index] = groups[swapIndex]
+    groups[swapIndex] = swapValue
+    index--
+  }
+
+  index = 0
+  while (index < groups.length) {
+    let position = 0
+    switch (groups[index]) {
+      case 0:
+        assert.strictEqual(series.coefficientA(), reference.coefficientA, `Step ${step}: coefficientA should be ${reference.coefficientA}, encountered ${series.coefficientA()}`)
+        break
+      case 1:
+        assert.strictEqual(series.coefficientB(), reference.coefficientB, `Step ${step}: coefficientB should be ${reference.coefficientB}, encountered ${series.coefficientB()}`)
+        break
+      case 2:
+        assert.strictEqual(series.coefficientC(), reference.coefficientC, `Step ${step}: coefficientC should be ${reference.coefficientC}, encountered ${series.coefficientC()}`)
+        break
+      case 3:
+        assert.strictEqual(series.goodnessOfFit(), reference.goodnessOfFit, `Step ${step}: goodnessOfFit should be ${reference.goodnessOfFit}, encountered ${series.goodnessOfFit()}`)
+        break
+      case 4:
+        while (position < points.length) {
+          const expectedLocalGoodnessOfFit = (isReliable ? reference.localGoodnessOfFit[position] : undefined)
+          assert.strictEqual(series.localGoodnessOfFit(position), expectedLocalGoodnessOfFit, `Step ${step}: localGoodnessOfFit(${position}) should be ${expectedLocalGoodnessOfFit}, encountered ${series.localGoodnessOfFit(position)}`)
+          position++
+        }
+        assert.strictEqual(series.localGoodnessOfFit(points.length), undefined, `Step ${step}: localGoodnessOfFit(${points.length}) should be undefined, encountered ${series.localGoodnessOfFit(points.length)}`)
+        break
+      default:
+        while (position < points.length) {
+          // At each datapoint and halfway to the next one
+          const xValue = points[position].x + ((position % 2) * 0.125)
+          const expectedFirstDerivative = (isReliable ? (coefficientA * 2 * points[position].x) + coefficientB : undefined)
+          const expectedSecondDerivative = (isReliable ? coefficientA * 2 : undefined)
+          const expectedSlope = (isReliable ? (coefficientA * 2 * xValue) + coefficientB : undefined)
+          const expectedProjection = (isReliable ? (coefficientA * xValue * xValue) + (coefficientB * xValue) + coefficientC : undefined)
+          const expectedIntercept = (isReliable ? (expectedProjection as number) - ((expectedSlope as number) * xValue) : undefined)
+          assert.strictEqual(series.firstDerivativeAtPosition(position), expectedFirstDerivative, `Step ${step}: firstDerivativeAtPosition(${position}) should be ${expectedFirstDerivative}, encountered ${series.firstDerivativeAtPosition(position)}`)
+          assert.strictEqual(series.secondDerivativeAtPosition(position), expectedSecondDerivative, `Step ${step}: secondDerivativeAtPosition(${position}) should be ${expectedSecondDerivative}, encountered ${series.secondDerivativeAtPosition(position)}`)
+          assert.strictEqual(series.projectX(xValue), expectedProjection, `Step ${step}: projectX(${xValue}) should be ${expectedProjection}, encountered ${series.projectX(xValue)}`)
+          assert.strictEqual(series.slope(xValue), expectedSlope, `Step ${step}: slope(${xValue}) should be ${expectedSlope}, encountered ${series.slope(xValue)}`)
+          assert.strictEqual(series.intercept(xValue), expectedIntercept, `Step ${step}: intercept(${xValue}) should be ${expectedIntercept}, encountered ${series.intercept(xValue)}`)
+          position++
+        }
+        assert.strictEqual(series.firstDerivativeAtPosition(points.length), undefined, `Step ${step}: firstDerivativeAtPosition(${points.length}) should be undefined, encountered ${series.firstDerivativeAtPosition(points.length)}`)
+        assert.strictEqual(series.secondDerivativeAtPosition(points.length), undefined, `Step ${step}: secondDerivativeAtPosition(${points.length}) should be undefined, encountered ${series.secondDerivativeAtPosition(points.length)}`)
+    }
+    index++
+  }
+}
+
+/**
+ * @description The local goodness of fit's geometric mean, weighted with the datapoint weights, against the goodness of fit
+ */
+function testWeightedGeometricMeanOfLocalGoodnessOfFit (series: Readonly<TSQuadraticSeries>, weights: Readonly<number[]>, expectedValue: Readonly<number>) {
+  let weightedLogSum = 0
+  let weightSum = 0
+  let position = 0
+  while (position < series.length()) {
+    weightedLogSum += weights[position] * Math.log(series.localGoodnessOfFit(position) as number)
+    weightSum += weights[position]
+    position++
+  }
+  const geometricMean = Math.exp(weightedLogSum / weightSum)
+  testGoodnessOfFitEquals(series, expectedValue)
+  assert.closeTo(geometricMean, expectedValue, expectedValue * 1e-12, `Expected the weighted geometric mean of the local goodness of fit to be ${expectedValue}, encountered ${geometricMean}`)
+}
+
+function testLength (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number>) {
   assert.strictEqual(series.length(), expectedValue, `Expected length at X-position ${series.X.atSeriesEnd()} should be ${expectedValue}, encountered a ${series.length()}`)
 }
 
-function testGetX (series: Readonly<TSLinearSeries>, position: Readonly<number>, expectedValue: Readonly<number>) {
+function testGetX (series: Readonly<TSQuadraticSeries>, position: Readonly<number>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.X.get(position), expectedValue, `Expected X.get(${position}) at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.X.get(position)}`)
 }
 
-function testGetY (series: Readonly<TSLinearSeries>, position: Readonly<number>, expectedValue: Readonly<number>) {
+function testGetY (series: Readonly<TSQuadraticSeries>, position: Readonly<number>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.Y.get(position), expectedValue, `Expected X.get(${position}) at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.Y.get(position)}`)
 }
 
-function testXAtSeriesBegin (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testXAtSeriesBegin (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.X.atSeriesBegin(), expectedValue, `Expected X.atSeriesBegin at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.X.atSeriesBegin()}`)
 }
 
-function testYAtSeriesBegin (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testYAtSeriesBegin (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.Y.atSeriesBegin(), expectedValue, `Expected Y.atSeriesBegin at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.Y.atSeriesBegin()}`)
 }
 
-function testXAtSeriesEnd (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testXAtSeriesEnd (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.X.atSeriesEnd(), expectedValue, `Expected X.atSeriesEnd at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.X.atSeriesEnd()}`)
 }
 
-function testYAtSeriesEnd (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testYAtSeriesEnd (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.Y.atSeriesEnd(), expectedValue, `Expected Y.atSeriesEnd at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.Y.atSeriesEnd()}`)
 }
 
-function testNumberOfXValuesAbove (series: Readonly<TSLinearSeries>, cutoff: Readonly<number>, expectedValue: Readonly<number>) {
+function testNumberOfXValuesAbove (series: Readonly<TSQuadraticSeries>, cutoff: Readonly<number>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.X.numberOfValuesAbove(cutoff), expectedValue, `Expected X.numberOfValuesAbove(${cutoff}) at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.X.numberOfValuesAbove(cutoff)}`)
 }
 
-function testNumberOfYValuesAbove (series: Readonly<TSLinearSeries>, cutoff: Readonly<number>, expectedValue: Readonly<number>) {
+function testNumberOfYValuesAbove (series: Readonly<TSQuadraticSeries>, cutoff: Readonly<number>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.Y.numberOfValuesAbove(cutoff), expectedValue, `Expected Y.numberOfValuesAbove(${cutoff}) at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.Y.numberOfValuesAbove(cutoff)}`)
 }
 
-function testNumberOfXValuesEqualOrBelow (series: Readonly<TSLinearSeries>, cutoff: Readonly<number>, expectedValue: Readonly<number>) {
+function testNumberOfXValuesEqualOrBelow (series: Readonly<TSQuadraticSeries>, cutoff: Readonly<number>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.X.numberOfValuesEqualOrBelow(cutoff), expectedValue, `Expected X.numberOfValuesEqualOrBelow(${cutoff}) at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.X.numberOfValuesEqualOrBelow(cutoff)}`)
 }
 
-function testNumberOfYValuesEqualOrBelow (series: Readonly<TSLinearSeries>, cutoff: Readonly<number>, expectedValue: Readonly<number>) {
+function testNumberOfYValuesEqualOrBelow (series: Readonly<TSQuadraticSeries>, cutoff: Readonly<number>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.Y.numberOfValuesEqualOrBelow(cutoff), expectedValue, `Expected Y.numberOfValuesEqualOrBelow(${cutoff}) at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.Y.numberOfValuesEqualOrBelow(cutoff)}`)
 }
 
-function testXSum (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testXSum (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.X.sum(), expectedValue, `Expected X.sum at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.X.sum()}`)
 }
 
-function testYSum (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testYSum (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.Y.sum(), expectedValue, `Expected Y.sum at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.Y.sum()}`)
 }
 
-function testAverageX (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testAverageX (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.X.average(), expectedValue, `Expected X.average at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.X.average()}`)
 }
 
-function testAverageY (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testAverageY (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.Y.average(), expectedValue, `Expected Y.average at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.Y.average()}`)
 }
 
-function testMinimumX (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testMinimumX (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.X.minimum(), expectedValue, `Expected X.minimum at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.X.minimum()}`)
 }
 
-function testMinimumY (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testMinimumY (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.Y.minimum(), expectedValue, `Expected Y.minimum at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.Y.minimum()}`)
 }
 
-function testMaximumX (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testMaximumX (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.X.maximum(), expectedValue, `Expected X.maximum at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.X.maximum()}`)
 }
 
-function testMaximumY (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testMaximumY (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.Y.maximum(), expectedValue, `Expected Y.maximum at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.Y.maximum()}`)
 }
 
-function testMedianX (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testMedianX (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.X.median(), expectedValue, `Expected X.median at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.X.median()}`)
 }
 
-function testMedianY (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testMedianY (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.Y.median(), expectedValue, `Expected Y.median at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.Y.median()}`)
 }
-function testXSeries (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number[]>) {
+function testXSeries (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number[]>) {
   assert.strictEqual(series.X.series().toString(), expectedValue.toString(), `Expected X.series at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.X.series()}`)
 }
 
-function testYSeries (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number[]>) {
+function testYSeries (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number[]>) {
   assert.strictEqual(series.Y.series().toString(), expectedValue.toString(), `Expected Y.series at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.Y.series()}`)
 }
-function testXLength (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testXLength (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number>) {
   assert.strictEqual(series.X.length(), expectedValue, `Expected X.length at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.X.length()}`)
 }
 
-function testYLength (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testYLength (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number>) {
   assert.strictEqual(series.Y.length(), expectedValue, `Expected Y.length at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.Y.length()}`)
 }
 
-function testSlope (series: Readonly<TSLinearSeries>, position: Readonly<number>, expectedValue: Readonly<number>) {
+function testSlope (series: Readonly<TSQuadraticSeries>, position: Readonly<number>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.slope(position), expectedValue, `Expected slope(${position}) at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered a ${series.slope(position)}`)
 }
 
-function testIntercept (series: Readonly<TSLinearSeries>, position: Readonly<number>, expectedValue: Readonly<number>) {
+function testIntercept (series: Readonly<TSQuadraticSeries>, position: Readonly<number>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.intercept(position), expectedValue, `Expected intercept(${position}) at X-position ${series.X.atSeriesEnd()} to be ${expectedValue}, encountered ${series.intercept(position)}`)
 }
 
-function testCoefficientA (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testCoefficientA (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.coefficientA(), expectedValue, `Expected value for coefficientA at X-position ${series.X.atSeriesEnd()} is ${expectedValue}, encountered a ${series.coefficientA()}`)
 }
 
-function testCoefficientB (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testCoefficientB (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.coefficientB(), expectedValue, `Expected value for coefficientB at X-position ${series.X.atSeriesEnd()} is ${expectedValue}, encountered a ${series.coefficientB()}`)
 }
 
-function testCoefficientC (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testCoefficientC (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.coefficientC(), expectedValue, `Expected value for coefficientC at X-position ${series.X.atSeriesEnd()} is ${expectedValue}, encountered a ${series.coefficientC()}`)
 }
 
-function testGoodnessOfFitEquals (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testGoodnessOfFitEquals (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.goodnessOfFit(), expectedValue, `Expected goodnessOfFit at X-position ${series.X.atSeriesEnd()} is ${expectedValue}, encountered ${series.goodnessOfFit()}`)
 }
 
-function testLocalGoodnessOfFit (series: Readonly<TSLinearSeries>, position: Readonly<number>, expectedValue: Readonly<number>) {
+function testLocalGoodnessOfFit (series: Readonly<TSQuadraticSeries>, position: Readonly<number>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.localGoodnessOfFit(position), expectedValue, `Expected localGoodnessOfFit at X-position ${series.X.atSeriesEnd()} for position ${position} to be ${expectedValue}, encountered ${series.localGoodnessOfFit(position)}`)
 }
 
-function testFirstDerivativeAtPosition (series: Readonly<TSLinearSeries>, position: Readonly<number>, expectedValue: Readonly<number>) {
+function testFirstDerivativeAtPosition (series: Readonly<TSQuadraticSeries>, position: Readonly<number>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.firstDerivativeAtPosition(position), expectedValue, `Expected value for first derivative for position ${position} at X-position ${series.X.atSeriesEnd()} is ${expectedValue}, encountered a ${series.firstDerivativeAtPosition(position)}`)
 }
 
-function testSecondDerivativeAtPosition (series: Readonly<TSLinearSeries>, position: Readonly<number>, expectedValue: Readonly<number>) {
+function testSecondDerivativeAtPosition (series: Readonly<TSQuadraticSeries>, position: Readonly<number>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.secondDerivativeAtPosition(position), expectedValue, `Expected value for second derivative for position ${position} at X-position ${series.X.atSeriesEnd()} is ${expectedValue}, encountered a ${series.secondDerivativeAtPosition(position)}`)
 }
 
-function testXProjectionEquals (series, xValue, expectedValue) {
+function testXProjectionEquals (series: Readonly<TSQuadraticSeries>, xValue: Readonly<number>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.projectX(xValue), expectedValue, `Expected projectX at X-position ${series.X.atSeriesEnd()} for x value ${xValue} to be y = ${expectedValue}, encountered ${series.projectX(xValue)}`)
 }
 
-function testIsReliable (series: Readonly<TSLinearSeries>, expectedValue: Readonly<number>) {
+function testIsReliable (series: Readonly<TSQuadraticSeries>, expectedValue: Readonly<boolean>) {
   assert.strictEqual(series.reliable(), expectedValue, `Expected value for isReliable at X-position ${series.X.atSeriesEnd()} is ${expectedValue}, encountered a ${series.reliable()}`)
 }
 
@@ -4856,6 +5667,6 @@ function testCurvePeakPosition (curveMetrics: Readonly<CurveAndMetrics>, expecte
   assert.strictEqual(curveMetrics.peakNormalizedPosition, expectedValue, `Expected peakNormalizedPosition should be ${expectedValue}, encountered ${curveMetrics.peakNormalizedPosition}`)
 }
 
-function testCurve (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number>) {
+function testCurve (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number[]>) {
   assert.strictEqual(curveMetrics.curve.toString(), expectedValue.toString(), `Expected curve should be ${expectedValue}, encountered ${curveMetrics.curve}`)
 }
