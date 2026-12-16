@@ -23,8 +23,13 @@
  *
  * The variances treat a weight as the inverse of a datapoint's relative variance: residualVariance() is the variance of a datapoint with weight 1.
  * So scaling all weights by the same factor changes the residual variance, but not the variances of the slope and of a projection
+ *
+ * The regression uses sums around 0 instead of around the averages. When the x values lie far from 0 compared to their spread, terms much larger
+ * than the result cancel out, so the slope and intercept lose precision. A denominator, sum of squared errors (SSE) or total sum of squares (SST)
+ * within the bound of its rounding error counts as 0, as it can't be told apart from 0
  */
 import { createSeries } from './Series.ts'
+import type { Series } from './Series.ts'
 
 import loglevel from 'loglevel'
 const log = loglevel.getLogger('RowingEngine')
@@ -40,13 +45,13 @@ export interface WLSLinearSeries {
   push(x: Readonly<number>, y: Readonly<number>, w?: Readonly<number>): void
   slope(): number | undefined
   intercept(): number | undefined
-  length(): number | undefined
+  length(): number
   goodnessOfFit(): number | undefined
   residualVariance(): number | undefined
   slopeVariance(): number | undefined
   varianceOfY(): number | undefined
   projectX(x: Readonly<number>): number | undefined
-  projectXVariance(x: Readonly<number>): number
+  projectXVariance(x: Readonly<number>): number | undefined
   projectY(y: Readonly<number>): number | undefined
   reliable(): boolean
   reset(): void
@@ -68,6 +73,7 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
   const WYY: Series = createSeries(maxSeriesLength)
   const WXY: Series = createSeries(maxSeriesLength)
   const Y: Series = createSeries(maxSeriesLength)
+  let _weightSum: number = 0
   let _denominator: number = 0
   let _slope: number = 0
   let _intercept: number = 0
@@ -83,8 +89,8 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
   function push (x: Readonly<number>, y: Readonly<number>, w: Readonly<number> = 1): void {
     if (x === undefined || isNaN(x) || y === undefined || isNaN(y)) { return }
 
-    // Ensure weight is valid and positive
-    const _weight: number = (w === undefined || isNaN(w) || w < 0) ? 1 : w
+    // As in the other series, an invalid or negative weight still counts, but barely
+    const _weight: number = (w === undefined || isNaN(w) || w < 0) ? 0.01 : w
 
     X.push(x)
     Y.push(y)
@@ -94,19 +100,39 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
     WXX.push(_weight * x * x)
     WYY.push(_weight * y * y)
     WXY.push(_weight * x * y)
+    calculateRegression()
+  }
+
+  /**
+   * @description Calculates the slope, intercept and sums of squares of the datapoints in the series
+   */
+  function calculateRegression (): void {
+    // The series hold at least one datapoint here, so their sums are numbers
+    _weightSum = weight.sum() as number
+    const weighedXSum: number = WX.sum() as number
+    const weighedYSum: number = WY.sum() as number
+    const weighedXXSum: number = WXX.sum() as number
+    const weighedYYSum: number = WYY.sum() as number
+    const weighedXYSum: number = WXY.sum() as number
 
     // Calculate regression parameters using Weighted Least Squares
-    _denominator = (weight.sum() * WXX.sum()) - (WX.sum() * WX.sum())
-    if (X.length() >= 2 && _denominator !== 0 && weight.sum() > 0) {
-      _slope = (weight.sum() * WXY.sum() - WX.sum() * WY.sum()) / _denominator
-      _intercept = (WY.sum() - _slope * WX.sum()) / weight.sum()
+    _denominator = (_weightSum * weighedXXSum) - (weighedXSum * weighedXSum)
+    // For (nearly) identical x values, rounding leaves a remainder of either sign instead of 0
+    if (_denominator <= roundingErrorBound(_weightSum * weighedXXSum)) { _denominator = 0 }
+    if (X.length() >= 2 && _denominator !== 0 && _weightSum > 0) {
+      _slope = ((_weightSum * weighedXYSum) - (weighedXSum * weighedYSum)) / _denominator
+      _intercept = (weighedYSum - (_slope * weighedXSum)) / _weightSum
 
       // Calculate weighted R^2
-      const weighedAverageY: number = WY.sum() / weight.sum()
-      _sse = WYY.sum() - (2 * _intercept * WY.sum()) - (2 * _slope * WXY.sum()) +
-        (_intercept * _intercept * weight.sum()) + (2 * _slope * _intercept * WX.sum()) +
-        (_slope * _slope * WXX.sum())
-      _sst = WYY.sum() - (weighedAverageY * weighedAverageY * weight.sum())
+      const weighedAverageY: number = weighedYSum / _weightSum
+      _sse = weighedYYSum - (2 * _intercept * weighedYSum) - (2 * _slope * weighedXYSum) +
+        (_intercept * _intercept * _weightSum) + (2 * _slope * _intercept * weighedXSum) +
+        (_slope * _slope * weighedXXSum)
+      _sst = weighedYYSum - (weighedAverageY * weighedAverageY * _weightSum)
+      // For a (nearly) perfect fit or (nearly) identical y values, rounding leaves a remainder of either sign instead of 0. The terms of the SSE add up
+      // to at most three times the sum of these three terms in size
+      if (_sse <= roundingErrorBound(weighedYYSum + (_intercept * _intercept * _weightSum) + (_slope * _slope * weighedXXSum))) { _sse = 0 }
+      if (_sst <= roundingErrorBound(weighedYYSum)) { _sst = 0 }
 
       switch (true) {
         case (_sse === 0):
@@ -117,7 +143,7 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
           _goodnessOfFit = 0.01
           break
         case (_sst !== 0):
-          _goodnessOfFit = 1 - (_sse / _sst)
+          _goodnessOfFit = Math.max(1 - (_sse / _sst), 0.01)
           break
         default:
           // When SST = 0, R2 isn't defined
@@ -133,10 +159,19 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
   }
 
   /**
+   * @param {float} sizeOfTerms - the size of the terms that are added or subtracted
+   * @returns {float} a bound of the rounding error of a result calculated from the sums over all datapoints. Each sum over n datapoints adds up to
+   * about n times the machine precision relative to the size of its terms, and the products and subtractions on top of it a few times more
+   */
+  function roundingErrorBound (sizeOfTerms: Readonly<number>): number {
+    return 8 * (X.length() + 2) * Number.EPSILON * sizeOfTerms
+  }
+
+  /**
    * @returns {float} the slope of the linear function
    */
   function slope (): number | undefined {
-    if (X.length() >= 2 && _denominator !== 0 && weight.sum() > 0) {
+    if (X.length() >= 2 && _denominator !== 0 && _weightSum > 0) {
       return _slope
     } else {
       return undefined
@@ -147,7 +182,7 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
    * @returns {float} the intercept of the linear function
    */
   function intercept (): number | undefined {
-    if (X.length() >= 2 && _denominator !== 0 && weight.sum() > 0) {
+    if (X.length() >= 2 && _denominator !== 0 && _weightSum > 0) {
       return _intercept
     } else {
       return undefined
@@ -164,8 +199,8 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
   /**
    * @returns {float} the R^2 as a goodness of fit indicator
    */
-  function goodnessOfFit (): number {
-    if (X.length() >= 2 && _denominator !== 0 && weight.sum() > 0) {
+  function goodnessOfFit (): number | undefined {
+    if (X.length() >= 2 && _denominator !== 0 && _weightSum > 0) {
       return _goodnessOfFit
     } else {
       return undefined
@@ -176,8 +211,8 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
    * @returns {float} the variance of a datapoint with weight 1 around the line: the weighted sum of squared errors per degree of freedom
    */
   function residualVariance (): number | undefined {
-    if (X.length() >= 3 && _denominator !== 0 && weight.sum() > 0) {
-      // The sums of squares aren't centred, so for a perfect fit rounding can leave a tiny negative remainder
+    if (X.length() >= 3 && _denominator !== 0 && _weightSum > 0) {
+      // push() already sets a remainder of rounding to 0, so this only guards against a negative SSE
       return Math.max(_sse, 0) / (X.length() - 2)
     } else {
       return undefined
@@ -188,8 +223,9 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
    * @returns {float} the variance of the slope
    */
   function slopeVariance (): number | undefined {
-    if (X.length() >= 3 && _denominator !== 0 && weight.sum() > 0) {
-      return (residualVariance() * weight.sum()) / _denominator
+    if (X.length() >= 3 && _denominator !== 0 && _weightSum > 0) {
+      // residualVariance() has the same conditions as this function, so it returns a number here
+      return ((residualVariance() as number) * _weightSum) / _denominator
     } else {
       return undefined
     }
@@ -199,8 +235,8 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
    * @returns {float} the weighted variance of the y values
    */
   function varianceOfY (): number | undefined {
-    if (X.length() >= 2 && _denominator !== 0 && weight.sum() > 0) {
-      return Math.max(_sst, 0) / weight.sum()
+    if (X.length() >= 2 && _denominator !== 0 && _weightSum > 0) {
+      return Math.max(_sst, 0) / _weightSum
     } else {
       return undefined
     }
@@ -211,7 +247,7 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
    * @returns {float} the resulting y value when projected via the linear function
    */
   function projectX (x: Readonly<number>): number | undefined {
-    if (X.length() >= 2 && _denominator !== 0 && weight.sum() > 0) {
+    if (X.length() >= 2 && _denominator !== 0 && _weightSum > 0) {
       return (_slope * x) + _intercept
     } else {
       return undefined
@@ -224,9 +260,10 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
    * new datapoint itself. It grows with the distance to the weighted average of x
    */
   function projectXVariance (x: Readonly<number>): number | undefined {
-    if (X.length() >= 3 && _denominator !== 0 && weight.sum() > 0) {
-      const distanceToAverageX: number = x - (WX.sum() / weight.sum())
-      return residualVariance() * ((1 / weight.sum()) + ((weight.sum() * distanceToAverageX * distanceToAverageX) / _denominator))
+    if (X.length() >= 3 && _denominator !== 0 && _weightSum > 0) {
+      // The series hold datapoints here, so WX.sum() is a number, and residualVariance() has the same conditions as this function
+      const distanceToAverageX: number = x - ((WX.sum() as number) / _weightSum)
+      return (residualVariance() as number) * ((1 / _weightSum) + ((_weightSum * distanceToAverageX * distanceToAverageX) / _denominator))
     } else {
       return undefined
     }
@@ -237,7 +274,7 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
    * @returns {float} the resulting x value when solved via the linear function
    */
   function projectY (y: Readonly<number>): number | undefined {
-    if (X.length() >= 2 && _denominator !== 0 && _slope !== 0 && weight.sum() > 0) {
+    if (X.length() >= 2 && _denominator !== 0 && _slope !== 0 && _weightSum > 0) {
       return ((y - _intercept) / _slope)
     } else {
       log.error('WLS Regressor, attempted a Y-projection while slope was zero!')
@@ -249,7 +286,7 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
    * @returns {boolean} whether the linear regression should be considered reliable to produce results
    */
   function reliable (): boolean {
-    return (X.length() >= 2 && _denominator !== 0 && weight.sum() > 0)
+    return (X.length() >= 2 && _denominator !== 0 && _weightSum > 0)
   }
 
   /**
@@ -264,6 +301,8 @@ export function createWLSLinearSeries (maxSeriesLength: Readonly<number> = 0): W
     WXX.reset()
     WYY.reset()
     WXY.reset()
+    _weightSum = 0
+    _denominator = 0
     _slope = 0
     _intercept = 0
     _goodnessOfFit = 0
