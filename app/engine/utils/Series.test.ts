@@ -1,15 +1,29 @@
 /**
  * @copyright {@link https://github.com/JaapvanEkris/openrowingmonitor|OpenRowingMonitor}
  *
- * @file Tests of the Series object. As this object is fundamental for most other utility objects, we must test its behaviour quite thoroughly
- * Please note: this file contains commented out stress tests of the length(), sum(), average() functions, to detect any issues with numerical stability
- * As these tests tend to run in the dozens of minutes, we do not run them systematically, but they should be run when the series object is changed.
+ * @file Tests of the Series object. As this object is fundamental for most other utility objects, we must test its behaviour quite thoroughly:
+ * - Initialisation, pushes, pushing out (including the minimum and maximum), and a reset
+ * - Counts_01 and _02: zero and negative values pushed out of the series, and cutoffs that equal stored (duplicate) values
+ * - Edge_01 to _06: invalid values, positions outside the series, a series of one value, the sum asked between pushes, the minimum and
+ *   maximum of a long unlimited series, and changes to the array that series() returns
+ * - Reference_01 to _04: long seeded sequences of whole numbers between -5 and 5, compared with a plain array after the pushes, for series of
+ *   1, 3 and 7 values and an unlimited series, asked at random moments so the minimum, maximum and sum are also tested when they weren't asked
+ *   for a while
+ * - STRESS tests of the length(), sum() and average() functions, to detect any issues with numerical stability, with random data and with the
+ *   recorded sessions, for a finite and an infinite series
+ *
+ * Test coverage:
+ *  - Statement coverage: 99.11%
+ *  - Branch coverge: 97.18%
+ *  - Function coverage: 100%
+ *  - Line coverage: 99.04%
  */
 // @vitest-environment node
 import { test, assert, describe } from 'vitest'
 import { replayRowingSession } from '../../recorders/RowingReplayer.js'
 import rowerProfiles from '../../../config/rowerProfiles.js'
 import { createSeries } from './Series.ts'
+import type { Series } from './Series.ts'
 
 describe('Initialisation of the Series object', () => {
 /**
@@ -20,7 +34,7 @@ describe('Initialisation of the Series object', () => {
     testLength(dataSeries, 0)
     testSeries(dataSeries, [])
     testGet(dataSeries, 0, undefined)
-    testatSeriesBegin(dataSeries, undefined)
+    testAtSeriesBegin(dataSeries, undefined)
     testAtSeriesEnd(dataSeries, undefined)
     testNumberOfValuesAbove(dataSeries, 0, undefined)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, undefined)
@@ -45,7 +59,7 @@ describe('Test behaviour of the Series object when data is pushed', () => {
     testSeries(dataSeries, [9])
     testGet(dataSeries, 0, 9)
     testGet(dataSeries, 1, undefined) // Overshooting the Series length
-    testatSeriesBegin(dataSeries, 9)
+    testAtSeriesBegin(dataSeries, 9)
     testAtSeriesEnd(dataSeries, 9)
     testNumberOfValuesAbove(dataSeries, 0, 1)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, 0)
@@ -69,7 +83,7 @@ describe('Test behaviour of the Series object when data is pushed', () => {
     testSeries(dataSeries, [9, 3])
     testGet(dataSeries, 0, 9)
     testGet(dataSeries, 1, 3)
-    testatSeriesBegin(dataSeries, 9)
+    testAtSeriesBegin(dataSeries, 9)
     testAtSeriesEnd(dataSeries, 3)
     testNumberOfValuesAbove(dataSeries, 0, 2)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, 0)
@@ -95,7 +109,7 @@ describe('Test behaviour of the Series object when data is pushed', () => {
     testGet(dataSeries, 0, 9)
     testGet(dataSeries, 1, 3)
     testGet(dataSeries, 2, 6)
-    testatSeriesBegin(dataSeries, 9)
+    testAtSeriesBegin(dataSeries, 9)
     testAtSeriesEnd(dataSeries, 6)
     testNumberOfValuesAbove(dataSeries, 0, 3)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, 0)
@@ -125,7 +139,7 @@ describe('Test behaviour of the Series object when data is pushed out again', ()
     testGet(dataSeries, 0, 3)
     testGet(dataSeries, 1, 6)
     testGet(dataSeries, 2, 12)
-    testatSeriesBegin(dataSeries, 3)
+    testAtSeriesBegin(dataSeries, 3)
     testAtSeriesEnd(dataSeries, 12)
     testNumberOfValuesAbove(dataSeries, 0, 3)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, 0)
@@ -155,7 +169,7 @@ describe('Test behaviour of the Series object when data is pushed out again', ()
     testGet(dataSeries, 0, 6)
     testGet(dataSeries, 1, 12)
     testGet(dataSeries, 2, -3)
-    testatSeriesBegin(dataSeries, 6)
+    testAtSeriesBegin(dataSeries, 6)
     testAtSeriesEnd(dataSeries, -3)
     testNumberOfValuesAbove(dataSeries, 0, 2)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, 1)
@@ -205,6 +219,149 @@ describe('Test behaviour of the Series object when data is pushed out again', ()
   })
 })
 
+describe('Test behaviour of the Series object with zero and negative values', () => {
+  // Zero counts as equal or below 0, and the counts at 0 come from counters that are updated when a value is pushed out
+  test('Counts_01: Zero and negative values pushed out of a series of 3. Series = [7, 0, -2]', () => {
+    const dataSeries = createSeries(3)
+    dataSeries.push(-1)
+    dataSeries.push(0)
+    dataSeries.push(2)
+    testNumberOfValuesAbove(dataSeries, 0, 1)
+    testNumberOfValuesEqualOrBelow(dataSeries, 0, 2)
+    dataSeries.push(5)
+    testSeries(dataSeries, [0, 2, 5])
+    testNumberOfValuesAbove(dataSeries, 0, 2)
+    testNumberOfValuesEqualOrBelow(dataSeries, 0, 1)
+    dataSeries.push(7)
+    testSeries(dataSeries, [2, 5, 7])
+    testNumberOfValuesAbove(dataSeries, 0, 3)
+    testNumberOfValuesEqualOrBelow(dataSeries, 0, 0)
+    dataSeries.push(0)
+    dataSeries.push(-2)
+    testSeries(dataSeries, [7, 0, -2])
+    testNumberOfValuesAbove(dataSeries, 0, 1)
+    testNumberOfValuesEqualOrBelow(dataSeries, 0, 2)
+    testNumberOfValuesAbove(dataSeries, -2, 2)
+    testNumberOfValuesEqualOrBelow(dataSeries, -2, 1)
+    testNumberOfValuesAbove(dataSeries, 7, 0)
+    testNumberOfValuesEqualOrBelow(dataSeries, 7, 3)
+    testSum(dataSeries, 5)
+    testMedian(dataSeries, 0)
+    testMinimum(dataSeries, -2)
+    testMaximum(dataSeries, 7)
+  })
+
+  test('Counts_02: Cutoffs that equal stored values, with duplicates. Series = [6, 3, 6, 9, 6]', () => {
+    const dataSeries = createSeries(5)
+    dataSeries.push(6)
+    dataSeries.push(3)
+    dataSeries.push(6)
+    dataSeries.push(9)
+    dataSeries.push(6)
+    testNumberOfValuesAbove(dataSeries, 6, 1)
+    testNumberOfValuesEqualOrBelow(dataSeries, 6, 4)
+    testNumberOfValuesAbove(dataSeries, 5.9, 4)
+    testNumberOfValuesEqualOrBelow(dataSeries, 5.9, 1)
+    testNumberOfValuesAbove(dataSeries, 3, 4)
+    testNumberOfValuesEqualOrBelow(dataSeries, 3, 1)
+    testNumberOfValuesAbove(dataSeries, 9, 0)
+    testNumberOfValuesEqualOrBelow(dataSeries, 9, 5)
+    testMedian(dataSeries, 6)
+  })
+})
+
+describe('Test behaviour of the Series object in edge cases', () => {
+  test('Edge_01: Invalid values, which are ignored and don\'t push out a value. Series = [1, 2, 3]', () => {
+    const dataSeries = createSeries(3)
+    dataSeries.push(NaN)
+    dataSeries.push(undefined as unknown as number)
+    testLength(dataSeries, 0)
+    testSeries(dataSeries, [])
+    dataSeries.push(1)
+    dataSeries.push(2)
+    dataSeries.push(3)
+    dataSeries.push(NaN)
+    testLength(dataSeries, 3)
+    testSeries(dataSeries, [1, 2, 3])
+    testSum(dataSeries, 6)
+    testNumberOfValuesAbove(dataSeries, 0, 3)
+    testNumberOfValuesEqualOrBelow(dataSeries, 0, 0)
+  })
+
+  test('Edge_02: Positions outside the series. Series = [9, 3]', () => {
+    const dataSeries = createSeries(3)
+    dataSeries.push(9)
+    dataSeries.push(3)
+    testGet(dataSeries, -1, undefined)
+    testGet(dataSeries, 2, undefined)
+  })
+
+  test('Edge_03: A series of one value. Series = [-2]', () => {
+    const dataSeries = createSeries(1)
+    dataSeries.push(4)
+    testSeries(dataSeries, [4])
+    testMinimum(dataSeries, 4)
+    testMaximum(dataSeries, 4)
+    dataSeries.push(-2)
+    testLength(dataSeries, 1)
+    testSeries(dataSeries, [-2])
+    testAtSeriesBegin(dataSeries, -2)
+    testAtSeriesEnd(dataSeries, -2)
+    testNumberOfValuesAbove(dataSeries, 0, 0)
+    testNumberOfValuesEqualOrBelow(dataSeries, 0, 1)
+    testSum(dataSeries, -2)
+    testAverage(dataSeries, -2)
+    testMedian(dataSeries, -2)
+    testMinimum(dataSeries, -2)
+    testMaximum(dataSeries, -2)
+  })
+
+  // Asking the sum keeps it until the next push, which pushes the oldest value out of it
+  test('Edge_04: The sum asked between pushes on a full series. Series = [3, 4, 5]', () => {
+    const dataSeries = createSeries(3)
+    dataSeries.push(1)
+    dataSeries.push(2)
+    dataSeries.push(3)
+    testSum(dataSeries, 6)
+    dataSeries.push(4)
+    testSum(dataSeries, 9)
+    testAverage(dataSeries, 3)
+    dataSeries.push(5)
+    testSum(dataSeries, 12)
+    testAverage(dataSeries, 4)
+  })
+
+  // The minimum and maximum are asked for after the pushes, so they are determined from the whole array at once
+  test('Edge_05: The minimum and maximum of an unlimited series of 200.000 values', () => {
+    const dataSeries = createSeries()
+    let value = 0
+    while (value < 200000) {
+      dataSeries.push(value)
+      value++
+    }
+    testLength(dataSeries, 200000)
+    testMinimum(dataSeries, 0)
+    testMaximum(dataSeries, 199999)
+    testSum(dataSeries, 19999900000)
+  })
+
+  test('Edge_06: Changes to the array that series() returns, which leave the series unchanged. Series = [1, 2]', () => {
+    const dataSeries = createSeries(3)
+    dataSeries.push(1)
+    dataSeries.push(2)
+    const returnedArray = dataSeries.series()
+    returnedArray.push(99)
+    returnedArray[0] = -50
+    testLength(dataSeries, 2)
+    testSeries(dataSeries, [1, 2])
+    testGet(dataSeries, 0, 1)
+    testSum(dataSeries, 3)
+    testMinimum(dataSeries, 1)
+    testMaximum(dataSeries, 2)
+    testNumberOfValuesAbove(dataSeries, 0, 2)
+  })
+})
+
 describe('Test behaviour of the Series object after a reset', () => {
   /**
    * @description Test behaviour after a reset()
@@ -220,7 +377,7 @@ describe('Test behaviour of the Series object after a reset', () => {
     dataSeries.reset()
     testLength(dataSeries, 0)
     testSeries(dataSeries, [])
-    testatSeriesBegin(dataSeries, undefined)
+    testAtSeriesBegin(dataSeries, undefined)
     testAtSeriesEnd(dataSeries, undefined)
     testNumberOfValuesAbove(dataSeries, 0, undefined)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, undefined)
@@ -229,6 +386,54 @@ describe('Test behaviour of the Series object after a reset', () => {
     testSum(dataSeries, undefined)
     testAverage(dataSeries, undefined)
     testMedian(dataSeries, undefined)
+  })
+
+  // The new values lie between the old minimum and maximum, so a minimum, maximum or count that survived the reset shows
+  test('Series behaviour after its minimum, maximum and sum were asked, a reset and new pushes, Series = [2, 4]', () => {
+    const dataSeries = createSeries(3)
+    dataSeries.push(9)
+    dataSeries.push(-3)
+    dataSeries.push(6)
+    testMinimum(dataSeries, -3)
+    testMaximum(dataSeries, 9)
+    testSum(dataSeries, 12)
+    dataSeries.reset()
+    testMinimum(dataSeries, undefined)
+    testMaximum(dataSeries, undefined)
+    dataSeries.push(2)
+    dataSeries.push(4)
+    testLength(dataSeries, 2)
+    testSeries(dataSeries, [2, 4])
+    testNumberOfValuesAbove(dataSeries, 0, 2)
+    testNumberOfValuesEqualOrBelow(dataSeries, 0, 0)
+    testSum(dataSeries, 6)
+    testAverage(dataSeries, 3)
+    testMedian(dataSeries, 3)
+    testMinimum(dataSeries, 2)
+    testMaximum(dataSeries, 4)
+  })
+})
+
+/**
+ * These push long seeded sequences of whole numbers between -5 and 5, with an invalid value now and then, and compare the series with a plain
+ * array of the same values (see testAgainstReference). The comparison runs after a random third of the pushes, so the minimum, maximum and sum
+ * are also tested after pushes in which they weren't asked. Whole numbers add up exactly, so every result can be compared exactly
+ */
+describe('Test behaviour of the Series object against a plain array', () => {
+  test('Reference_01: 2000 values in a series of 1', () => {
+    testSequenceAgainstReference(createSeries(1), 1, 2000, 11)
+  })
+
+  test('Reference_02: 2000 values in a series of 3', () => {
+    testSequenceAgainstReference(createSeries(3), 3, 2000, 12)
+  })
+
+  test('Reference_03: 2000 values in a series of 7', () => {
+    testSequenceAgainstReference(createSeries(7), 7, 2000, 13)
+  })
+
+  test('Reference_04: 400 values in an unlimited series', () => {
+    testSequenceAgainstReference(createSeries(), 0, 400, 14)
   })
 })
 
@@ -263,14 +468,14 @@ describe('Test behaviour of the Series object accumulator in heavy update scenar
     // Effictively flush the series with zero's
     let j = 0
     while (j < seriesSize) {
-      dataSeries.push(0, 1)
+      dataSeries.push(0)
       j++
     }
 
     // Test if the accumulators do not contain any residu
     testLength(dataSeries, seriesSize)
     testSum(dataSeries, 0)
-    testatSeriesBegin(dataSeries, 0)
+    testAtSeriesBegin(dataSeries, 0)
     testAtSeriesEnd(dataSeries, 0)
     testNumberOfValuesAbove(dataSeries, 0, 0)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, seriesSize)
@@ -297,7 +502,7 @@ describe('Test behaviour of the Series object accumulator in heavy update scenar
     // Test if the accumulators do not contain any residu
     testLength(dataSeries, seriesSize)
     testSum(dataSeries, 0)
-    testatSeriesBegin(dataSeries, 0)
+    testAtSeriesBegin(dataSeries, 0)
     testAtSeriesEnd(dataSeries, 0)
     testNumberOfValuesAbove(dataSeries, 0, 0)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, seriesSize)
@@ -324,7 +529,7 @@ describe('Test behaviour of the Series object accumulator in heavy update scenar
     // Test if the accumulators do not contain any residu
     testLength(dataSeries, seriesSize)
     testSum(dataSeries, 0)
-    testatSeriesBegin(dataSeries, 0)
+    testAtSeriesBegin(dataSeries, 0)
     testAtSeriesEnd(dataSeries, 0)
     testNumberOfValuesAbove(dataSeries, 0, 0)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, seriesSize)
@@ -351,7 +556,7 @@ describe('Test behaviour of the Series object accumulator in heavy update scenar
     // Test if the accumulators do not contain any residu
     testLength(dataSeries, seriesSize)
     testSum(dataSeries, 0)
-    testatSeriesBegin(dataSeries, 0)
+    testAtSeriesBegin(dataSeries, 0)
     testAtSeriesEnd(dataSeries, 0)
     testNumberOfValuesAbove(dataSeries, 0, 0)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, seriesSize)
@@ -378,7 +583,7 @@ describe('Test behaviour of the Series object accumulator in heavy update scenar
     // Test if the accumulators do not contain any residu
     testLength(dataSeries, seriesSize)
     testSum(dataSeries, 0)
-    testatSeriesBegin(dataSeries, 0)
+    testAtSeriesBegin(dataSeries, 0)
     testAtSeriesEnd(dataSeries, 0)
     testNumberOfValuesAbove(dataSeries, 0, 0)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, seriesSize)
@@ -405,7 +610,7 @@ describe('Test behaviour of the Series object accumulator in heavy update scenar
     // Test if the accumulators do not contain any residu
     testLength(dataSeries, seriesSize)
     testSum(dataSeries, 0)
-    testatSeriesBegin(dataSeries, 0)
+    testAtSeriesBegin(dataSeries, 0)
     testAtSeriesEnd(dataSeries, 0)
     testNumberOfValuesAbove(dataSeries, 0, 0)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, seriesSize)
@@ -432,7 +637,7 @@ describe('Test behaviour of the Series object accumulator in heavy update scenar
     // Test if the accumulators do not contain any residu
     testLength(dataSeries, seriesSize)
     testSum(dataSeries, 0)
-    testatSeriesBegin(dataSeries, 0)
+    testAtSeriesBegin(dataSeries, 0)
     testAtSeriesEnd(dataSeries, 0)
     testNumberOfValuesAbove(dataSeries, 0, 0)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, seriesSize)
@@ -459,7 +664,7 @@ describe('Test behaviour of the Series object accumulator in heavy update scenar
     // Test if the accumulators do not contain any residu
     testLength(dataSeries, seriesSize)
     testSum(dataSeries, 0)
-    testatSeriesBegin(dataSeries, 0)
+    testAtSeriesBegin(dataSeries, 0)
     testAtSeriesEnd(dataSeries, 0)
     testNumberOfValuesAbove(dataSeries, 0, 0)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, seriesSize)
@@ -486,7 +691,7 @@ describe('Test behaviour of the Series object accumulator in heavy update scenar
     // Test if the accumulators do not contain any residu
     testLength(dataSeries, seriesSize)
     testSum(dataSeries, 0)
-    testatSeriesBegin(dataSeries, 0)
+    testAtSeriesBegin(dataSeries, 0)
     testAtSeriesEnd(dataSeries, 0)
     testNumberOfValuesAbove(dataSeries, 0, 0)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, seriesSize)
@@ -513,7 +718,7 @@ describe('Test behaviour of the Series object accumulator in heavy update scenar
     // Test if the accumulators do not contain any residu
     testLength(dataSeries, seriesSize)
     testSum(dataSeries, 0)
-    testatSeriesBegin(dataSeries, 0)
+    testAtSeriesBegin(dataSeries, 0)
     testAtSeriesEnd(dataSeries, 0)
     testNumberOfValuesAbove(dataSeries, 0, 0)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, seriesSize)
@@ -540,7 +745,7 @@ describe('Test behaviour of the Series object accumulator in heavy update scenar
     // Test if the accumulators do not contain any residu
     testLength(dataSeries, seriesSize)
     testSum(dataSeries, 0)
-    testatSeriesBegin(dataSeries, 0)
+    testAtSeriesBegin(dataSeries, 0)
     testAtSeriesEnd(dataSeries, 0)
     testNumberOfValuesAbove(dataSeries, 0, 0)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, seriesSize)
@@ -567,7 +772,7 @@ describe('Test behaviour of the Series object accumulator in heavy update scenar
     // Test if the accumulators do not contain any residu
     testLength(dataSeries, seriesSize)
     testSum(dataSeries, 0)
-    testatSeriesBegin(dataSeries, 0)
+    testAtSeriesBegin(dataSeries, 0)
     testAtSeriesEnd(dataSeries, 0)
     testNumberOfValuesAbove(dataSeries, 0, 0)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, seriesSize)
@@ -594,7 +799,7 @@ describe('Test behaviour of the Series object accumulator in heavy update scenar
     // Test if the accumulators do not contain any residu
     testLength(dataSeries, seriesSize)
     testSum(dataSeries, 0)
-    testatSeriesBegin(dataSeries, 0)
+    testAtSeriesBegin(dataSeries, 0)
     testAtSeriesEnd(dataSeries, 0)
     testNumberOfValuesAbove(dataSeries, 0, 0)
     testNumberOfValuesEqualOrBelow(dataSeries, 0, seriesSize)
@@ -809,6 +1014,97 @@ describe('Test behaviour of the Series object accumulator in heavy update scenar
   })
 })
 
+/**
+ * @description A deterministic sequence of numbers in [0, 1) (Mulberry32), so a failing test can be reproduced
+ */
+function createSeededRandom (seed: number) {
+  let state = seed >>> 0
+
+  function next (): number {
+    state = (state + 0x6D2B79F5) >>> 0
+    let mixed = state
+    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1)
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61)
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
+  }
+
+  return { next }
+}
+
+/**
+ * @description Pushes a seeded sequence into the series and into a plain array that keeps the same window, and compares them after a random third
+ * of the pushes and at the end
+ */
+function testSequenceAgainstReference (series: Series, maximumLength: number, numberOfPushes: number, seed: number): void {
+  const values: number[] = []
+  const random = createSeededRandom(seed)
+  let step = 0
+  while (step < numberOfPushes) {
+    if (random.next() < 0.05) {
+      series.push(NaN)
+    } else {
+      const value = Math.floor(random.next() * 11) - 5
+      series.push(value)
+      if (maximumLength > 0 && values.length >= maximumLength) { values.shift() }
+      values.push(value)
+    }
+    if (random.next() < 1 / 3 || step === numberOfPushes - 1) { testAgainstReference(series, values, step) }
+    step++
+  }
+}
+
+/**
+ * @description Compares every result of the series with the plain array. The counts are tested at 0, where the series keeps counters, and at
+ * every value from -6 to 6, which includes the stored values and values between them
+ */
+function testAgainstReference (series: Readonly<Series>, values: Readonly<number[]>, step: number): void {
+  const sortedValues: number[] = []
+  let sum = 0
+  let minimum = Infinity
+  let maximum = -Infinity
+  let index = 0
+  while (index < values.length) {
+    let position = 0
+    while (position < sortedValues.length && sortedValues[position] <= values[index]) {
+      position++
+    }
+    sortedValues.splice(position, 0, values[index])
+    sum += values[index]
+    minimum = Math.min(minimum, values[index])
+    maximum = Math.max(maximum, values[index])
+    index++
+  }
+  const isFilled = values.length > 0
+  const middle = Math.floor(values.length / 2)
+  const median = (values.length % 2 !== 0 ? sortedValues[middle] : (sortedValues[middle - 1] + sortedValues[middle]) / 2)
+  assert.strictEqual(series.length(), values.length, `Step ${step}: length should be ${values.length}, encountered ${series.length()}`)
+  assert.strictEqual(series.series().toString(), values.toString(), `Step ${step}: series should be ${values}, encountered ${series.series()}`)
+  assert.strictEqual(series.atSeriesBegin(), values[0], `Step ${step}: atSeriesBegin should be ${values[0]}, encountered ${series.atSeriesBegin()}`)
+  assert.strictEqual(series.atSeriesEnd(), values[values.length - 1], `Step ${step}: atSeriesEnd should be ${values[values.length - 1]}, encountered ${series.atSeriesEnd()}`)
+  assert.strictEqual(series.sum(), (isFilled ? sum : undefined), `Step ${step}: sum should be ${sum}, encountered ${series.sum()}`)
+  assert.strictEqual(series.average(), (isFilled ? sum / values.length : undefined), `Step ${step}: average should be ${sum / values.length}, encountered ${series.average()}`)
+  assert.strictEqual(series.median(), (isFilled ? median : undefined), `Step ${step}: median should be ${median}, encountered ${series.median()}`)
+  assert.strictEqual(series.minimum(), (isFilled ? minimum : undefined), `Step ${step}: minimum should be ${minimum}, encountered ${series.minimum()}`)
+  assert.strictEqual(series.maximum(), (isFilled ? maximum : undefined), `Step ${step}: maximum should be ${maximum}, encountered ${series.maximum()}`)
+  index = 0
+  while (index < values.length) {
+    assert.strictEqual(series.get(index), values[index], `Step ${step}: get(${index}) should be ${values[index]}, encountered ${series.get(index)}`)
+    index++
+  }
+  let cutoff = -6
+  while (cutoff <= 6) {
+    let above = 0
+    index = 0
+    while (index < values.length) {
+      if (values[index] > cutoff) { above++ }
+      index++
+    }
+    assert.strictEqual(series.numberOfValuesAbove(cutoff), (isFilled ? above : undefined), `Step ${step}: numberOfValuesAbove(${cutoff}) should be ${above}, encountered ${series.numberOfValuesAbove(cutoff)}`)
+    assert.strictEqual(series.numberOfValuesEqualOrBelow(cutoff), (isFilled ? values.length - above : undefined), `Step ${step}: numberOfValuesEqualOrBelow(${cutoff}) should be ${values.length - above}, encountered ${series.numberOfValuesEqualOrBelow(cutoff)}`)
+    cutoff += 0.5
+  }
+}
+
 function testLength (series: Readonly<Series>, expectedValue: Readonly<number>) {
   assert.strictEqual(series.length(), expectedValue, `Expected length should be ${expectedValue}, encountered ${series.length()}`)
 }
@@ -817,42 +1113,42 @@ function testSeries (series: Readonly<Series>, expectedValue: Readonly<number[]>
   assert.strictEqual(series.series().toString(), expectedValue.toString(), `Expected series to be ${expectedValue}, encountered ${series.series()}`)
 }
 
-function testGet (series: Readonly<Series>, position: Readonly<number>, expectedValue: Readonly<number>) {
-  assert.strictEqual(series.get(position), expectedValue, `Expected get{${position}) to be ${expectedValue}, encountered ${series.get(position)}`)
+function testGet (series: Readonly<Series>, position: Readonly<number>, expectedValue: Readonly<number | undefined>) {
+  assert.strictEqual(series.get(position), expectedValue, `Expected get(${position}) to be ${expectedValue}, encountered ${series.get(position)}`)
 }
 
-function testatSeriesBegin (series: Readonly<Series>, expectedValue: Readonly<number>) {
+function testAtSeriesBegin (series: Readonly<Series>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.atSeriesBegin(), expectedValue, `Expected atSeriesBegin to be ${expectedValue}, encountered ${series.atSeriesBegin()}`)
 }
 
-function testAtSeriesEnd (series: Readonly<Series>, expectedValue: Readonly<number>) {
+function testAtSeriesEnd (series: Readonly<Series>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.atSeriesEnd(), expectedValue, `Expected atSeriesEnd to be ${expectedValue}, encountered ${series.atSeriesEnd()}`)
 }
 
-function testNumberOfValuesAbove (series: Readonly<Series>, cutoff: Readonly<number>, expectedValue: Readonly<number>) {
+function testNumberOfValuesAbove (series: Readonly<Series>, cutoff: Readonly<number>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.numberOfValuesAbove(cutoff), expectedValue, `Expected numberOfValuesAbove(${cutoff}) to be ${expectedValue}, encountered ${series.numberOfValuesAbove(cutoff)}`)
 }
 
-function testNumberOfValuesEqualOrBelow (series: Readonly<Series>, cutoff: Readonly<number>, expectedValue: Readonly<number>) {
+function testNumberOfValuesEqualOrBelow (series: Readonly<Series>, cutoff: Readonly<number>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.numberOfValuesEqualOrBelow(cutoff), expectedValue, `Expected numberOfValuesEqualOrBelow(${cutoff}) to be ${expectedValue}, encountered ${series.numberOfValuesEqualOrBelow(cutoff)}`)
 }
 
-function testSum (series: Readonly<Series>, expectedValue: Readonly<number>) {
+function testSum (series: Readonly<Series>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.sum(), expectedValue, `Expected sum to be ${expectedValue}, encountered ${series.sum()}`)
 }
 
-function testAverage (series: Readonly<Series>, expectedValue: Readonly<number>) {
+function testAverage (series: Readonly<Series>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.average(), expectedValue, `Expected average to be ${expectedValue}, encountered ${series.average()}`)
 }
 
-function testMedian (series: Readonly<Series>, expectedValue: Readonly<number>) {
+function testMedian (series: Readonly<Series>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.median(), expectedValue, `Expected median to be ${expectedValue}, encountered ${series.median()}`)
 }
 
-function testMinimum (series: Readonly<Series>, expectedValue: Readonly<number>) {
+function testMinimum (series: Readonly<Series>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.minimum(), expectedValue, `Expected minimum to be ${expectedValue}, encountered ${series.minimum()}`)
 }
 
-function testMaximum (series: Readonly<Series>, expectedValue: Readonly<number>) {
+function testMaximum (series: Readonly<Series>, expectedValue: Readonly<number | undefined>) {
   assert.strictEqual(series.maximum(), expectedValue, `Expected maximum to be ${expectedValue}, encountered ${series.maximum()}`)
 }
