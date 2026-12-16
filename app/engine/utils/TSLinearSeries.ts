@@ -72,13 +72,14 @@ export function createTSLinearSeries (maxSeriesLength: Readonly<number> = 0): TS
   /**
    * @param {float} x - the x value of the datapoint
    * @param {float} y - the y value of the datapoint
-   * @param {float} w - the optional weight of the datapoint (optional, defaults to 1 for unweighted regression)
+   * @param {float} w - the optional weight of the datapoint (optional, defaults to 1 for unweighted regression, an invalid or negative weight counts as 0.01)
    * Invariant: BinarySearchTree A contains all calculated a's (as in the general formula y = a * x + b),
    * where the a's are labeled in the BinarySearchTree with their Xi when they BEGIN in the point (Xi, Yi)
    */
   function push (x: Readonly<number>, y: Readonly<number>, w: Readonly<number> = 1): void {
     if (x === undefined || isNaN(x) || y === undefined || isNaN(y)) { return }
-    if (w === undefined || isNaN(w)) { w = 0.01 }
+    // A negative weight has no meaning in a weighted regression, so it counts as an invalid weight
+    if (w === undefined || isNaN(w) || w < 0) { w = 0.01 }
 
     if (maxSeriesLength > 0 && X.length() >= maxSeriesLength) {
       // The maximum of the array has been reached, so when pushing the x,y the array gets shifted,
@@ -218,11 +219,22 @@ export function createTSLinearSeries (maxSeriesLength: Readonly<number> = 0): TS
       }
 
       // Calculated once per fit, as localGoodnessOfFit is called for many positions after each push. Scaling with the sum of the weights
-      // keeps the result independent of the overall level of the weights
-      if (sse > 0) {
-        _localScale = (weight.sum() * Math.log(_goodnessOfFit)) / sse
-      } else {
-        _localScale = 0
+      // keeps the result independent of the overall level of the weights. Unless it is held at 0.01, the goodness of fit is 1 - SSE / SST, and
+      // log1p keeps the precision of its logarithm close to a perfect fit, where the scale tends to -(sum of the weights) / SST. A perfect fit
+      // uses that limit, so a datapoint off the line (which can only have weight 0) still scores by its distance relative to the spread of y,
+      // as it does close to a perfect fit. When SST is 0 as well, the limit is -Infinity, and such a datapoint gets the minimum of 0.01
+      switch (true) {
+        case (sse > 0 && _goodnessOfFit > 0.01):
+          _localScale = (weight.sum() * Math.log1p(-sse / sst)) / sse
+          break
+        case (sse > 0):
+          _localScale = (weight.sum() * Math.log(_goodnessOfFit)) / sse
+          break
+        case (sst > 0):
+          _localScale = -weight.sum() / sst
+          break
+        default:
+          _localScale = -Infinity
       }
     }
     return _goodnessOfFit
@@ -243,6 +255,8 @@ export function createTSLinearSeries (maxSeriesLength: Readonly<number> = 0): TS
       if (posXVal !== undefined && posYVal !== undefined) {
         // The datapoint's own weight isn't applied to its error, as a datapoint with weight 0 would then score 1 whatever its distance to the line
         const squaredError: number = Math.pow((posYVal - projectX(posXVal)), 2)
+        // A datapoint on the line scores 1, also when the scale is -Infinity, where 0 * -Infinity would give NaN
+        if (squaredError === 0) { return 1 }
         // The exponential stays within (0, 1] and falls monotonically without clamping; like goodnessOfFit it stays at or above 0.01, so no point gets a zero weight downstream
         return Math.max(Math.exp(squaredError * (_localScale as number)), 0.01)
       }
