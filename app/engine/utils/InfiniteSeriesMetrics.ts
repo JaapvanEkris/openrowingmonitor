@@ -3,15 +3,15 @@
  * @copyright {@link https://github.com/JaapvanEkris/openrowingmonitor|OpenRowingMonitor}
  *
  * @file This creates an unlimited series (resetting it is a responsibility of the caller).
- * It allows for determining the Average, Median, Minimum and Maximum
+ * It allows for determining the Length, Sum, Average, Minimum and Maximum
  */
 
 // ---------------------------------------------------------------------------
 // Public interface
 // ---------------------------------------------------------------------------
 
-export interface InfiniteSeries {
-  push(value: Readonly<number>): void
+export interface InfiniteSeriesMetrics {
+  push(value: Readonly<number | undefined>): void
   length(): number
   sum(): number | undefined
   average(): number | undefined
@@ -36,8 +36,9 @@ export function createInfiniteSeriesMetrics (): InfiniteSeriesMetrics {
   /**
    * @param {float} value - value to be added to the series
    */
-  function push (value: Readonly<number>): void {
-    if (value === undefined || isNaN(value)) { return }
+  function push (value: Readonly<number | undefined>): void {
+    // A single infinite value would make the sum and average infinite, or NaN, until the next reset
+    if (value === undefined || !Number.isFinite(value)) { return }
 
     seriesSum += value
     seriesCount++
