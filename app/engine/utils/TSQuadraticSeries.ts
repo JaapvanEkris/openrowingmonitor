@@ -60,7 +60,7 @@ export interface TSQuadraticSeries {
 
 /**
  * @param {integer} maxSeriesLength - the maximum length of the quadratic series, 0 for unlimited
- *  _B, _C, _sst, _goodnessOfFit use null as a "needs recalculation" sentinel
+ *  _B, _C, _goodnessOfFit, _localScale use null as a "needs recalculation" sentinel
  * so that calculateB/C/goodnessOfFit are lazy and skipped when already fresh.
  */
 export function createTSQuadraticSeries (maxSeriesLength: Readonly<number> = 0): TSQuadraticSeries {
@@ -73,19 +73,21 @@ export function createTSQuadraticSeries (maxSeriesLength: Readonly<number> = 0):
   let _A: number = 0
   let _B: number | null = 0
   let _C: number | null = 0
-  let _sst: number | null = 0
   let _goodnessOfFit: number | null = 0
+  let _localScale: number | null = 0
 
   /**
    * @param {float} x - the x value of the datapoint
    * @param {float} y - the y value of the datapoint
-   * @param {float} w - the optional weight of the datapoint (defaults to 1)
+   * @param {float} w - the optional weight of the datapoint (default = 1, an invalid or negative weight counts as 0.01)
    * Invariant: BinarySearchTree A contains all calculated a's (as in the general formula y = a * x^2 + b * x + c),
    * where the a's are labeled in the BinarySearchTree with their Xi when they BEGIN in the point (Xi, Yi)
    */
   /* eslint-disable max-statements -- A lot of variables have to be set */
   function push (x: Readonly<number>, y: Readonly<number>, w: Readonly<number> = 1): void {
-    if (x === undefined || isNaN(x) || y === undefined || isNaN(y) || w === undefined || isNaN(w)) { return }
+    if (x === undefined || isNaN(x) || y === undefined || isNaN(y)) { return }
+    // A negative weight has no meaning in a weighted regression, so it counts as an invalid weight
+    if (w === undefined || isNaN(w) || w < 0) { w = 0.01 }
 
     if (maxSeriesLength > 0 && X.length() >= maxSeriesLength) {
       // The maximum of the array has been reached, so when pushing the new datapoint (x,y), the array will get shifted,
@@ -100,8 +102,8 @@ export function createTSQuadraticSeries (maxSeriesLength: Readonly<number> = 0):
     _A = 0
     _B = 0
     _C = 0
-    _sst = 0
     _goodnessOfFit = 0
+    _localScale = 0
 
     if (X.length() >= 3) {
       // There are now at least three datapoints in the X and Y arrays, so let's calculate the A portion belonging for the new datapoint via Quadratic Theil-Sen regression
@@ -127,21 +129,23 @@ export function createTSQuadraticSeries (maxSeriesLength: Readonly<number> = 0):
       linearResidu.reset()
       _B = null
       _C = null
-      _sst = null
       _goodnessOfFit = null
+      _localScale = null
     }
   }
   /* eslint-enable max-statements */
 
   /**
    * @param {integer} position - the position in the flank of the requested value (default = 0)
-   * @returns {float} the first derivative of the quadratic function y = a x^2 + b x + c
+   * @returns {float} the first derivative of the quadratic function y = a x^2 + b x + c, undefined for a position that doesn't exist
    */
   function firstDerivativeAtPosition (position: Readonly<number> = 0): number | undefined {
-    if (X.length() >= 3 && position < X.length() && A.reliableWeighted()) {
+    // X.get returns undefined for every position that doesn't exist: negative, beyond the end of the series or not a whole number
+    const positionX: number | undefined = X.get(position)
+    if (X.length() >= 3 && positionX !== undefined && A.reliableWeighted()) {
       calculateB()
       if (linearResidu.reliable()) {
-        return ((_A * 2 * X.get(position)) + _B)
+        return ((_A * 2 * positionX) + _B)
       } else {
         return undefined
       }
@@ -152,10 +156,11 @@ export function createTSQuadraticSeries (maxSeriesLength: Readonly<number> = 0):
 
   /**
    * @param {integer} position - the position in the flank of the requested value (default = 0)
-   * @returns {float} the second derivative of the quadratic function y = a x^2 + b x + c
+   * @returns {float} the second derivative of the quadratic function y = a x^2 + b x + c, undefined for a position that doesn't exist
    */
   function secondDerivativeAtPosition (position: Readonly<number> = 0): number | undefined {
-    if (X.length() >= 3 && position < X.length() && A.reliableWeighted()) {
+    // The second derivative is the same at every position, but like the other functions it only answers for a position that exists
+    if (X.length() >= 3 && X.get(position) !== undefined && A.reliableWeighted()) {
       return (_A * 2)
     } else {
       return undefined
@@ -255,15 +260,18 @@ export function createTSQuadraticSeries (maxSeriesLength: Readonly<number> = 0):
     if (X.length() < 3 || !A.reliableWeighted()) { return undefined }
     let i: number = 0
     let sse: number = 0
+    let sst: number = 0
     if (_goodnessOfFit === null) {
       calculateB()
       calculateC()
-      _sst = 0
+      // Without a fit of the linear residu there is no curve to compare the datapoints with. Otherwise SSE and SST would both stay 0, which
+      // would report a perfect fit
+      if (!linearResidu.reliable()) { return undefined }
       const weightedAverageY: number = WY.sum() / weight.sum()
 
-      while (i < X.length() && linearResidu.reliable()) {
+      while (i < X.length()) {
         sse += weight.get(i) * Math.pow(Y.get(i) - projectX(X.get(i)), 2)
-        _sst += weight.get(i) * Math.pow(Y.get(i) - weightedAverageY, 2)
+        sst += weight.get(i) * Math.pow(Y.get(i) - weightedAverageY, 2)
         i++
       }
 
@@ -271,16 +279,36 @@ export function createTSQuadraticSeries (maxSeriesLength: Readonly<number> = 0):
         case (sse === 0):
           _goodnessOfFit = 1
           break
-        case (sse > _sst):
+        case (sse > sst):
           // This is a pretty bad fit as the error is bigger than just using the line for the average y as intercept
           _goodnessOfFit = 0.01
           break
-        case (_sst !== 0):
-          _goodnessOfFit = 1 - (sse / _sst)
+        case (sst !== 0):
+          // The minimum of 0.01 also applies just below SSE = SST, so a worse fit never scores higher
+          _goodnessOfFit = Math.max(1 - (sse / sst), 0.01)
           break
         default:
-          // When _SST = 0, R2 isn't defined
+          // When SST = 0, R2 isn't defined
           _goodnessOfFit = 0.01
+      }
+
+      // Calculated once per fit, as localGoodnessOfFit is called for many positions after each push. Scaling with the sum of the weights
+      // keeps the result independent of the overall level of the weights. Unless it is held at 0.01, the goodness of fit is 1 - SSE / SST, and
+      // log1p keeps the precision of its logarithm close to a perfect fit, where the scale tends to -(sum of the weights) / SST. A perfect fit
+      // uses that limit, so a datapoint off the curve (which can only have weight 0) still scores by its distance relative to the spread of y,
+      // as it does close to a perfect fit. When SST is 0 as well, the limit is -Infinity, and such a datapoint gets the minimum of 0.01
+      switch (true) {
+        case (sse > 0 && _goodnessOfFit > 0.01):
+          _localScale = (weight.sum() * Math.log1p(-sse / sst)) / sse
+          break
+        case (sse > 0):
+          _localScale = (weight.sum() * Math.log(_goodnessOfFit)) / sse
+          break
+        case (sst > 0):
+          _localScale = -weight.sum() / sst
+          break
+        default:
+          _localScale = -Infinity
       }
     }
     return _goodnessOfFit
@@ -288,33 +316,24 @@ export function createTSQuadraticSeries (maxSeriesLength: Readonly<number> = 0):
 
   /**
    * @param {integer} position - the position whose local goodness of fit is requested
-   * @returns {float} the local R^2 as a local goodness of fit indicator
+   * @returns {float} the local goodness of fit, between 0.01 and 1, whose geometric mean over the series, weighted with the datapoint weights, equals
+   * the goodnessOfFit; undefined for a position that doesn't exist
    */
   function localGoodnessOfFit (position: Readonly<number>): number | undefined {
-    if (_sst === null) {
-      // Force the recalculation of the _sst if not yet calculated
+    if (_localScale === null) {
+      // Force the recalculation of the _localScale
       goodnessOfFit()
     }
-    if (X.length() >= 3 && position < X.length() && A.reliableWeighted() && linearResidu.reliable()) {
-      // Weighted like the SSE and SST in goodnessOfFit, as an unweighted error makes the result depend on the overall level of the weights
-      const weightedSquaredError: number = weight.get(position) * Math.pow((Y.get(position) - projectX(X.get(position))), 2)
-      /* eslint-disable no-unreachable -- rather be systematic and add a break in all case statements */
-      switch (true) {
-        case (weightedSquaredError === 0):
-          return 1
-          break
-        case (weightedSquaredError > (_sst as number)):
-          // This is a pretty bad fit as the error is bigger than just using the line for the average y as intercept
-          return 0.01
-          break
-        case ((_sst as number) !== 0):
-          return Math.min(Math.max(1 - ((weightedSquaredError * X.length()) / (_sst as number)), 0), 1)
-          break
-        default:
-          // When _SST = 0, localGoodnessOfFit isn't defined
-          return 0.01
-      }
-      /* eslint-enable no-unreachable */
+    // X.get and Y.get return undefined for every position that doesn't exist: negative, beyond the end of the series or not a whole number
+    const positionX: number | undefined = X.get(position)
+    const positionY: number | undefined = Y.get(position)
+    if (X.length() >= 3 && positionX !== undefined && positionY !== undefined && A.reliableWeighted() && linearResidu.reliable()) {
+      // The datapoint's own weight isn't applied to its error, as a datapoint with weight 0 would then score 1 whatever its distance to the curve
+      const squaredError: number = Math.pow((positionY - projectX(positionX)), 2)
+      // A datapoint on the curve scores 1, also when the scale is -Infinity, where 0 * -Infinity would give NaN
+      if (squaredError === 0) { return 1 }
+      // The exponential stays within (0, 1] and falls monotonically without clamping; like goodnessOfFit it stays at or above 0.01, so no point gets a zero weight downstream
+      return Math.max(Math.exp(squaredError * (_localScale as number)), 0.01)
     } else {
       return undefined
     }
@@ -432,6 +451,7 @@ export function createTSQuadraticSeries (maxSeriesLength: Readonly<number> = 0):
       _B = 0
       _C = 0
       _goodnessOfFit = 0
+      _localScale = 0
     }
   }
 
