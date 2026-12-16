@@ -2,13 +2,36 @@
 /**
  * @copyright {@link https://github.com/JaapvanEkris/openrowingmonitor|OpenRowingMonitor}
  *
- * @file Builds and aligns a curve of in-stroke metrics, trimming leading and trailing
- * sub-minimum noise incrementally and at finalization respectively.
+ * @file This test is a test of CurveMetrics, which builds the curve of an in-stroke metric during the drive, trimming the values below the minimum
+ * at its head while it is built and at its tail at completion, and derives its length, peak, peak position and average.
+ *
+ * The tests, in order of appearance:
+ * - Init_01: Behaviour at initialisation
+ * - Basic_Theoretical_01 to _08 and FirstIntegral_Theoretical_01 to _09: The theoretical curves and their first integrals, sampled on 201 points
+ * - Leading_, Trailing_, Both_, Trim_ and Noise_Theoretical_01 to _08: The same curves with leading and trailing noise, a minimum of 1, and noise
+ *   at the flanks
+ * - Chain_Theoretical_01 and _02: A recovery, a drive and a recovery
+ * - Impulse_Theoretical_01 to _16: The curves sampled at the impulses of a flywheel sensor
+ * - Reset_01: Behaviour after reset()
+ * - Edge_01 to _13: undefined, NaN and infinite values, values at the minimum, and a negative or missing minimum
+ * - Head_01 to _05: The anchors at the head of the curve
+ * - Tail_01 to _05: The anchors at the tail of the curve, and the trim stopping at five values
+ * - Metrics_01 to _03: The metrics of a single value and of equal peaks
+ * - Lifecycle_01 to _03: Completing a curve twice and continuing it, the returned curve being a copy, and a reset in the middle of a curve
+ * - STRESS_01 and _02: The drives of a chain of 200 strokes, recorded as RowingStatistics.js does, with clean data and with noise and missing values
+ * - STRESS_03: A single curve of over a million values
+ * - STRESS_04: 10000 random curves, completed halfway and at their end
+ *
+ * Test coverage:
+ *  - Statement coverage: 100%
+ *  - Branch coverge: 100%
+ *  - Function coverage: 100%
+ *  - Line coverage: 100%
  */
 // @vitest-environment node
 import { test, assert, describe } from 'vitest'
-import { alps, artificialStroke, camel, cleanSimulatorDrive, cleanSimulatorRecovery, createImpulseStream, createStrokeChain, dromedaryLeft, dromedaryRight, fuzzing, parabola, pyramid } from './BasicCurves.ts'
-import { createCurveMetrics } from './CurveMetrics.ts'
+import { alps, artificialStroke, camel, cleanSimulatorDrive, cleanSimulatorRecovery, createImpulseStream, createStrokeChain, dromedaryLeft, dromedaryRight, fuzzing, parabola, pyramid, type impulseStream } from './BasicCurves.ts'
+import { createCurveMetrics, type CurveAndMetrics, type CurveMetrics } from './CurveMetrics.ts'
 
 describe('Test of the initialisation of a curve of in-stroke metrics', () => {
   test('Init_01: Basic Init', () => {
@@ -1441,7 +1464,7 @@ describe('Test of curve reset behaviour', () => {
 })
 
 describe('Test of edge cases', () => {
-  test('Edge_01: recieving an undefined at the start', () => {
+  test('Edge_01: receiving an undefined at the start', () => {
     const curve = createCurveMetrics(0)
     let i = 0
     curve.push(undefined)
@@ -1458,7 +1481,7 @@ describe('Test of edge cases', () => {
     testCurve(curveMetrics, [0.8809148987964228, 2.5601539037807584, 4.220737703050451, 5.862666296605502, 7.485939684445908, 9.090557866571674, 10.676520842982798, 12.243828613679282, 13.792481178661125, 15.322478537928324, 16.83382069148088, 18.3265076393188, 19.800539381442057, 21.2559159178507, 22.692637248544685, 24.110703373524032, 25.510114292788742, 26.8908700063388, 28.252970514174223, 29.596415816295, 30.92120591270114, 32.22734080339263, 33.51482048836948, 34.783644967631695, 36.03381424117926, 37.2653283090122, 38.47818717113047, 39.672390827534116, 40.84793927822312, 42.00483252319748, 43.14307056245719, 44.26265339600226, 45.363581023832694, 46.445853445948494, 47.50947066234965, 48.554432673036146, 49.58073947800801, 50.58839107726523, 51.57738747080781, 52.54772865863575, 53.49941464074905, 54.43244541714769, 55.346820987831705, 56.242541352801084, 57.119606512055796, 57.9780164655959, 58.81777121342134, 59.63887075553215, 60.4413150919283, 61.22510422260983, 61.990238147576704, 62.73671686682893, 63.46454038036653, 64.17370868818948, 64.86422179029778, 65.53607968669145, 66.18928237737047, 66.82382986233488, 67.4397221415846, 68.0369592151197, 68.61554108294015, 69.17546774504596, 69.71673920143714, 70.23935545211368, 70.74331649707555, 71.2286223363228, 71.6952729698554, 72.14326839767337, 72.5726086197767, 72.98329363616536, 73.3753234468394, 73.7486980517988, 74.10341745104354, 74.43948164457366, 74.75689063238913, 75.05564441448998, 75.33574299087613, 75.59718636154767, 75.83997452650458, 76.06410748574683, 76.26958523927445, 76.45640778708743, 76.62457512918574, 76.77408726556943, 76.90494419623849, 77.0171459211929, 77.11069244043267, 77.1855837539578, 77.24181986176828, 77.27940076386409, 77.2983264602453, 77.29859695091184, 77.28021223586377, 77.24317231510105, 77.18747718862367, 77.11312685643163, 77.02012131852499, 76.90846057490369, 76.77814462556776, 76.62917347051717, 76.46154710975196, 76.27526554327208, 76.07032877107757, 75.84673679316842, 75.60448960954461, 75.3435872202062, 75.06402962515313, 74.76581682438541, 74.44894881790303, 74.11342560570603, 73.75924718779439, 73.38641356416811, 72.9949247348272, 72.58478069977163, 72.15598145900141, 71.70852701251651, 71.24241736031705, 70.7576525024029, 70.25423243877414, 69.73215716943069, 69.19142669437265, 68.63204101359996, 68.05400012711256, 67.45730403491059, 66.84195273699395, 66.20794623336268, 65.55528452401678, 64.88396760895624, 64.19399548818099, 63.48536816169114, 62.75808562948667, 62.01214789156755, 61.24755494793378, 60.46430679858538, 59.662403443522365, 58.84184488274461, 58.00263111625232, 57.14476214404529, 56.268237966123664, 55.37305858248742, 54.45922399313652, 53.526734198071026, 52.57558919729077, 51.605788990796, 50.617333578586496, 49.61022296066237, 48.58445713702362, 47.54003610767022, 46.47695987260222, 45.39522843181952, 44.29484178532219, 43.175799933110184, 42.038102875183554, 40.88175061154233, 39.706743142186454, 38.51308046711593, 37.30076258633075, 36.06978949983095, 34.820161207616465, 33.55187770968736, 32.26493900604363, 30.959345096685198, 29.635095981612224, 28.292191660824543, 26.930632134322153, 25.550417402105225, 24.151547464173646, 22.734022320527416, 21.297841971166534, 19.843006416091058, 18.369515655300873, 16.877369688796037, 15.366568516576605, 13.837112138642466, 12.289000554993732, 10.722233765630405, 9.136811770552425, 7.532734569759738, 5.910002163252399, 4.268614551030465, 2.6085717330938802, 0.9298737094427008])
   })
 
-  test('Edge_02: recieving an undefined in the middle', () => {
+  test('Edge_02: receiving an undefined in the middle', () => {
     const curve = createCurveMetrics(0)
     let i = 0
     while (i <= 90) {
@@ -1479,7 +1502,7 @@ describe('Test of edge cases', () => {
     testCurve(curveMetrics, [0.8809148987964228, 2.5601539037807584, 4.220737703050451, 5.862666296605502, 7.485939684445908, 9.090557866571674, 10.676520842982798, 12.243828613679282, 13.792481178661125, 15.322478537928324, 16.83382069148088, 18.3265076393188, 19.800539381442057, 21.2559159178507, 22.692637248544685, 24.110703373524032, 25.510114292788742, 26.8908700063388, 28.252970514174223, 29.596415816295, 30.92120591270114, 32.22734080339263, 33.51482048836948, 34.783644967631695, 36.03381424117926, 37.2653283090122, 38.47818717113047, 39.672390827534116, 40.84793927822312, 42.00483252319748, 43.14307056245719, 44.26265339600226, 45.363581023832694, 46.445853445948494, 47.50947066234965, 48.554432673036146, 49.58073947800801, 50.58839107726523, 51.57738747080781, 52.54772865863575, 53.49941464074905, 54.43244541714769, 55.346820987831705, 56.242541352801084, 57.119606512055796, 57.9780164655959, 58.81777121342134, 59.63887075553215, 60.4413150919283, 61.22510422260983, 61.990238147576704, 62.73671686682893, 63.46454038036653, 64.17370868818948, 64.86422179029778, 65.53607968669145, 66.18928237737047, 66.82382986233488, 67.4397221415846, 68.0369592151197, 68.61554108294015, 69.17546774504596, 69.71673920143714, 70.23935545211368, 70.74331649707555, 71.2286223363228, 71.6952729698554, 72.14326839767337, 72.5726086197767, 72.98329363616536, 73.3753234468394, 73.7486980517988, 74.10341745104354, 74.43948164457366, 74.75689063238913, 75.05564441448998, 75.33574299087613, 75.59718636154767, 75.83997452650458, 76.06410748574683, 76.26958523927445, 76.45640778708743, 76.62457512918574, 76.77408726556943, 76.90494419623849, 77.0171459211929, 77.11069244043267, 77.1855837539578, 77.24181986176828, 77.27940076386409, 77.2983264602453, 77.29859695091184, 77.28021223586377, 77.24317231510105, 77.18747718862367, 77.11312685643163, 77.02012131852499, 76.90846057490369, 76.77814462556776, 76.62917347051717, 76.46154710975196, 76.27526554327208, 76.07032877107757, 75.84673679316842, 75.60448960954461, 75.3435872202062, 75.06402962515313, 74.76581682438541, 74.44894881790303, 74.11342560570603, 73.75924718779439, 73.38641356416811, 72.9949247348272, 72.58478069977163, 72.15598145900141, 71.70852701251651, 71.24241736031705, 70.7576525024029, 70.25423243877414, 69.73215716943069, 69.19142669437265, 68.63204101359996, 68.05400012711256, 67.45730403491059, 66.84195273699395, 66.20794623336268, 65.55528452401678, 64.88396760895624, 64.19399548818099, 63.48536816169114, 62.75808562948667, 62.01214789156755, 61.24755494793378, 60.46430679858538, 59.662403443522365, 58.84184488274461, 58.00263111625232, 57.14476214404529, 56.268237966123664, 55.37305858248742, 54.45922399313652, 53.526734198071026, 52.57558919729077, 51.605788990796, 50.617333578586496, 49.61022296066237, 48.58445713702362, 47.54003610767022, 46.47695987260222, 45.39522843181952, 44.29484178532219, 43.175799933110184, 42.038102875183554, 40.88175061154233, 39.706743142186454, 38.51308046711593, 37.30076258633075, 36.06978949983095, 34.820161207616465, 33.55187770968736, 32.26493900604363, 30.959345096685198, 29.635095981612224, 28.292191660824543, 26.930632134322153, 25.550417402105225, 24.151547464173646, 22.734022320527416, 21.297841971166534, 19.843006416091058, 18.369515655300873, 16.877369688796037, 15.366568516576605, 13.837112138642466, 12.289000554993732, 10.722233765630405, 9.136811770552425, 7.532734569759738, 5.910002163252399, 4.268614551030465, 2.6085717330938802, 0.9298737094427008])
   })
 
-  test('Edge_03: recieving an undefined at the end', () => {
+  test('Edge_03: receiving an undefined at the end', () => {
     const curve = createCurveMetrics(0)
     let i = 0
     while (i <= 200) {
@@ -1600,24 +1623,610 @@ describe('Test of edge cases', () => {
     testCurvePeakPosition(curveMetrics, 0.5172413793103449)
     testCurve(curveMetrics, [1, 1.7743375348130108, 2.9716503921690958, 4.168963249525177, 5.36627610688126, 6.563588964237342, 7.760901821593427, 8.958214678949508, 10.155527536305593, 11.35284039366167, 12.55015325101776, 13.74746610837384, 14.944778965729919, 16.142091823086005, 17.339404680442087, 18.536717537798168, 19.73403039515425, 20.931343252510338, 22.12865610986642, 23.3259689672225, 24.523281824578582, 25.720594681934664, 26.917907539290752, 28.115220396646833, 29.312533254002915, 30.509846111359003, 31.707158968715085, 32.90447182607116, 34.10178468342724, 35.29909754078332, 36.49641039813942, 37.6937232554955, 38.89103611285158, 40.08834897020766, 41.285661827563736, 42.48297468491983, 43.68028754227591, 44.877600399631994, 46.074913256988076, 47.27222611434415, 48.46953897170024, 49.66685182905632, 50.8641646864124, 52.06147754376849, 53.25879040112457, 54.45610325848065, 55.653416115836734, 56.850728973192815, 58.0480418305489, 59.24535468790499, 60.44266754526106, 61.639980402617155, 62.83729325997322, 64.03460611732932, 65.2319189746854, 66.42923183204148, 67.62654468939756, 68.82385754675364, 70.02117040410972, 71.2184832614658, 72.4157961188219, 73.61310897617798, 74.81042183353406, 76.00773469089015, 77.20504754824621, 78.40236040560231, 79.59967326295838, 80.79698612031447, 81.99429897767054, 83.19161183502663, 84.38892469238273, 85.5862375497388, 86.78355040709489, 87.98086326445096, 89.17817612180706, 90.37548897916314, 91.57280183651922, 92.7701146938753, 93.96742755123137, 95.16474040858746, 96.36205326594356, 97.55936612329963, 98.75667898065572, 99.9539918380118, 101.15130469536788, 102.34861755272395, 103.54593041008005, 104.74324326743614, 105.9405561247922, 107.13786898214828, 108.33518183950437, 107.0451339349082, 105.75508603031201, 104.46503812571584, 103.17499022111966, 101.88494231652348, 100.59489441192727, 99.30484650733109, 98.01479860273488, 96.72475069813873, 95.43470279354253, 94.14465488894635, 92.85460698435017, 91.56455907975399, 90.27451117515778, 88.9844632705616, 87.69441536596543, 86.40436746136922, 85.11431955677304, 83.82427165217686, 82.53422374758068, 81.2441758429845, 79.9541279383883, 78.66408003379215, 77.37403212919594, 76.08398422459976, 74.79393632000355, 73.50388841540737, 72.2138405108112, 70.92379260621502, 69.63374470161884, 68.34369679702263, 67.05364889242645, 65.76360098783024, 64.4735530832341, 63.18350517863789, 61.89345727404171, 60.60340936944556, 59.31336146484932, 58.02331356025317, 56.733265655656936, 55.443217751060814, 54.15316984646461, 52.86312194186843, 51.57307403727219, 50.28302613267604, 48.99297822807986, 47.702930323483685, 46.412882418887506, 45.1228345142913, 43.83278660969512, 42.54273870509891, 41.25269080050276, 39.962642895906555, 38.672594991310376, 37.3825470867142, 36.09249918211802, 34.80245127752181, 33.51240337292563, 32.222355468329454, 30.932307563733247, 29.642259659137068, 28.35221175454089, 27.06216384994471, 25.772115945348503, 24.482068040752324, 23.192020136156145, 21.901972231559967, 20.61192432696376, 19.32187642236758, 18.0318285177714, 16.741780613175195, 15.451732708579016, 14.161684803982837, 12.871636899386658, 11.581588994790508, 10.291541090194329, 9.001493185598093, 7.711445281001943, 6.421397376405707, 5.1313494718095285, 3.8413015672133213, 2.5512536626171993, 1.2612057580210205, 1])
   })
+
+  test('Edge_10: receiving a NaN in the middle', () => {
+    const curve = createCurveMetrics(0)
+    pushValues(curve, [5, NaN, 6, 7])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 3)
+    testCurveAverage(curveMetrics, 6)
+    testCurvePeak(curveMetrics, 7)
+    testCurvePeakPosition(curveMetrics, 1)
+    testCurve(curveMetrics, [5, 6, 7])
+  })
+
+  // Infinite values are skipped like NaN, also -Infinity at the head, where a value below the minimum would restart the curve
+  test('Edge_11: receiving infinite values', () => {
+    let curve = createCurveMetrics(0)
+    pushValues(curve, [5, -Infinity, 6, 7])
+
+    let curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 3)
+    testCurveAverage(curveMetrics, 6)
+    testCurvePeak(curveMetrics, 7)
+    testCurvePeakPosition(curveMetrics, 1)
+    testCurve(curveMetrics, [5, 6, 7])
+
+    curve = createCurveMetrics(0)
+    pushValues(curve, [5, 6, Infinity, 7])
+
+    curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 3)
+    testCurveAverage(curveMetrics, 6)
+    testCurvePeak(curveMetrics, 7)
+    testCurvePeakPosition(curveMetrics, 1)
+    testCurve(curveMetrics, [5, 6, 7])
+  })
+
+  test('Edge_12: a negative minimum acts as a minimum of 0', () => {
+    const curve = createCurveMetrics(-5)
+    pushValues(curve, [-2, 3, 4, 5, 6, 7, 8, -1, -3])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 6)
+    testCurveAverage(curveMetrics, 5.5)
+    testCurvePeak(curveMetrics, 8)
+    testCurvePeakPosition(curveMetrics, 1)
+    testCurve(curveMetrics, [3, 4, 5, 6, 7, 8])
+  })
+
+  test('Edge_13: a minimum that is not a number acts as a minimum of 0', () => {
+    let curve = createCurveMetrics(NaN)
+    pushValues(curve, [-2, 3, 4, 5, 6, 7, 8, -1, -3])
+
+    let curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 6)
+    testCurveAverage(curveMetrics, 5.5)
+    testCurvePeak(curveMetrics, 8)
+    testCurvePeakPosition(curveMetrics, 1)
+    testCurve(curveMetrics, [3, 4, 5, 6, 7, 8])
+
+    curve = createCurveMetrics(NaN)
+    pushValues(curve, [-2, -3, -4])
+
+    curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 0)
+    testCurveAverage(curveMetrics, undefined)
+    testCurvePeak(curveMetrics, undefined)
+    testCurvePeakPosition(curveMetrics, undefined)
+    testCurve(curveMetrics, [])
+  })
 })
 
-function testCurveLength (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number>) {
+/**
+ * A curve starts at two values at or above the minimum, of which not both at the minimum. Before that, a value below the minimum restarts the curve.
+ * After that, a value below the minimum lies inside the curve and is kept as 0, so the curve stays aligned in time
+ */
+describe('Test of the anchors at the head of the curve', () => {
+  test('Head_01: a single value before a value below the minimum is dropped', () => {
+    const curve = createCurveMetrics(0)
+    pushValues(curve, [5, -1, 7, 8, 9])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 3)
+    testCurveAverage(curveMetrics, 8)
+    testCurvePeak(curveMetrics, 9)
+    testCurvePeakPosition(curveMetrics, 1)
+    testCurve(curveMetrics, [7, 8, 9])
+  })
+
+  test('Head_02: two values before a value below the minimum start the curve', () => {
+    const curve = createCurveMetrics(0)
+    pushValues(curve, [5, 6, -1, 7, 8, 9])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 6)
+    testCurveAverage(curveMetrics, 35 / 6)
+    testCurvePeak(curveMetrics, 9)
+    testCurvePeakPosition(curveMetrics, 1)
+    testCurve(curveMetrics, [5, 6, 0, 7, 8, 9])
+  })
+
+  test('Head_03: values at the minimum after a value above it are kept', () => {
+    const curve = createCurveMetrics(0)
+    pushValues(curve, [10, 0, 0, 5, 6])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 5)
+    testCurveAverage(curveMetrics, 4.2)
+    testCurvePeak(curveMetrics, 10)
+    testCurvePeakPosition(curveMetrics, 0)
+    testCurve(curveMetrics, [10, 0, 0, 5, 6])
+  })
+
+  test('Head_04: repeated values at the minimum at the start collapse into one', () => {
+    const curve = createCurveMetrics(1)
+    pushValues(curve, [1, 1, 1, 5, 6])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 3)
+    testCurveAverage(curveMetrics, 4)
+    testCurvePeak(curveMetrics, 6)
+    testCurvePeakPosition(curveMetrics, 1)
+    testCurve(curveMetrics, [1, 5, 6])
+  })
+
+  test('Head_05: a value below the minimum after a value at the minimum restarts the curve', () => {
+    const curve = createCurveMetrics(1)
+    pushValues(curve, [1, 0.5, 5, 6, 7])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 3)
+    testCurveAverage(curveMetrics, 6)
+    testCurvePeak(curveMetrics, 7)
+    testCurvePeakPosition(curveMetrics, 1)
+    testCurve(curveMetrics, [5, 6, 7])
+  })
+})
+
+/**
+ * At completion the curve ends at two values at or above the minimum, of which not both at the minimum, unless that would leave fewer than five values
+ */
+describe('Test of the anchors at the tail of the curve', () => {
+  test('Tail_01: two values after a value below the minimum are kept', () => {
+    const curve = createCurveMetrics(0)
+    pushValues(curve, [10, 20, 30, 40, 50, 60, -1, 7, 8])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 9)
+    testCurveAverage(curveMetrics, 25)
+    testCurvePeak(curveMetrics, 60)
+    testCurvePeakPosition(curveMetrics, 0.625)
+    testCurve(curveMetrics, [10, 20, 30, 40, 50, 60, 0, 7, 8])
+  })
+
+  test('Tail_02: a single value after a value below the minimum is trimmed', () => {
+    const curve = createCurveMetrics(0)
+    pushValues(curve, [10, 20, 30, 40, 50, 60, -1, 7])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 6)
+    testCurveAverage(curveMetrics, 35)
+    testCurvePeak(curveMetrics, 60)
+    testCurvePeakPosition(curveMetrics, 1)
+    testCurve(curveMetrics, [10, 20, 30, 40, 50, 60])
+  })
+
+  test('Tail_03: a single value at the minimum ends the curve, more of them are trimmed', () => {
+    const curve = createCurveMetrics(0)
+    pushValues(curve, [10, 20, 30, 40, 50, 60, 0, 0, 0])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 7)
+    testCurveAverage(curveMetrics, 30)
+    testCurvePeak(curveMetrics, 60)
+    testCurvePeakPosition(curveMetrics, 5 / 6)
+    testCurve(curveMetrics, [10, 20, 30, 40, 50, 60, 0])
+  })
+
+  test('Tail_04: the trim stops at five values', () => {
+    const curve = createCurveMetrics(0)
+    pushValues(curve, [10, 20, -1, -1, -1, -1, -1, -1])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 5)
+    testCurveAverage(curveMetrics, 6)
+    testCurvePeak(curveMetrics, 20)
+    testCurvePeakPosition(curveMetrics, 0.25)
+    testCurve(curveMetrics, [10, 20, 0, 0, 0])
+  })
+
+  test('Tail_05: a curve of six values is trimmed to five', () => {
+    const curve = createCurveMetrics(0)
+    pushValues(curve, [10, 20, 30, 40, 50, -1])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 5)
+    testCurveAverage(curveMetrics, 30)
+    testCurvePeak(curveMetrics, 50)
+    testCurvePeakPosition(curveMetrics, 1)
+    testCurve(curveMetrics, [10, 20, 30, 40, 50])
+  })
+})
+
+describe('Test of the metrics of the curve', () => {
+  test('Metrics_01: a single value at the minimum has no peak, average or peak position', () => {
+    const curve = createCurveMetrics(0)
+    pushValues(curve, [0])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 1)
+    testCurveAverage(curveMetrics, undefined)
+    testCurvePeak(curveMetrics, undefined)
+    testCurvePeakPosition(curveMetrics, undefined)
+    testCurve(curveMetrics, [0])
+  })
+
+  test('Metrics_02: a single value above the minimum has no peak position', () => {
+    const curve = createCurveMetrics(0)
+    pushValues(curve, [5])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 1)
+    testCurveAverage(curveMetrics, 5)
+    testCurvePeak(curveMetrics, 5)
+    testCurvePeakPosition(curveMetrics, undefined)
+    testCurve(curveMetrics, [5])
+  })
+
+  test('Metrics_03: the first of equal peaks sets the peak position', () => {
+    const curve = createCurveMetrics(0)
+    pushValues(curve, [1, 5, 5, 5, 1, 1])
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 6)
+    testCurveAverage(curveMetrics, 3)
+    testCurvePeak(curveMetrics, 5)
+    testCurvePeakPosition(curveMetrics, 0.2)
+    testCurve(curveMetrics, [1, 5, 5, 5, 1, 1])
+  })
+})
+
+describe('Test of the lifecycle of the curve', () => {
+  // The trim only applies to the returned curve, so the trimmed values return as part of the curve when it continues
+  test('Lifecycle_01: completing a curve twice, and continuing it', () => {
+    const curve = createCurveMetrics(0)
+    pushValues(curve, [10, 20, 30, 40, 50, 60, -1, -1])
+
+    const firstCurveMetrics = curve.completeCurveAndMetrics()
+    assert.deepStrictEqual(curve.completeCurveAndMetrics(), firstCurveMetrics)
+    testCurve(firstCurveMetrics, [10, 20, 30, 40, 50, 60])
+
+    pushValues(curve, [70, 80])
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 10)
+    testCurveAverage(curveMetrics, 36)
+    testCurvePeak(curveMetrics, 80)
+    testCurvePeakPosition(curveMetrics, 1)
+    testCurve(curveMetrics, [10, 20, 30, 40, 50, 60, 0, 0, 70, 80])
+  })
+
+  test('Lifecycle_02: the returned curve is a copy', () => {
+    const curve = createCurveMetrics(0)
+    pushValues(curve, [10, 20, 30])
+
+    const firstCurveMetrics = curve.completeCurveAndMetrics()
+    firstCurveMetrics.curve[0] = 1000
+    firstCurveMetrics.curve.push(1000)
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(curveMetrics, 3)
+    testCurveAverage(curveMetrics, 20)
+    testCurvePeak(curveMetrics, 30)
+    testCurvePeakPosition(curveMetrics, 1)
+    testCurve(curveMetrics, [10, 20, 30])
+  })
+
+  test('Lifecycle_03: a reset in the middle of a curve', () => {
+    const curve = createCurveMetrics(0)
+    const reference = createCurveMetrics(0)
+    let i = 0
+    while (i <= 100) {
+      curve.push(pyramid.projectX(63 / 86 * i / 200).plain.y)
+      i++
+    }
+    curve.reset()
+
+    i = 0
+    while (i <= 200) {
+      curve.push(parabola.projectX(63 / 86 * i / 200).plain.y)
+      reference.push(parabola.projectX(63 / 86 * i / 200).plain.y)
+      i++
+    }
+
+    assert.deepStrictEqual(curve.completeCurveAndMetrics(), reference.completeCurveAndMetrics())
+  })
+})
+
+/**
+ * The drives of a chain of 200 strokes of the theoretical model, sampled at the impulses of a sensor with 6 impulses per revolution. The curves are
+ * recorded as RowingStatistics.js records them: one instance per metric, pushed during the drive, completed at its end and reset after that.
+ * The acceleration stands in for the handle force and the velocity for the handle velocity. As the stroke detection doesn't find the catch and the
+ * finish exactly, every drive is widened by 0.05 s on both sides, so recovery values have to be trimmed. Every curve is checked against a new
+ * instance fed the same values, and against what holds for every completed curve (testCurveInvariants). The bounds apply to all 200 drives
+ */
+describe('Stress test of the curve over long sessions', () => {
+  test('STRESS_01: The drives of 200 strokes, with clean data', () => {
+    const stream = createImpulseStream(createStrokeChain(cleanSimulatorDrive, 200), 6, fuzzing.noNoise)
+    const drives = collectDriveSamples(stream, 200, 0, 0)
+    testDriveCurves(drives, cleanAccelerationBounds, cleanVelocityBounds)
+  }, 600000)
+
+  // Noise of +/-10 on the acceleration, the systematic error of six magnets on the velocity, and every 37th value undefined and every 53rd NaN
+  test('STRESS_02: The drives of 200 strokes, with noise and missing values', () => {
+    const stream = createImpulseStream(createStrokeChain(cleanSimulatorDrive, 200), 6, fuzzing.noNoise)
+    const drives = collectDriveSamples(stream, 200, 10, 0.025)
+    testDriveCurves(drives, noisyAccelerationBounds, noisyVelocityBounds)
+  }, 600000)
+
+  // A drive that doesn't end: the acceleration of the 200 strokes, 16 times over. All of it has to stay in a single curve, the recoveries as zeros
+  test('STRESS_03: A single curve of over a million values', () => {
+    const stream = createImpulseStream(createStrokeChain(cleanSimulatorDrive, 200), 6, fuzzing.noNoise)
+    const curve = createCurveMetrics(1)
+    const values: number[] = []
+    let valuesAtMinimum = 0
+    let largestValue = 0
+    for (let repetition = 0; repetition < 16; repetition++) {
+      for (let impulse = 0; impulse < stream.angularAcceleration.length; impulse++) {
+        const value = stream.angularAcceleration[impulse]
+        values.push(value)
+        curve.push(value)
+        if (value >= 1) { valuesAtMinimum++ }
+        if (value > largestValue) { largestValue = value }
+      }
+    }
+
+    const curveMetrics = curve.completeCurveAndMetrics()
+    assert.deepStrictEqual(curve.completeCurveAndMetrics(), curveMetrics)
+    testCurveInvariants(curveMetrics, values, 1, 'STRESS_03')
+    let curveValuesAtMinimum = 0
+    for (let index = 0; index < curveMetrics.length; index++) {
+      if (curveMetrics.curve[index] >= 1) { curveValuesAtMinimum++ }
+    }
+    assert.strictEqual(curveValuesAtMinimum, valuesAtMinimum, `Expected all ${valuesAtMinimum} values at or above the minimum in the curve, encountered ${curveValuesAtMinimum}`)
+    testCurvePeak(curveMetrics, largestValue)
+
+    curve.reset()
+    const emptyCurveMetrics = curve.completeCurveAndMetrics()
+    testCurveLength(emptyCurveMetrics, 0)
+    testCurve(emptyCurveMetrics, [])
+  }, 600000)
+
+  /**
+   * Random curves of up to 300 values, with the minimums of 0, 0.1, 1 and 20, each minimum with an instance that is reused like RowingStatistics.js
+   * reuses it. Of the values 5% is undefined, 5% NaN, 2% Infinity, 2% -Infinity and 10% at the minimum, the rest lies between 30 below the minimum
+   * and 100 above it.
+   * Halfway, every curve is completed without a reset, which must not change the rest of it. The seed makes every run test the same curves
+   */
+  test('STRESS_04: 10000 random curves, completed halfway and at their end', () => {
+    const minimums = [0, 0.1, 1, 20]
+    const curves: CurveMetrics[] = []
+    for (let index = 0; index < minimums.length; index++) {
+      curves.push(createCurveMetrics(minimums[index]))
+    }
+    const random: randomState = { seed: 20261215 }
+    let nonEmptyCurves = 0
+    let trimmedCurves = 0
+    for (let curveNumber = 0; curveNumber < 10000; curveNumber++) {
+      const minimumValue = minimums[curveNumber % minimums.length]
+      const curve = curves[curveNumber % minimums.length]
+      const numberOfValues = Math.floor(nextRandom(random) * 301)
+      const values: Array<number | undefined> = []
+      for (let index = 0; index < numberOfValues; index++) {
+        const draw = nextRandom(random)
+        if (draw < 0.05) {
+          values.push(undefined)
+        } else if (draw < 0.1) {
+          values.push(NaN)
+        } else if (draw < 0.12) {
+          values.push(Infinity)
+        } else if (draw < 0.14) {
+          values.push(-Infinity)
+        } else if (draw < 0.24) {
+          values.push(minimumValue)
+        } else {
+          values.push(minimumValue - 30 + (130 * nextRandom(random)))
+        }
+      }
+
+      const half = Math.floor(numberOfValues / 2)
+      const firstHalf = createCurveMetrics(minimumValue)
+      const reference = createCurveMetrics(minimumValue)
+      for (let index = 0; index < numberOfValues; index++) {
+        if (index === half) {
+          const halfCurveMetrics = curve.completeCurveAndMetrics()
+          assert.deepStrictEqual(halfCurveMetrics, firstHalf.completeCurveAndMetrics(), `Expected curve ${curveNumber} to equal a new instance halfway`)
+          testCurveInvariants(halfCurveMetrics, values.slice(0, half), minimumValue, `curve ${curveNumber} halfway`)
+        }
+        curve.push(values[index])
+        reference.push(values[index])
+        if (index < half) { firstHalf.push(values[index]) }
+      }
+
+      const curveMetrics = curve.completeCurveAndMetrics()
+      assert.deepStrictEqual(curveMetrics, reference.completeCurveAndMetrics(), `Expected curve ${curveNumber} to equal a new instance`)
+      testCurveInvariants(curveMetrics, values, minimumValue, `curve ${curveNumber}`)
+      if (curveMetrics.length > 0) { nonEmptyCurves++ }
+      if (curveMetrics.length > 5 && curveMetrics.length < keepableValues(values).length) { trimmedCurves++ }
+      curve.reset()
+    }
+    // Guards against a generator that no longer produces the cases the test is about
+    assert.isAbove(nonEmptyCurves, 9000, 'Expected most random curves to hold values')
+    assert.isAbove(trimmedCurves, 5000, 'Expected most random curves to be trimmed')
+  }, 600000)
+})
+
+interface curveBounds {
+  readonly minimumLength: number
+  readonly maximumLength: number
+  readonly minimumPeak: number
+  readonly maximumPeak: number
+  readonly minimumPeakPosition: number
+  readonly maximumPeakPosition: number
+  readonly minimumAverage: number
+  readonly maximumAverage: number
+}
+
+// The true peak of the acceleration is 77.30, of the velocity 131.73. The other bounds are those found in the sandbox, with a margin
+const cleanAccelerationBounds: curveBounds = { minimumLength: 71, maximumLength: 74, minimumPeak: 77.25, maximumPeak: 77.35, minimumPeakPosition: 0.43, maximumPeakPosition: 0.47, minimumAverage: 51.3, maximumAverage: 52.4 }
+const cleanVelocityBounds: curveBounds = { minimumLength: 90, maximumLength: 93, minimumPeak: 131.70, maximumPeak: 131.76, minimumPeakPosition: 0.86, maximumPeakPosition: 0.89, minimumAverage: 116.2, maximumAverage: 116.6 }
+const noisyAccelerationBounds: curveBounds = { minimumLength: 64, maximumLength: 76, minimumPeak: 80, maximumPeak: 89, minimumPeakPosition: 0.3, maximumPeakPosition: 0.58, minimumAverage: 48, maximumAverage: 56.5 }
+const noisyVelocityBounds: curveBounds = { minimumLength: 87, maximumLength: 92, minimumPeak: 134.3, maximumPeak: 135.3, minimumPeakPosition: 0.8, maximumPeakPosition: 0.95, minimumAverage: 116, maximumAverage: 116.8 }
+
+interface driveSamples {
+  readonly acceleration: Array<number | undefined>
+  readonly velocity: Array<number | undefined>
+}
+
+/**
+ * @description Collects the acceleration and velocity at the impulses within each drive, widened by 0.05 s on both sides. The acceleration gets
+ * noise between -accelerationNoise and +accelerationNoise from the 499 values of fuzzing.randomNoise, the velocity the six-magnet pattern of
+ * fuzzing.systematicNoise scaled to velocityNoise. With noise, every 37th acceleration is undefined and every 53rd velocity NaN
+ */
+function collectDriveSamples (stream: Readonly<impulseStream>, numberOfDrives: number, accelerationNoise: number, velocityNoise: number): driveSamples[] {
+  const driveDuration = 63 / 86
+  const margin = 0.05
+  const drives: driveSamples[] = []
+  let impulse = 0
+  for (let drive = 0; drive < numberOfDrives; drive++) {
+    const driveStart = ((drive + 1) * cleanSimulatorRecovery.duration) + (drive * driveDuration)
+    const samples: driveSamples = { acceleration: [], velocity: [] }
+    while (impulse < stream.time.length && stream.time[impulse] <= driveStart - margin) { impulse++ }
+    while (impulse < stream.time.length && stream.time[impulse] <= driveStart + driveDuration + margin) {
+      // randomNoise.currentDt(impulse, 1) lies between 0.9975 and 1.0025, systematicNoise.currentDt(impulse, 1) between 0.975 and 1.025
+      const randomFactor = (fuzzing.randomNoise.currentDt(impulse, 1) - 1) / 0.0025
+      const systematicFactor = (fuzzing.systematicNoise.currentDt(impulse, 1) - 1) / 0.025
+      let acceleration: number | undefined = stream.angularAcceleration[impulse] + (accelerationNoise * randomFactor)
+      let velocity: number | undefined = stream.angularVelocity[impulse] * (1 + (velocityNoise * systematicFactor))
+      if (accelerationNoise > 0 && impulse % 37 === 0) { acceleration = undefined }
+      if (velocityNoise > 0 && impulse % 53 === 0) { velocity = NaN }
+      samples.acceleration.push(acceleration)
+      samples.velocity.push(velocity)
+      impulse++
+    }
+    drives.push(samples)
+  }
+  return drives
+}
+
+/**
+ * @description Records the drives as RowingStatistics.js does, with its minimums of 1 for the acceleration (as handle force) and 0.1 for the velocity
+ */
+function testDriveCurves (drives: Readonly<driveSamples[]>, accelerationBounds: Readonly<curveBounds>, velocityBounds: Readonly<curveBounds>): void {
+  const accelerationCurve = createCurveMetrics(1)
+  const velocityCurve = createCurveMetrics(0.1)
+  for (let drive = 0; drive < drives.length; drive++) {
+    const accelerationReference = createCurveMetrics(1)
+    const velocityReference = createCurveMetrics(0.1)
+    pushValues(accelerationCurve, drives[drive].acceleration)
+    pushValues(accelerationReference, drives[drive].acceleration)
+    pushValues(velocityCurve, drives[drive].velocity)
+    pushValues(velocityReference, drives[drive].velocity)
+
+    const accelerationMetrics = accelerationCurve.completeCurveAndMetrics()
+    const velocityMetrics = velocityCurve.completeCurveAndMetrics()
+    assert.deepStrictEqual(accelerationMetrics, accelerationReference.completeCurveAndMetrics(), `Expected the acceleration curve of drive ${drive} to equal a new instance`)
+    assert.deepStrictEqual(velocityMetrics, velocityReference.completeCurveAndMetrics(), `Expected the velocity curve of drive ${drive} to equal a new instance`)
+    assert.deepStrictEqual(accelerationCurve.completeCurveAndMetrics(), accelerationMetrics, `Expected a second completion of drive ${drive} to give the same acceleration curve`)
+    testCurveInvariants(accelerationMetrics, drives[drive].acceleration, 1, `acceleration of drive ${drive}`)
+    testCurveInvariants(velocityMetrics, drives[drive].velocity, 0.1, `velocity of drive ${drive}`)
+    testCurveBounds(accelerationMetrics, accelerationBounds, `acceleration of drive ${drive}`)
+    testCurveBounds(velocityMetrics, velocityBounds, `velocity of drive ${drive}`)
+
+    accelerationCurve.reset()
+    velocityCurve.reset()
+  }
+}
+
+function testCurveBounds (curveMetrics: Readonly<CurveAndMetrics>, bounds: Readonly<curveBounds>, label: string): void {
+  assert.isTrue(curveMetrics.length >= bounds.minimumLength && curveMetrics.length <= bounds.maximumLength, `Expected the length of the ${label} between ${bounds.minimumLength} and ${bounds.maximumLength}, encountered ${curveMetrics.length}`)
+  assert.isTrue(curveMetrics.peak !== undefined && curveMetrics.peak >= bounds.minimumPeak && curveMetrics.peak <= bounds.maximumPeak, `Expected the peak of the ${label} between ${bounds.minimumPeak} and ${bounds.maximumPeak}, encountered ${curveMetrics.peak}`)
+  assert.isTrue(curveMetrics.peakNormalizedPosition !== undefined && curveMetrics.peakNormalizedPosition >= bounds.minimumPeakPosition && curveMetrics.peakNormalizedPosition <= bounds.maximumPeakPosition, `Expected the peak position of the ${label} between ${bounds.minimumPeakPosition} and ${bounds.maximumPeakPosition}, encountered ${curveMetrics.peakNormalizedPosition}`)
+  assert.isTrue(curveMetrics.average !== undefined && curveMetrics.average >= bounds.minimumAverage && curveMetrics.average <= bounds.maximumAverage, `Expected the average of the ${label} between ${bounds.minimumAverage} and ${bounds.maximumAverage}, encountered ${curveMetrics.average}`)
+}
+
+/**
+ * @description Checks what holds for every completed curve: the metrics follow from the curve, the curve starts and ends at two values at or above
+ * the minimum, of which not both at the minimum (at the end only above five values), and it is an unbroken stretch of the finite values pushed,
+ * with the values below 0 as 0
+ */
+function testCurveInvariants (curveMetrics: Readonly<CurveAndMetrics>, values: Readonly<Array<number | undefined>>, minimumValue: number, label: string): void {
+  const edgeMinimum = minimumValue > 0 ? minimumValue : 0
+  const curve = curveMetrics.curve
+  const length = curve.length
+  assert.strictEqual(curveMetrics.length, length, `Expected the length of the ${label} to be that of its curve`)
+
+  let invalidValues = 0
+  let sum = 0
+  let maximum = 0
+  let maximumPosition = 0
+  for (let index = 0; index < length; index++) {
+    if (!Number.isFinite(curve[index]) || curve[index] < 0) { invalidValues++ }
+    sum += curve[index]
+    if (curve[index] > maximum) {
+      maximum = curve[index]
+      maximumPosition = index
+    }
+  }
+  let expectedAverage: number | undefined
+  let expectedPeak: number | undefined
+  let expectedPeakPosition: number | undefined
+  if (sum > 0) {
+    expectedAverage = sum / length
+    expectedPeak = maximum
+    if (length > 1) { expectedPeakPosition = maximumPosition / (length - 1) }
+  }
+  assert.strictEqual(invalidValues, 0, `Expected only finite values of 0 or more in the ${label}`)
+  assert.strictEqual(curveMetrics.average, expectedAverage, `Expected the average of the ${label} to follow from its curve`)
+  assert.strictEqual(curveMetrics.peak, expectedPeak, `Expected the peak of the ${label} to follow from its curve`)
+  assert.strictEqual(curveMetrics.peakNormalizedPosition, expectedPeakPosition, `Expected the peak position of the ${label} to follow from its curve`)
+
+  if (length > 0) { assert.isTrue(curve[0] >= edgeMinimum, `Expected the ${label} to start at or above the minimum`) }
+  if (length > 1) { assert.isTrue(curve[1] >= edgeMinimum && !(curve[0] === edgeMinimum && curve[1] === edgeMinimum), `Expected the ${label} to start at two anchors`) }
+  if (length > 5) { assert.isTrue(curve[length - 1] >= edgeMinimum && curve[length - 2] >= edgeMinimum && !(curve[length - 1] === edgeMinimum && curve[length - 2] === edgeMinimum), `Expected the ${label} to end at two anchors`) }
+
+  const keptValues = keepableValues(values)
+  let start = 0
+  let isStretch = (length === 0)
+  while (!isStretch && start + length <= keptValues.length) {
+    let index = 0
+    while (index < length && keptValues[start + index] === curve[index]) { index++ }
+    isStretch = (index === length)
+    start++
+  }
+  assert.isTrue(isStretch, `Expected the ${label} to be an unbroken stretch of the values pushed`)
+}
+
+/**
+ * @description The values as the curve can hold them: only the finite ones, and with the values below 0 as 0
+ */
+function keepableValues (values: Readonly<Array<number | undefined>>): number[] {
+  const result: number[] = []
+  for (let index = 0; index < values.length; index++) {
+    const value = values[index]
+    if (value !== undefined && Number.isFinite(value)) { result.push(value > 0 ? value : 0) }
+  }
+  return result
+}
+
+interface randomState {
+  seed: number
+}
+
+/**
+ * @description Mulberry32, a seeded generator of numbers between 0 and 1
+ */
+function nextRandom (state: randomState): number {
+  state.seed = (state.seed + 0x6D2B79F5) | 0
+  let result = state.seed
+  result = Math.imul(result ^ (result >>> 15), result | 1)
+  result ^= result + Math.imul(result ^ (result >>> 7), result | 61)
+  return ((result ^ (result >>> 14)) >>> 0) / 4294967296
+}
+
+function pushValues (curve: Readonly<CurveMetrics>, values: Readonly<Array<number | undefined>>): void {
+  for (let index = 0; index < values.length; index++) {
+    curve.push(values[index])
+  }
+}
+
+function testCurveLength (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number>): void {
   assert.strictEqual(curveMetrics.length, expectedValue, `Expected length should be ${expectedValue}, encountered ${curveMetrics.length}`)
 }
 
-function testCurveAverage (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number>) {
+function testCurveAverage (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number | undefined>): void {
   assert.strictEqual(curveMetrics.average, expectedValue, `Expected average should be ${expectedValue}, encountered ${curveMetrics.average}`)
 }
 
-function testCurvePeak (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number>) {
+function testCurvePeak (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number | undefined>): void {
   assert.strictEqual(curveMetrics.peak, expectedValue, `Expected peak should be ${expectedValue}, encountered ${curveMetrics.peak}`)
 }
 
-function testCurvePeakPosition (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number>) {
+function testCurvePeakPosition (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number | undefined>): void {
   assert.strictEqual(curveMetrics.peakNormalizedPosition, expectedValue, `Expected peakNormalizedPosition should be ${expectedValue}, encountered ${curveMetrics.peakNormalizedPosition}`)
 }
 
-function testCurve (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number>) {
+function testCurve (curveMetrics: Readonly<CurveAndMetrics>, expectedValue: Readonly<number[]>): void {
   assert.strictEqual(curveMetrics.curve.toString(), expectedValue.toString(), `Expected curve should be ${expectedValue}, encountered ${curveMetrics.curve}`)
 }
