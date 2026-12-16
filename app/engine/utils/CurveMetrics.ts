@@ -18,7 +18,7 @@ export interface CurveAndMetrics {
 }
 
 export interface CurveMetrics {
-  push(inputValue: Readonly<number>): void
+  push(inputValue: Readonly<number | undefined>): void
   completeCurveAndMetrics(): CurveAndMetrics
   reset(): void
 }
@@ -28,19 +28,19 @@ export interface CurveMetrics {
 // ---------------------------------------------------------------------------
 
 /**
- * @description the creator function, creates and returns an InfiniteSeriesMetrics instance
+ * @description the creator function, creates and returns a CurveMetrics instance
  */
 export function createCurveMetrics (minimumValue: number): CurveMetrics {
-  // Negative values are trimmed at the head and the tail, also when the minimum is negative
-  const edgeMinimum: number = Math.max(minimumValue, 0)
+  // Negative values are trimmed at the head and the tail, also when the minimum is negative or not a number
+  const edgeMinimum: number = minimumValue > 0 ? minimumValue : 0
   let _curve: number[] = []
 
   /**
    * Adds a value to the series
    * @param {float} value - value to be added to the series
    */
-  function push (value: Readonly<number>): void {
-    if (value === undefined || isNaN(value)) { return }
+  function push (value: Readonly<number | undefined>): void {
+    if (value === undefined || !Number.isFinite(value)) { return }
     if (_curve.length < 2 && value < edgeMinimum) {
       reset()
       return
@@ -59,7 +59,7 @@ export function createCurveMetrics (minimumValue: number): CurveMetrics {
    * @returns {number} length - The number of valid datapoints in the curve
    * @returns {array} curveAndMetrics.curve - The accumulated curve
    * @returns {float} peak - The peak value found in the curve
-   * @returns {float} peakNormalizedPosition - The relative position (0-1) of the position of the curve
+   * @returns {float} peakNormalizedPosition - The relative position (0-1) of the peak in the curve
    * @returns {float} average - The average value in the curve
    */
   function completeCurveAndMetrics (): CurveAndMetrics {
@@ -84,9 +84,9 @@ export function createCurveMetrics (minimumValue: number): CurveMetrics {
       }
     }
 
-    const average: number = (length > 0 && sum > 0) ? sum / length : undefined
-    const peak: number = (length > 0 && sum > 0) ? maximum : undefined
-    const peakNormalizedPosition: number = (length > 1 && peak > 0) ? Math.min(1, maximumPosition / (length - 1)) : undefined
+    const average: number | undefined = (length > 0 && sum > 0) ? sum / length : undefined
+    const peak: number | undefined = (length > 0 && sum > 0) ? maximum : undefined
+    const peakNormalizedPosition: number | undefined = (length > 1 && sum > 0) ? Math.min(1, maximumPosition / (length - 1)) : undefined
     return { curve, peak, peakNormalizedPosition, average, length }
   }
 
