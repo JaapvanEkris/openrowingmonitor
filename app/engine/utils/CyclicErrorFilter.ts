@@ -12,7 +12,10 @@
  */
 import loglevel from 'loglevel'
 import { createSeries } from './Series.ts'
+import type { Series } from './Series.ts'
+import type { TSLinearSeries } from './TSLinearSeries.ts'
 import { createWLSLinearSeries } from './WLSLinearSeries.ts'
+import type { WLSLinearSeries } from './WLSLinearSeries.ts'
 
 const log = loglevel.getLogger('RowingEngine')
 
@@ -49,10 +52,10 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
   const _numberOfFilterSamples: number = Math.max(Math.round((rowerSettings.systematicErrorNumberOfDatapoints / _numberOfMagnets)), 5)
   const _minimumTimeBetweenImpulses: number = rowerSettings.minimumTimeBetweenImpulses
   const _maximumTimeBetweenImpulses: number = rowerSettings.maximumTimeBetweenImpulses
-  const raw: ISeries = createSeries(_flankLength)
-  const clean: ISeries = createSeries(_flankLength)
-  const goodnessOfFit: ISeries = createSeries(_flankLength)
-  const linearRegressor: ILinearRegressor = deltaTime
+  const raw: Series = createSeries(_flankLength)
+  const clean: Series = createSeries(_flankLength)
+  const goodnessOfFit: Series = createSeries(_flankLength)
+  const linearRegressor: TSLinearSeries = deltaTime
   const domainBorder: number = (_minimumTimeBetweenImpulses > 0 ? _minimumTimeBetweenImpulses : 0.0001)
 
   let recordedRelativePosition: number[] = []
@@ -69,16 +72,15 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
   let slopeCorrection: number = 1
   let interceptCorrection: number = 0
 
-  // The identity points describe no magnet, so the regressions on the measured datapoints alone show how far the applied correction still is from
-  // what the data says, and how certain the data itself is
+  // Regressions on the measured datapoints alone, without the identity points
   let measuredArray: WLSLinearSeries[] = []
   let allMeasuredFitsReliable: boolean = false
   let measuredSlopeCorrection: number = 1
   let measuredInterceptCorrection: number = 0
 
-  // The reliability of each value in the flank is kept, so the training can take it out of the weight the drag calculation gave that datapoint
-  const appliedPosition: ISeries = createSeries(_flankLength)
-  const appliedReliability: ISeries = createSeries(_flankLength)
+  // Kept so the training can divide the applied reliability out of the drag calculation's weight
+  const appliedPosition: Series = createSeries(_flankLength)
+  const appliedReliability: Series = createSeries(_flankLength)
   let recordedReliability: number[] = []
 
   resetFilterConfiguration()
@@ -89,6 +91,14 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
    * @returns the clean value and its goodness-of-fit
    */
   function applyFilter (rawValue: Readonly<number>, position: Readonly<number>): CECFilteredValue {
+    // Invalid input would put the flank series out of step, or has no magnet
+    if (rawValue === undefined || isNaN(rawValue) || !Number.isInteger(position) || position < 0) {
+      return {
+        clean: undefined,
+        raw: undefined,
+        goodnessOfFit: 0
+      }
+    }
     if (startPosition === undefined) { startPosition = position + _flankLength }
     const magnet: number = position % _numberOfMagnets
     raw.push(rawValue)
@@ -96,8 +106,7 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
     const projectedValue: number | undefined = (CECFilterEnabled && filterArray[magnet].reliable()) ? projectX(magnet, rawValue) : undefined
     let reliability: number = 1
 
-    // The clean value is added to the flywheel's time accumulators, where a value that isn't a finite positive time would corrupt them for
-    // the rest of the session. So the raw value is used instead
+    // A clean value that isn't a positive time would corrupt the flywheel's time accumulators
     if (Number.isFinite(projectedValue) && (projectedValue as number) > 0) {
       reliability = correctionReliability(magnet, rawValue, projectedValue as number)
       clean.push(projectedValue as number)
@@ -112,7 +121,7 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
     return {
       clean: clean.atSeriesEnd(),
       raw: raw.atSeriesEnd(),
-      goodnessOfFit: goodnessOfFit.atSeriesEnd()
+      goodnessOfFit: goodnessOfFit.atSeriesEnd() as number
     }
   }
 
@@ -122,8 +131,8 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
    * @returns projected result
    */
   function projectX (magnet: Readonly<number>, rawValue: Readonly<number>): number {
-    // The magnet errors cancel out over a rotation (circle closure), so the average of the regressions of all magnets is the drag line's
-    // own error. Removing it from the inverted regression keeps the corrections time neutral
+    // The magnet errors cancel out over a rotation, so the average of all magnets' regressions is the drag line's own error. Removing it keeps the
+    // corrections time neutral
     const perfectValue: number = (((rawValue - intercept[magnet]) * slopeCorrection) / slope[magnet]) + interceptCorrection
     return rawValue + (_agressiveness * (perfectValue - rawValue))
   }
@@ -135,19 +144,17 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
    * @returns the reliability of the correction, in the terms of the local goodness of fit
    */
   function correctionReliability (magnet: Readonly<number>, rawValue: Readonly<number>, projectedValue: Readonly<number>): number {
-    // Without a regression on measured datapoints for every magnet nothing is known about the corrections yet, and every value is equally uncertain
     if (!allMeasuredFitsReliable) { return 1 }
 
-    const measuredSlope: number = measuredArray[magnet].slope()
-    const measuredIntercept: number = measuredArray[magnet].intercept()
+    const measuredSlope: number = measuredArray[magnet].slope() as number
+    const measuredIntercept: number = measuredArray[magnet].intercept() as number
     const measuredPerfectValue: number = (((rawValue - measuredIntercept) * measuredSlopeCorrection) / measuredSlope) + measuredInterceptCorrection
     const measuredProjectedValue: number = rawValue + (_agressiveness * (measuredPerfectValue - rawValue))
-    // The pull of the identity points: as they are pushed out of the regressor, the applied correction moves to the measured one
+    // Disappears as the identity points are pushed out of the magnet's regressor
     const identityPull: number = projectedValue - measuredProjectedValue
-    // The uncertainty of the measured regression where the raw value meets it, which grows outside the range the magnet was trained on
-    const fitVariance: number = measuredArray[magnet].projectXVariance((rawValue - measuredIntercept) / measuredSlope) / (measuredSlope * measuredSlope)
+    const fitVariance: number = (measuredArray[magnet].projectXVariance((rawValue - measuredIntercept) / measuredSlope) as number) / (measuredSlope * measuredSlope)
     const expectedSquaredError: number = (identityPull * identityPull) + (_agressiveness * _agressiveness * fitVariance)
-    const rawVariance: number = measuredArray[magnet].varianceOfY()
+    const rawVariance: number = measuredArray[magnet].varianceOfY() as number
 
     switch (true) {
       case (expectedSquaredError === 0):
@@ -182,7 +189,7 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
       return {
         clean: clean.atSeriesBegin(),
         raw: raw.atSeriesBegin(),
-        goodnessOfFit: goodnessOfFit.atSeriesBegin()
+        goodnessOfFit: goodnessOfFit.atSeriesBegin() as number
       }
     } else {
       return {
@@ -199,8 +206,7 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
    * @param rawValue - the raw value
    */
   function recordRawDatapoint (relativePosition: Readonly<number>, absolutePosition: Readonly<number>, rawValue: Readonly<number>): void {
-    // Every datapoint has to be recorded, as the training weighs each datapoint with linearRegressor's weight and local goodness of fit at the
-    // same index, and linearRegressor receives every datapoint. Datapoints outside the valid range are therefore excluded during training instead
+    // Every datapoint is recorded to stay aligned with linearRegressor's indices, invalid ones are skipped in the training
     if (CECFilterEnabled) {
       recordedRelativePosition.push(relativePosition)
       recordedAbsolutePosition.push(absolutePosition)
@@ -226,53 +232,51 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
    * Processes the next two datapoints from the queue.
    */
   function processNextRawDatapoint (): void {
-    let perfectCurrentDt: number
-    let GoF: number
-
     if (!CECFilterEnabled || recordedRawValue.length < 1 || !linearRegressor.reliable()) { return }
+    // Only a rising drag line gives valid perfect values
+    const dragSlope: number | undefined = linearRegressor.slope()
+    if (dragSlope === undefined || !Number.isFinite(dragSlope) || dragSlope <= 0) { return }
 
     if (lowerCursor === undefined || upperCursor === undefined) {
       lowerCursor = Math.ceil(recordedRelativePosition.length * 0.1)
       upperCursor = Math.floor(recordedRelativePosition.length * 0.9)
     }
 
-    if (lowerCursor < upperCursor && recordedRelativePosition[lowerCursor] > (startPosition as number) && recordedRawValue[lowerCursor] >= _minimumTimeBetweenImpulses && _maximumTimeBetweenImpulses >= recordedRawValue[lowerCursor]) {
-      perfectCurrentDt = linearRegressor.projectX(recordedAbsolutePosition[lowerCursor])
-      // The local goodness of fit only measures the distance to the line, so the datapoint's own weight is needed to keep datapoints
-      // without weight out of the training. The filter's own reliability is taken out of that weight, as a correction that is still uncertain
-      // would otherwise slow down its own learning against the identity points
-      GoF = (linearRegressor.weight.get(lowerCursor) / recordedReliability[lowerCursor]) * linearRegressor.goodnessOfFit() * linearRegressor.localGoodnessOfFit(lowerCursor)
-      updateFilter(recordedRelativePosition[lowerCursor] % _numberOfMagnets, recordedRawValue[lowerCursor], perfectCurrentDt, GoF)
-    }
+    if (lowerCursor <= upperCursor) { updateFilter(lowerCursor) }
     lowerCursor++
-
-    if (lowerCursor < upperCursor && recordedRelativePosition[upperCursor] > (startPosition as number) && recordedRawValue[upperCursor] >= _minimumTimeBetweenImpulses && _maximumTimeBetweenImpulses >= recordedRawValue[upperCursor]) {
-      perfectCurrentDt = linearRegressor.projectX(recordedAbsolutePosition[upperCursor])
-      GoF = (linearRegressor.weight.get(upperCursor) / recordedReliability[upperCursor]) * linearRegressor.goodnessOfFit() * linearRegressor.localGoodnessOfFit(upperCursor)
-      updateFilter(recordedRelativePosition[upperCursor] % _numberOfMagnets, recordedRawValue[upperCursor], perfectCurrentDt, GoF)
-    }
+    if (lowerCursor <= upperCursor) { updateFilter(upperCursor) }
     upperCursor--
   }
 
   /**
-   * Updates the filter state for a given magnet position.
+   * @param index - the index of the datapoint in the buffer and in linearRegressor
    */
-  function updateFilter (magnet: Readonly<number>, rawDatapoint: Readonly<number>, perfectDatapoint: Readonly<number>, goodnessOfFit: Readonly<number>): void {
-    // A datapoint without weight adds nothing to the correction, but it does push a weighted datapoint out of the magnet's regressor.
-    // Once that regressor only holds datapoints without weight, it becomes unreliable and turns the slopeCorrection of all magnets into NaN
-    if (isNaN(goodnessOfFit) || goodnessOfFit <= 0) { return }
+  function updateFilter (index: Readonly<number>): void {
+    const relativePosition: number = recordedRelativePosition[index]
+    const rawValue: number = recordedRawValue[index]
+    const weight: number | undefined = linearRegressor.weight.get(index)
+    const localGoodnessOfFit: number | undefined = linearRegressor.localGoodnessOfFit(index)
+    // The local goodness of fit ignores the datapoint's own weight. The filter's own reliability is divided out, as an uncertain correction would
+    // otherwise slow down its own learning
+    const trainingWeight: number = (weight !== undefined && localGoodnessOfFit !== undefined) ? (weight / recordedReliability[index]) * (linearRegressor.goodnessOfFit() as number) * localGoodnessOfFit : 0
+    // A datapoint without weight would still push trained datapoints out of the magnet's regressor
+    if (!(Number.isInteger(relativePosition) && relativePosition > (startPosition as number) && rawValue >= _minimumTimeBetweenImpulses && _maximumTimeBetweenImpulses >= rawValue && trainingWeight > 0)) { return }
+
+    const magnet: number = relativePosition % _numberOfMagnets
+    const perfectValue: number = linearRegressor.projectX(recordedAbsolutePosition[index]) as number
     slopeSum -= slope[magnet]
     interceptSum -= intercept[magnet]
-    // The raw value is the dependent variable, as the magnet's error and the timing noise are in the raw value, not in the drag line.
-    // This is also what makes circle closure hold for the plain averages of the slopes and intercepts
-    filterArray[magnet].push(perfectDatapoint, rawDatapoint, goodnessOfFit)
-    slope[magnet] = filterArray[magnet].slope()
+    // The magnet's error and the timing noise are in the raw value, so it is the dependent variable. That makes circle closure hold for the plain
+    // averages of the slopes and intercepts
+    filterArray[magnet].push(perfectValue, rawValue, trainingWeight)
+    // A rising drag line gives every datapoint its own perfect value, so the regressor stays reliable
+    slope[magnet] = filterArray[magnet].slope() as number
     slopeSum += slope[magnet]
     slopeCorrection = slopeSum / _numberOfMagnets
-    intercept[magnet] = filterArray[magnet].intercept()
+    intercept[magnet] = filterArray[magnet].intercept() as number
     interceptSum += intercept[magnet]
     interceptCorrection = interceptSum / _numberOfMagnets
-    measuredArray[magnet].push(perfectDatapoint, rawDatapoint, goodnessOfFit)
+    measuredArray[magnet].push(perfectValue, rawValue, trainingWeight)
     updateMeasuredCorrections()
   }
 
@@ -282,9 +286,9 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
    */
   function measuredFitUsable (magnet: Readonly<number>): boolean {
     const slopeVariance: number | undefined = measuredArray[magnet].slopeVariance()
-    // Inverting the regression only gives a bounded result when the slope differs from zero with 95 % confidence (Fieller). Without it, as when
-    // the drag line hardly varies, the measured datapoints say nothing about the correction
-    return (slopeVariance !== undefined && (measuredArray[magnet].slope() * measuredArray[magnet].slope()) > (1.96 * 1.96 * slopeVariance))
+    const measuredSlope: number | undefined = measuredArray[magnet].slope()
+    // Inverting the regression is only bounded when the slope differs from zero with 95 % confidence (Fieller)
+    return (slopeVariance !== undefined && measuredSlope !== undefined && (measuredSlope * measuredSlope) > (1.96 * 1.96 * slopeVariance))
   }
 
   /**
@@ -300,8 +304,8 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
         allMeasuredFitsReliable = false
         return
       }
-      sumOfSlopes += measuredArray[magnet].slope()
-      sumOfIntercepts += measuredArray[magnet].intercept()
+      sumOfSlopes += measuredArray[magnet].slope() as number
+      sumOfIntercepts += measuredArray[magnet].intercept() as number
       magnet++
     }
     measuredSlopeCorrection = sumOfSlopes / _numberOfMagnets
@@ -334,9 +338,10 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
    * Resets all filter coefficients and re-initialises each magnet's WLS series
    * with an identity function spanning the valid time range.
    */
+  /* eslint-disable max-statements -- resetting the complete filter state takes this many statements */
   function resetFilterConfiguration (): void {
     if (slopeSum !== _numberOfMagnets || interceptSum !== 0) { log.debug('*** WARNING: cyclic error filter has configuration forcefully been reset') }
-    const noIncrements: number = _numberOfFilterSamples
+    const noIncrements: number = _numberOfFilterSamples - 1
     const increment: number = (_maximumTimeBetweenImpulses - _minimumTimeBetweenImpulses) / noIncrements
 
     lowerCursor = undefined
@@ -375,6 +380,7 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
     measuredInterceptCorrection = 0
     startPosition = undefined
   }
+  /* eslint-enable max-statements */
 
   /**
    * Full reset: clears all buffers including the flank series.
@@ -395,7 +401,6 @@ export function createCyclicErrorFilter (rowerSettings: Readonly<RowerEngineSett
     applyFilter,
     recordRawDatapoint,
     processNextRawDatapoint,
-    updateFilter,
     atSeriesBegin,
     forceFlushDatapointBuffer,
     clearDatapointBuffer,
