@@ -4,16 +4,16 @@
  * @file This keeps a series of specified length, which we can ask for a moving median.
  * This is used by RowingStatistics.js to aggregate over multiple stroke phases.
  */
-import { createLabelledBinarySearchTree } from './BinarySearchTree.ts'
+import { createLabelledBinarySearchTree, type BinarySearchTree } from './BinarySearchTree.ts'
 
 // ---------------------------------------------------------------------------
 // Public interface
 // ---------------------------------------------------------------------------
 
 export interface StreamFilter {
-  push(dataPoint: Readonly<number>): void
-  raw(): number
-  clean(): number
+  push(dataPoint: Readonly<number | undefined>): void
+  raw(): number | undefined
+  clean(): number | undefined
   reliable(): boolean
   reset(): void
 }
@@ -22,20 +22,22 @@ export interface StreamFilter {
 // Implementation
 // ---------------------------------------------------------------------------
 
-export function createStreamFilter (maxLength: Readonly<number>, defaultValue: Readonly<number>): StreamFilter {
-  let lastRawDatapoint: number = defaultValue
-  let cleanDatapoint: number = defaultValue
+export function createStreamFilter (maxLength: Readonly<number>, defaultValue: Readonly<number | undefined>): StreamFilter {
+  // A window length that isn't a whole number would cycle through fractional positions, and hold more values than its length
+  const windowLength: number = Math.round(maxLength)
+  let lastRawDatapoint: number | undefined = defaultValue
+  let cleanDatapoint: number | undefined = defaultValue
   let position: number = 0
-  const bst: LabelledBinarySearchTree = createLabelledBinarySearchTree()
+  const bst: BinarySearchTree = createLabelledBinarySearchTree()
 
   /**
    * Insert a datapoint in the buffer (and removes older datapoints if the filter is limited)
    */
-  function push (dataPoint: Readonly<number>): void {
-    if (dataPoint !== undefined && !isNaN(dataPoint)) {
+  function push (dataPoint: Readonly<number | undefined>): void {
+    if (dataPoint !== undefined && Number.isFinite(dataPoint)) {
       lastRawDatapoint = dataPoint
-      if (maxLength > 0) {
-        position = (position + 1) % maxLength
+      if (windowLength > 0) {
+        position = (position + 1) % windowLength
         bst.remove(position)
         bst.push(position, dataPoint, 1)
       } else {
@@ -48,14 +50,14 @@ export function createStreamFilter (maxLength: Readonly<number>, defaultValue: R
   /**
    * @returns {float} the last raw value
    */
-  function raw (): number {
+  function raw (): number | undefined {
     return lastRawDatapoint
   }
 
   /**
    * @returns {float} the latest clean value, or defaultvalue if empty
    */
-  function clean (): number {
+  function clean (): number | undefined {
     if (bst.size() > 0) {
       return cleanDatapoint
     } else {
@@ -75,6 +77,7 @@ export function createStreamFilter (maxLength: Readonly<number>, defaultValue: R
    */
   function reset (): void {
     bst.reset()
+    position = 0
     lastRawDatapoint = defaultValue
     cleanDatapoint = defaultValue
   }
