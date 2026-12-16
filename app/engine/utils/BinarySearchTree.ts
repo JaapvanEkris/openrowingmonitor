@@ -447,7 +447,7 @@ export function createLabelledBinarySearchTree (): BinarySearchTree {
    * A single or double rotation is applied when one child exceeds balanceFactor
    * of the subtree total. Double rotation handles the inner-grandchild-heavy case.
    * Called bottom-up by pushInTree's returning call stack to prevent extra tree traversal
-   * @param {object} node - the current tree/branch to rebalance														
+   * @param {object} node - the current tree/branch to rebalance
    */
   /* eslint-disable complexity -- This has a lot of edge cases to handle */
   function rebalance (node: Readonly<BinarySearchTreeNode>): BinarySearchTreeNode {
@@ -533,14 +533,19 @@ export function createLabelledBinarySearchTree (): BinarySearchTree {
 
   /**
    * @description the weighed median of the entire tree, with linear interpolation between datapoints if needed
+   * The total weight and the cumulative weights during the search are sums of the same weights, but added in a different order. When a value
+   * ends exactly at half of the total weight, rounding can put the cumulative weight just below or above that half, and the result would jump
+   * between the value, the average with the next value and the next value, depending on the order of the pushes. So a cumulative weight within
+   * the worst-case rounding error of a sum of all weights (number of values * Number.EPSILON * total weight) counts as reaching exactly half.
    * @returns {float} the weighed median of the entire tree
    */
   function weightedMedian (): number | undefined {
     if (!tree || tree.totalWeight === 0) { return undefined }
 
     const half: number = tree.totalWeight! / 2
-    const underNode: BinarySearchTreeNode = findUndershootingNode(tree, half, 0)
-    const overNode: BinarySearchTreeNode = findOvershootingNode(tree, half, 0)
+    const roundingTolerance: number = tree.numberOfLeafsAndNodes! * Number.EPSILON * tree.totalWeight!
+    const underNode: BinarySearchTreeNode = findUndershootingNode(tree, half, roundingTolerance, 0)
+    const overNode: BinarySearchTreeNode = findOvershootingNode(tree, half, roundingTolerance, 0)
 
     switch (true) {
       case (!underNode && !overNode):
@@ -549,7 +554,7 @@ export function createLabelledBinarySearchTree (): BinarySearchTree {
         return overNode!.value
       case (!overNode):
         return underNode!.value
-      case (underNode!.cumulativeWeight === overNode!.cumulativeWeight || (half === underNode!.cumulativeWeight && underNode!.value !== overNode!.value)):
+      case (underNode!.cumulativeWeight === overNode!.cumulativeWeight || (Math.abs(half - underNode!.cumulativeWeight) <= roundingTolerance && underNode!.value !== overNode!.value)):
         // If at exact boundary or weights are equal, return average
         return (underNode!.value + overNode!.value) / 2
       default:
@@ -564,9 +569,11 @@ export function createLabelledBinarySearchTree (): BinarySearchTree {
    * @description This helper function identifies the node that is closest below the set weight
    * @param {object} node - the current tree/branch to search the closest node under the total weight
    * @param {number} targetWeight - weight to get close to (but stay below)
+   * @param {number} roundingTolerance - distance within which a cumulative weight counts as equal to the targetWeight, so a node that ends
+   * within it of the targetWeight is the closest node below it, whatever the rounding of the sums
    * @param {number} accWeight - already accumulated weight in the tree ommitted
    */
-  function findUndershootingNode (node: Readonly<BinarySearchTreeNode> | null, targetWeight: Readonly<number>, accWeight: Readonly<number> = 0): BinarySearchTreeNode | null {
+  function findUndershootingNode (node: Readonly<BinarySearchTreeNode> | null, targetWeight: Readonly<number>, roundingTolerance: Readonly<number>, accWeight: Readonly<number> = 0): BinarySearchTreeNode | null {
     if (!node) { return null }
 
     const leftWeight: number = node.leftNode ? node.leftNode.totalWeight! : 0
@@ -574,11 +581,11 @@ export function createLabelledBinarySearchTree (): BinarySearchTree {
     const weightUpToNode: number = weightBeforeNode + node.weight!
 
     switch (true) {
-      case (targetWeight <= weightBeforeNode):
-        return findUndershootingNode(node.leftNode, targetWeight, accWeight)
-      case (targetWeight > weightUpToNode):
+      case (targetWeight <= weightBeforeNode + roundingTolerance):
+        return findUndershootingNode(node.leftNode, targetWeight, roundingTolerance, accWeight)
+      case (targetWeight > weightUpToNode + roundingTolerance):
         // eslint-disable-next-line no-case-declarations -- Code clarity outweighs lint rules
-        const rightResult: number = findUndershootingNode(node.rightNode, targetWeight, weightUpToNode)
+        const rightResult: number = findUndershootingNode(node.rightNode, targetWeight, roundingTolerance, weightUpToNode)
         return rightResult || { value: node.value!, cumulativeWeight: weightUpToNode }
       default:
         return { value: node.value!, cumulativeWeight: weightUpToNode }
@@ -589,9 +596,11 @@ export function createLabelledBinarySearchTree (): BinarySearchTree {
    * @description This helper function identifies the node that is closest above the set weight
    * @param {object} node - the current tree/branch to search the closest node above the total weight
    * @param {number} targetWeight - weight to get close to (but stay above)
+   * @param {number} roundingTolerance - distance within which a cumulative weight counts as equal to the targetWeight, so a node that starts
+   * within it of the targetWeight is the closest node above it, whatever the rounding of the sums
    * @param {number} accWeight - already accumulated weight in the tree ommitted
    */
-  function findOvershootingNode (node: Readonly<BinarySearchTreeNode> | null, targetWeight: Readonly<number>, accWeight: Readonly<number> = 0): BinarySearchTreeNode | null {
+  function findOvershootingNode (node: Readonly<BinarySearchTreeNode> | null, targetWeight: Readonly<number>, roundingTolerance: Readonly<number>, accWeight: Readonly<number> = 0): BinarySearchTreeNode | null {
     if (!node) { return null }
 
     const leftWeight: number = node.leftNode ? node.leftNode.totalWeight! : 0
@@ -599,12 +608,12 @@ export function createLabelledBinarySearchTree (): BinarySearchTree {
     const weightUpToNode: number = weightBeforeNode + node.weight!
 
     switch (true) {
-      case (targetWeight < weightBeforeNode):
+      case (targetWeight < weightBeforeNode - roundingTolerance):
         // eslint-disable-next-line no-case-declarations -- Code clarity outweighs lint rules
-        const leftResult: BinarySearchTreeNode = findOvershootingNode(node.leftNode, targetWeight, accWeight)
+        const leftResult: BinarySearchTreeNode = findOvershootingNode(node.leftNode, targetWeight, roundingTolerance, accWeight)
         return leftResult || { value: node.value!, cumulativeWeight: weightBeforeNode }
-      case (targetWeight >= weightUpToNode):
-        return findOvershootingNode(node.rightNode, targetWeight, weightUpToNode)
+      case (targetWeight >= weightUpToNode - roundingTolerance):
+        return findOvershootingNode(node.rightNode, targetWeight, roundingTolerance, weightUpToNode)
       default:
         return { value: node.value!, cumulativeWeight: weightUpToNode }
     }
