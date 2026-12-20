@@ -61,7 +61,7 @@ export class WorkoutSummaryCharacteristic extends GattNotifyCharacteristic {
     bufferBuilder.writeUInt8(toC2WorkoutType(data))
     if (this.isSubscribed) {
     // Avg Pace (0.1 sec) - NOT IN MULTIPLEXED
-      bufferBuilder.writeUInt16LE(Math.round(data.workout.pace.average))
+      bufferBuilder.writeUInt16LE(data.workout.pace.average !== Infinity && data.workout.pace.average > 0 && data.workout.pace.average < 655.34 ? Math.round(data.workout.pace.average * 10) : 0)
     }
 
     if (this.isSubscribed) {
