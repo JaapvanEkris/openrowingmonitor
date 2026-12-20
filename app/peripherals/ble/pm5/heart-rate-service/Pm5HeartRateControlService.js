@@ -64,7 +64,7 @@ export class Pm5HeartRateControlService extends GattService {
       // HR Value Hi,
       this.#heartRateMeasurementEvent.heartrate = data.readUint16LE(5)
       // Status Flags, (BT HRM value)
-      const flags = data.readUint8(6)
+      const flags = data.readUint8(7)
       const hasSensorContact = Boolean(flags >> 1 & 0x01) // Checking bits 1 and 2 (sensor contact)
       const isSensorContactSupported = Boolean(flags >> 2 & 0x01) // Checking bits 1 and 2 (sensor contact)
       this.#heartRateMeasurementEvent.hasContact = isSensorContactSupported ? hasSensorContact : undefined
@@ -80,8 +80,9 @@ export class Pm5HeartRateControlService extends GattService {
       this.#heartRateMeasurementEvent.heartrate = data.readUint8(4)
 
       this.#heartRateMeasurementEvent.rrIntervals = []
-      if (beatCount - this.#lastBeatCount === 1) {
-        const beatTimeDiff = this.#lastBeatCount > beatTime ? 65535 - (this.#lastBeatTime - beatTime) : beatTime - this.#lastBeatTime
+      // Both counters roll over: the beat count at 256, the beat time (1/1024 s) at 65536
+      if (((beatCount - this.#lastBeatCount) & 0xFF) === 1) {
+        const beatTimeDiff = (beatTime - this.#lastBeatTime) & 0xFFFF
 
         this.#heartRateMeasurementEvent.rrIntervals = [Math.round(beatTimeDiff / 1024 * 1000) / 1000]
       }
