@@ -205,7 +205,7 @@ export class Concept2Date extends Date {
     return [
       this.getHours() % 12 || 12,
       this.getMinutes(),
-      this.getHours() > 12 ? 1 : 0,
+      this.getHours() >= 12 ? 1 : 0,
       this.getMonth() + 1,
       this.getDate(),
       (this.getFullYear() >> 8) & 0xFF,
