@@ -32,7 +32,7 @@ Another option is to dedicate a CPU to Open Rowing Monitor and run the CPU's in 
 
 Typically, Raspbian is configured to reduce energy consumption, using the *ondemand* CPU governor. For low latency applications, this isn't sufficient. To get the most out of the CPU, we need to use the *performance* governor.
 
-Next, we need to istall cpufrequtils to allow control over the CPU governor:
+Next, we need to install cpufrequtils to allow control over the CPU governor:
 
 ```zsh
 sudo apt-get install cpufrequtils
