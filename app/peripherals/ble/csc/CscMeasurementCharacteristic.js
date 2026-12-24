@@ -34,13 +34,13 @@ export class CyclingSpeedCadenceMeasurementCharacteristic extends GattNotifyChar
     bufferBuilder.writeUInt32LE(data.totalLinearDistance > 0 ? Math.round(Math.round(data.totalLinearDistance * 100)) : 0)
 
     // Wheel revolution time (ushort with 1024 resolution, resetting in every 64sec)
-    bufferBuilder.writeUInt16LE(data.totalMovingTime > 0 ? Math.round(data.totalMovingTime * 1024) % Math.pow(2, 16) : 0)
+    bufferBuilder.writeUInt16LE(data.totalMovingTime > 0 ? Math.round(data.totalMovingTime * 1024) & 0xFFFF : 0)
 
     // Total stroke count
     bufferBuilder.writeUInt16LE(data.totalNumberOfStrokes > 0 ? Math.round(data.totalNumberOfStrokes) : 0)
 
     // last stroke time time (ushort with 1024 resolution, resetting in every 64sec)
-    bufferBuilder.writeUInt16LE(data.driveLastStartTime > 0 ? Math.round(data.driveLastStartTime * 1024) % Math.pow(2, 16) : 0)
+    bufferBuilder.writeUInt16LE(data.driveLastStartTime > 0 ? Math.round(data.driveLastStartTime * 1024) & 0xFFFF : 0)
 
     super.notify(bufferBuilder.getBuffer())
   }

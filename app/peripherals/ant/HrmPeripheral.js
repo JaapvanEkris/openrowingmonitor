@@ -79,9 +79,9 @@ function createAntHrmPeripheral (antManager) {
         let beatTimeDiff
         if (data.PreviousBeat !== undefined) {
           // Logic using previousBeatTime and also saving last beat time is seemingly redundant, but the specs prescribes that firstly the previousBeatTime should be used and only if that is not available should be the difference between two successive message be used when the beat count difference is one.
-          beatTimeDiff = data.PreviousBeat > data.BeatTime ? 65535 - (data.PreviousBeat - data.BeatTime) : data.BeatTime - data.PreviousBeat
-        } else if (data.BeatCount - lastBeatCount === 1) {
-          beatTimeDiff = lastBeatTime > data.BeatTime ? 65535 - (lastBeatTime - data.BeatTime) : data.BeatTime - lastBeatTime
+          beatTimeDiff = (data.BeatTime - data.PreviousBeat) & 0xFFFF
+        } else if (((data.BeatCount - lastBeatCount) & 0xFF) === 1) {
+          beatTimeDiff = (data.BeatTime - lastBeatTime) & 0xFFFF
         }
 
         rrIntervals = beatTimeDiff !== undefined ? [Math.round(beatTimeDiff / 1024 * 1000) / 1000] : []
