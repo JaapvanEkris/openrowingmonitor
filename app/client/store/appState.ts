@@ -54,6 +54,7 @@ export const APP_STATE: AppState = {
       landscapeDashboardMetrics: ['distance', 'timer', 'pace', 'power', 'stkRate', 'totalStk', 'calories'],
       portraitDashboardMetrics: ['distance', 'timer', 'pace', 'power', 'stkRate', 'totalStk', 'calories'],
       showIcons: true,
+      showSplits: true,
       trueBlackTheme: false,
       forceCurveDivisionMode: 0,
       autoSplitDistance: 500,

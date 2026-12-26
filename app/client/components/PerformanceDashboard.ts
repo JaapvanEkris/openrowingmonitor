@@ -354,7 +354,7 @@ export class PerformanceDashboard extends AppElement {
   render () {
     const { metrics, showAddTile } = this._tileLayout()
     const componentFactories = this.dashboardMetricComponentsFactory(this.appState)
-    const splitBar = splitBarData(this.appState.metrics, this.appState.splitHistory)
+    const splitBar = this.appState.config.guiConfigs.showSplits ? splitBarData(this.appState.metrics, this.appState.splitHistory) : undefined
     const { metricsContext, sessionState } = this.appState.metrics
 
     // Keyed by metric, so every metric keeps its own elements when tiles move: no form control state carries over to

@@ -21,6 +21,7 @@ function createSettingsDialog (): SettingsDialog {
     landscapeDashboardMetrics: [],
     portraitDashboardMetrics: [],
     showIcons: true,
+    showSplits: true,
     trueBlackTheme: false,
     forceCurveDivisionMode: 0,
     autoSplitDistance: 500,
@@ -112,6 +113,7 @@ describe('close', () => {
     dialog._columns = 3
     dialog._rows = 5
     dialog._showIcons = false
+    dialog._showSplits = false
     dialog._trueBlackTheme = true
     dialog._autoSplitDistance = 0
 
@@ -126,6 +128,7 @@ describe('close', () => {
         portrait: { columns: 5, rows: 3 }
       },
       showIcons: false,
+      showSplits: false,
       trueBlackTheme: true,
       autoSplitDistance: 0
     })
@@ -151,6 +154,7 @@ describe('close', () => {
         portrait: { columns: 2, rows: 4 }
       },
       showIcons: true,
+      showSplits: true,
       trueBlackTheme: false,
       autoSplitDistance: 500
     })
@@ -176,6 +180,25 @@ describe('toggleIcons', () => {
     Object.defineProperty(event, 'target', { value: { checked: false } })
     dialog.toggleIcons(event)
     expect(dialog._showIcons).toBe(false)
+  })
+})
+
+describe('show splits', () => {
+  test.each([true, false])('should show the saved setting %s and follow the checkbox', async (saved) => {
+    mockMatchMedia(false)
+    const dialog = createSettingsDialog()
+    dialog.config.showSplits = saved
+
+    document.body.append(dialog)
+    await dialog.updateComplete
+    const checkbox = dialog.renderRoot.querySelector<HTMLInputElement>('input[name="showSplits"]')!
+    expect(checkbox.checked).toBe(saved)
+
+    checkbox.checked = !saved
+    checkbox.dispatchEvent(new Event('change'))
+    dialog.remove()
+
+    expect(dialog._showSplits).toBe(!saved)
   })
 })
 

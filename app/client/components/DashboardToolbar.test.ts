@@ -20,6 +20,7 @@ function createToolbar (config: Partial<AppConfig> = {}): DashboardToolbar {
       landscapeDashboardMetrics: [],
       portraitDashboardMetrics: [],
       showIcons: true,
+      showSplits: true,
       trueBlackTheme: false,
       forceCurveDivisionMode: 0,
       autoSplitDistance: 500,

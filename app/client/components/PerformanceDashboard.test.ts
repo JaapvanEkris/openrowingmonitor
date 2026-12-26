@@ -680,7 +680,7 @@ describe('split bar', () => {
     return container.querySelectorAll('dashboard-split-bar').length
   }
 
-  test('should only take up space when the workout has splits', () => {
+  test('should only take up space when the workout has splits and they are not turned off', () => {
     const dashboard = createDashboard()
     expect(renderedSplitBars(dashboard)).toBe(0)
 
@@ -693,5 +693,8 @@ describe('split bar', () => {
     }
     dashboard.appState.splitHistory = trackSplits(dashboard.appState.splitHistory, dashboard.appState.metrics)
     expect(renderedSplitBars(dashboard)).toBe(1)
+
+    dashboard.appState.config.guiConfigs.showSplits = false
+    expect(renderedSplitBars(dashboard)).toBe(0)
   })
 })

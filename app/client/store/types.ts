@@ -145,6 +145,8 @@ export interface GuiConfig {
   landscapeDashboardMetrics: string[]
   portraitDashboardMetrics: string[]
   showIcons: boolean
+  // shows the split bar in workouts with splits
+  showSplits: boolean
   trueBlackTheme: boolean
   forceCurveDivisionMode: number
   // adds a split every so many meters to workouts set in the GUI (0 = off)

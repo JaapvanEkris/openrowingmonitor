@@ -96,6 +96,9 @@ export class DashboardActions extends AppElement {
   @query('input[name="showIcons"]')
   _showIconInput!: HTMLInputElement
 
+  @query('input[name="showSplits"]')
+  _showSplitsInput!: HTMLInputElement
+
   @query('input[name="trueBlackTheme"]')
   _trueBlackThemeInput!: HTMLInputElement
 
@@ -110,6 +113,9 @@ export class DashboardActions extends AppElement {
 
   @state()
   _showIcons = true
+
+  @state()
+  _showSplits = true
 
   @state()
   _trueBlackTheme = false
@@ -176,6 +182,10 @@ export class DashboardActions extends AppElement {
           <input @change=${this.toggleIcons} name="showIcons" type="checkbox" />
         </label>
         <label class="checkbox-setting">
+          <span>Show splits</span>
+          <input @change=${this.toggleSplits} name="showSplits" type="checkbox" />
+        </label>
+        <label class="checkbox-setting">
           <span>True Black</span>
           <input @change=${this.toggleTrueBlackTheme} name="trueBlackTheme" type="checkbox" />
         </label>
@@ -191,14 +201,20 @@ export class DashboardActions extends AppElement {
     this._columns = orientConfig.columns
     this._rows = orientConfig.rows
     this._showIcons = this.config.showIcons
+    this._showSplits = this.config.showSplits
     this._trueBlackTheme = this.config.trueBlackTheme ?? false
     this._autoSplitDistance = this.config.autoSplitDistance
     this._showIconInput.checked = this._showIcons
+    this._showSplitsInput.checked = this._showSplits
     this._trueBlackThemeInput.checked = this._trueBlackTheme
   }
 
   toggleIcons (e: Event) {
     this._showIcons = (e.target as HTMLInputElement).checked
+  }
+
+  toggleSplits (e: Event) {
+    this._showSplits = (e.target as HTMLInputElement).checked
   }
 
   toggleTrueBlackTheme (e: Event) {
@@ -220,6 +236,7 @@ export class DashboardActions extends AppElement {
       this.sendEvent('changeGuiSetting', {
         gridConfig,
         showIcons: this._showIcons,
+        showSplits: this._showSplits,
         trueBlackTheme: this._trueBlackTheme,
         autoSplitDistance: this._autoSplitDistance
       })

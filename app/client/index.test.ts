@@ -73,6 +73,11 @@ describe('saved settings', () => {
     const app = new App()
     expect(app.getState().config.guiConfigs.autoSplitDistance).toBe(0)
   })
+
+  test('should keep the splits hidden after a reload', () => {
+    new App().dispatchEvent(new CustomEvent('changeGuiSetting', { detail: { showSplits: false } }))
+    expect(new App().getState().config.guiConfigs.showSplits).toBe(false)
+  })
 })
 
 describe('settings migration', () => {
