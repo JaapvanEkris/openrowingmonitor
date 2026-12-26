@@ -6,6 +6,7 @@
 /* eslint-disable no-console -- This runs client side, so I guess we have no logging capabilities? */
 import NoSleep from '@zakj/no-sleep'
 import { APP_STATE } from '../store/appState'
+import { trackSplits } from './split-utils'
 import type { AppState } from '../store/types'
 
 interface AppInterface {
@@ -59,7 +60,9 @@ export function createApp (app: AppInterface) {
             break
           }
           case 'metrics': {
-            app.updateState({ ...app.getState(), metrics: data })
+            // done here and not in a component, as components can skip messages
+            const appState = app.getState()
+            app.updateState({ ...appState, metrics: data, splitHistory: trackSplits(appState.splitHistory, data) })
             break
           }
           default: {

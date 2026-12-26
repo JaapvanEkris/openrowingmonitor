@@ -51,6 +51,12 @@ export interface CaloriesData {
 
 export interface IntervalData {
   type: string
+  // the split number, only present on a split
+  number?: number
+  // the position in the workout plan, only present on an interval
+  workoutStepNumber?: number
+  // only present on a workout
+  numberOfIntervals?: number
   numberOfStrokes?: number
   distance: DistanceData
   movingTime: MovingTimeData
@@ -103,6 +109,26 @@ export interface RowingMetrics {
   heartRateBatteryLevel?: number
   interval: IntervalData
   workout?: IntervalData
+  split?: IntervalData
+}
+
+export interface FinishedSplit {
+  type: 'work' | 'rest'
+  distance: number
+  movingTime: number
+}
+
+// The splits the client has seen since it was opened, as the server only sends the current one
+export interface SplitHistory {
+  finished: FinishedSplit[]
+  current?: { number: number, type: string, startDistance: number, startTime: number, target: number }
+  // the interval of the workout plan the current split is in
+  step?: number
+  // the type and full size of the splits in the current interval
+  splitType?: string
+  splitSize?: number
+  // true once the last split has been added to the finished ones
+  isClosed?: boolean
 }
 
 export interface GridOrientationConfig {
@@ -137,6 +163,7 @@ export interface AppConfig {
 
 export interface AppState {
   metrics: RowingMetrics
+  splitHistory: SplitHistory
   config: AppConfig
 }
 

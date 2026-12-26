@@ -9,12 +9,14 @@ import { performanceDashboardStyles } from './PerformanceDashboard.styles'
 import { customElement, property, state } from 'lit/decorators.js'
 import { repeat } from 'lit/directives/repeat.js'
 import './DashboardToolbar'
+import './DashboardSplitBar'
 import './SettingsDialog'
 import './WorkoutDialog'
 import { DASHBOARD_METRICS, layoutMetricsForGrid } from '../store/dashboardMetrics'
 import { APP_STATE } from '../store/appState'
 import { iconGrip } from '../lib/icons'
 import { moveMetric } from '../lib/retile-utils'
+import { splitBarData } from '../lib/split-utils'
 import { TileDragController } from './TileDragController'
 import { FlipController } from './FlipController'
 import type { AppState, GridOrientationConfig } from '../store/types'
@@ -352,6 +354,8 @@ export class PerformanceDashboard extends AppElement {
   render () {
     const { metrics, showAddTile } = this._tileLayout()
     const componentFactories = this.dashboardMetricComponentsFactory(this.appState)
+    const splitBar = splitBarData(this.appState.metrics, this.appState.splitHistory)
+    const { metricsContext, sessionState } = this.appState.metrics
 
     // Keyed by metric, so every metric keeps its own elements when tiles move: no form control state carries over to
     // another tile, and the force curve keeps its chart
@@ -367,6 +371,7 @@ export class PerformanceDashboard extends AppElement {
         class="metrics-grid"
         style="--grid-columns: ${this._columns}; --grid-rows: ${this._rows};"
       >${tiles}${showAddTile ? this._renderAddTile() : ''}${this._tileDrag.renderDropIndicator()}</section>
+      ${splitBar ? html`<dashboard-split-bar .data=${splitBar} .updateSplitBar=${metricsContext?.isRecoveryStart || sessionState !== 'Rowing'}></dashboard-split-bar>` : ''}
       ${this._dialog ? this._dialog : ''}
     `
   }

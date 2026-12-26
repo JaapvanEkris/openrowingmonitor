@@ -37,6 +37,8 @@ export const APP_STATE: AppState = {
       }
     }
   },
+  // the finished splits, the metrics only contain the current one
+  splitHistory: { finished: [] },
   config: {
     // currently can be FTMS, FTMSBIKE, PM5, CSC, CPS, OFF
     blePeripheralMode: '',

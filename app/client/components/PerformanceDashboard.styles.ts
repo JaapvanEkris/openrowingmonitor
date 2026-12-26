@@ -12,7 +12,7 @@ export const performanceDashboardStyles = css`
     grid-template:
       "toolbar" auto
       "metrics" 1fr
-      / 1fr;
+      / minmax(0, 1fr); /* a wide toolbar or split bar must not widen the page */
     height: 100vh;
     gap: 1vw;
     box-sizing: border-box;
