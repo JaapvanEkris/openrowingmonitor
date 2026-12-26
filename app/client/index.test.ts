@@ -67,6 +67,14 @@ describe('dashboard metrics validation', () => {
   })
 })
 
+describe('saved settings', () => {
+  test('should keep auto split turned off after a reload', () => {
+    new App().dispatchEvent(new CustomEvent('changeGuiSetting', { detail: { autoSplitDistance: 0 } }))
+    const app = new App()
+    expect(app.getState().config.guiConfigs.autoSplitDistance).toBe(0)
+  })
+})
+
 describe('settings migration', () => {
   test('should turn the old 12 cell grid setting into a 4x3 landscape and 2x6 portrait grid', () => {
     localStorage.setItem('maxNumberOfTiles', '12')

@@ -154,7 +154,7 @@ export class PerformanceDashboard extends AppElement {
     this.sendEvent('workout-open', type)
     this._dialog = html`
       <workout-dialog
-        .type=${type}
+        .type=${type} .autoSplitDistance=${this.appState.config.guiConfigs.autoSplitDistance}
         @close=${() => { this._dialog = null }}
       ></workout-dialog>
     `

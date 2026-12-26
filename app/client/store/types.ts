@@ -121,6 +121,8 @@ export interface GuiConfig {
   showIcons: boolean
   trueBlackTheme: boolean
   forceCurveDivisionMode: number
+  // adds a split every so many meters to workouts set in the GUI (0 = off)
+  autoSplitDistance: number
   gridConfig: GridConfig
 }
 

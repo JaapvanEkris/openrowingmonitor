@@ -181,6 +181,19 @@ describe('_getOrientationMetrics', () => {
   })
 })
 
+describe('_handleWorkoutOpen', () => {
+  test('should pass the workout type and the auto split setting to the workout dialog', () => {
+    const dashboard = createDashboard()
+    dashboard.appState.config.guiConfigs.autoSplitDistance = 750
+
+    dashboard._handleWorkoutOpen('time')
+    const container = document.createElement('div')
+    render(dashboard._dialog, container)
+
+    expect(container.querySelector('workout-dialog')).toMatchObject({ type: 'time', autoSplitDistance: 750 })
+  })
+})
+
 describe('_handleRetileModeChanged', () => {
   function mockMatchMedia (isPortrait: boolean) {
     vi.spyOn(window, 'matchMedia').mockReturnValue({
