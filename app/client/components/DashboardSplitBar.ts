@@ -89,12 +89,14 @@ export class DashboardSplitBar extends AppElement {
       background: var(--theme-progress-fill);
     }
 
+    /* A pause has no progress of its own, so it fills the entire block */
     .current.paused {
+      background: var(--theme-rest-color);
       border-color: var(--theme-rest-color);
     }
 
     .paused .fill {
-      background: var(--theme-rest-color);
+      display: none;
     }
 
     .unknown {
