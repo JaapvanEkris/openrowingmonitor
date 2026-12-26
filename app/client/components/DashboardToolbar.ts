@@ -27,12 +27,17 @@ export class DashboardToolbar extends AppElement {
       display: flex;
       align-items: center;
       gap: 0.3em;
-      flex-wrap: wrap;
+    }
+
+    /* Always one row: a second one would move all the tiles. The label of the Bluetooth mode gives way instead */
+    .button-group:last-of-type {
+      min-width: 0;
     }
 
     button {
-      position: relative;
       display: flex;
+      flex: none;
+      flex-direction: column;
       justify-content: center;
       align-items: center;
       width: 2.5em;
@@ -42,7 +47,7 @@ export class DashboardToolbar extends AppElement {
       border-radius: var(--theme-border-radius);
       background: var(--theme-button-color);
       color: var(--theme-font-color);
-      font-size: 0.4em;
+      font-size: max(0.4em, 12px); /* keeps the buttons large enough to touch on a small screen */
       cursor: pointer;
     }
 
@@ -56,14 +61,12 @@ export class DashboardToolbar extends AppElement {
     }
 
     button .text {
-      position: absolute;
-      left: 2px;
-      bottom: 2px;
-      font-size: 40%;
+      font-size: max(0.5em, 8px);
+      line-height: 1;
     }
 
     .icon {
-      height: 1.2em;
+      height: 1.4em;
     }
 
     .peripheral-mode-container {
@@ -71,6 +74,7 @@ export class DashboardToolbar extends AppElement {
       flex-direction: row;
       align-items: center;
       gap: 0.1em;
+      min-width: 0;
     }
 
     .peripheral-mode {

@@ -51,9 +51,10 @@
       overscroll-behavior: contain;
     }
 
+    /* Also based on the width, as the height changes when the browser goes full screen */
     @media (orientation: portrait) {
       body {
-        font-size: calc(16px + (60 - 16) * ((100vh - 300px) / (1920 - 300)));
+        font-size: calc(16px + (60 - 16) * ((170vw - 300px) / (1920 - 300)));
       }
     }
   </style>
