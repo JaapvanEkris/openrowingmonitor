@@ -13,10 +13,11 @@ import type { GuiConfig } from '../store/types'
 @customElement('settings-dialog')
 export class DashboardActions extends AppElement {
   static styles = css`
-    .settings-dialog {
+    .settings-list {
       display: flex;
       flex-direction: column;
       gap: 12px;
+      font-size: 55%;
     }
 
     .grid-config {
@@ -32,14 +33,12 @@ export class DashboardActions extends AppElement {
     }
 
     .grid-config legend {
-      font-size: 0.6em;
       text-align: left;
     }
 
     .grid-config label {
       display: flex;
       flex-direction: column;
-      font-size: 0.6em;
       margin-top: 6px;
     }
 
@@ -50,7 +49,7 @@ export class DashboardActions extends AppElement {
 
     input[type="checkbox"] {
       cursor: pointer;
-      align-self: center;
+      flex-shrink: 0;
       width: 1.5em;
       height: 1.5em;
     }
@@ -69,20 +68,17 @@ export class DashboardActions extends AppElement {
       text-align: center;
     }
 
-    .show-icons-selector {
+    .checkbox-settings {
       display: flex;
+      flex-wrap: wrap;
+      gap: 12px 24px;
+    }
+
+    .checkbox-setting {
+      display: flex;
+      align-items: center;
       gap: 8px;
-    }
-
-    .experimental-settings {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .experimental-settings label {
       width: fit-content;
-      margin-top: 8px;
-      font-size: 0.7em;
     }
 
     app-dialog > *:last-child {
@@ -133,44 +129,43 @@ export class DashboardActions extends AppElement {
 
   render () {
     return html`
-    <app-dialog class="settings-dialog" .isValid=${true} @close=${this.close}>
+    <app-dialog .isValid=${true} @close=${this.close}>
     <p class="dialog-title">${iconSettings}<br/>Settings</p>
 
-    <div class="grid-config">
-      <fieldset>
-        <legend>Grid layout (${this._isPortrait ? 'portrait' : 'landscape'})</legend>
-        <label>
-          <span>Columns: ${this._columns}</span>
-          <input
-            type="range" min="1" .max=${this._isPortrait ? '4' : '8'}
-            .value=${String(this._columns)}
-            @input=${(e: Event) => { this._columns = parseInt((e.target as HTMLInputElement).value, 10) }}
-          />
-        </label>
-        <label>
-          <span>Rows: ${this._rows}</span>
-          <input
-            type="range" min="1" .max=${this._isPortrait ? '8' : '4'}
-            .value=${String(this._rows)}
-            @input=${(e: Event) => { this._rows = parseInt((e.target as HTMLInputElement).value, 10) }}
-          />
-        </label>
-      </fieldset>
-    </div>
+    <div class="settings-list">
+      <div class="grid-config">
+        <fieldset>
+          <legend>Grid layout (${this._isPortrait ? 'portrait' : 'landscape'})</legend>
+          <label>
+            <span>Columns: ${this._columns}</span>
+            <input
+              type="range" min="1" .max=${this._isPortrait ? '4' : '8'}
+              .value=${String(this._columns)}
+              @input=${(e: Event) => { this._columns = parseInt((e.target as HTMLInputElement).value, 10) }}
+            />
+          </label>
+          <label>
+            <span>Rows: ${this._rows}</span>
+            <input
+              type="range" min="1" .max=${this._isPortrait ? '8' : '4'}
+              .value=${String(this._rows)}
+              @input=${(e: Event) => { this._rows = parseInt((e.target as HTMLInputElement).value, 10) }}
+            />
+          </label>
+        </fieldset>
+      </div>
 
-    <p class="show-icons-selector">
-      <label>
-        <span>Show icons</span>
-        <input @change=${this.toggleIcons} name="showIcons" type="checkbox" />
-      </label>
-    </p>
-    <p class="experimental-settings">
-      Experimental settings:
-      <label>
-        <span>True Black theme (OLED/AMOLED)</span>
-        <input @change=${this.toggleTrueBlackTheme} name="trueBlackTheme" type="checkbox" />
-      </label>
-    </p>
+      <div class="checkbox-settings">
+        <label class="checkbox-setting">
+          <span>Show icons</span>
+          <input @change=${this.toggleIcons} name="showIcons" type="checkbox" />
+        </label>
+        <label class="checkbox-setting">
+          <span>True Black</span>
+          <input @change=${this.toggleTrueBlackTheme} name="trueBlackTheme" type="checkbox" />
+        </label>
+      </div>
+    </div>
     </app-dialog>
   `
   }
