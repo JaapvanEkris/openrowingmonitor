@@ -23,6 +23,11 @@ export const performanceDashboardStyles = css`
     grid-area: toolbar;
   }
 
+  /* An open dialog must not take up space below the tiles */
+  settings-dialog, workout-dialog {
+    position: absolute;
+  }
+
   .metrics-grid {
     grid-area: metrics;
     display: grid;

@@ -74,7 +74,15 @@ export class DashboardToolbar extends AppElement {
     }
 
     .peripheral-mode {
-      font-size: 0.3em;
+      max-height: 2.2em; /* two lines */
+      overflow: hidden;
+      font-size: max(0.3em, 11px);
+      line-height: 1.1;
+    }
+
+    /* An open dialog must not take up space between the buttons */
+    app-dialog {
+      position: absolute;
     }
 
     .fullscreen-icon { display: flex; }
@@ -252,7 +260,7 @@ export class DashboardToolbar extends AppElement {
   uploadTraining () {
     this._dialog = html`
       <app-dialog @close=${(event: CustomEvent) => {
-        // this._dialog = undefined
+        this._dialog = undefined
         if (event.detail === 'confirm') {
           this.sendEvent('triggerAction', { command: 'upload' })
         }
