@@ -57,6 +57,7 @@ export const performanceDashboardStyles = css`
     bottom: 0.2em;
     left: 0.2em;
     right: 0.2em;
+    gap: 0.12em;
     z-index: 10;
   }
 
@@ -66,7 +67,8 @@ export const performanceDashboardStyles = css`
     justify-content: center;
     flex-shrink: 0;
     font-size: 0.5em;
-    padding: 0 0.3em;
+    padding: 0 0.4em;
+    background: var(--theme-button-color);
     cursor: grab;
     touch-action: none; /* a drag on the grip moves the tile, it must not scroll or zoom the page */
     -webkit-touch-callout: none; /* no iOS long-press menu */
@@ -74,7 +76,8 @@ export const performanceDashboardStyles = css`
   }
 
   .retile-grip .icon {
-    height: 1.4em;
+    height: 1.1em;
+    opacity: 0.85;
   }
 
   .retile-grip:focus-visible {
