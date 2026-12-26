@@ -36,13 +36,17 @@ export class DashboardActions extends AppElement {
       text-align: left;
     }
 
-    .grid-config label {
+    .grid-config label,
+    .range-setting {
       display: flex;
       flex-direction: column;
+    }
+
+    .grid-config label {
       margin-top: 6px;
     }
 
-    .grid-config input[type="range"] {
+    input[type="range"] {
       width: 100%;
       cursor: pointer;
     }
@@ -110,6 +114,9 @@ export class DashboardActions extends AppElement {
   @state()
   _trueBlackTheme = false
 
+  @state()
+  _autoSplitDistance = 500
+
   _orientationMediaQuery: MediaQueryList | null = null
   _handleOrientationChange = (e: MediaQueryListEvent) => {
     ;[this._columns, this._rows] = [this._rows, this._columns]
@@ -155,6 +162,14 @@ export class DashboardActions extends AppElement {
         </fieldset>
       </div>
 
+      <label class="range-setting">
+        <span>Auto split: ${this._autoSplitDistance > 0 ? `${this._autoSplitDistance} m` : 'off'}</span>
+        <input
+          name="autoSplitDistance" type="range" min="0" max="2000" step="250"
+          .value=${String(this._autoSplitDistance)}
+          @input=${(e: Event) => { this._autoSplitDistance = parseInt((e.target as HTMLInputElement).value, 10) }}
+        />
+      </label>
       <div class="checkbox-settings">
         <label class="checkbox-setting">
           <span>Show icons</span>
@@ -177,6 +192,7 @@ export class DashboardActions extends AppElement {
     this._rows = orientConfig.rows
     this._showIcons = this.config.showIcons
     this._trueBlackTheme = this.config.trueBlackTheme ?? false
+    this._autoSplitDistance = this.config.autoSplitDistance
     this._showIconInput.checked = this._showIcons
     this._trueBlackThemeInput.checked = this._trueBlackTheme
   }
@@ -204,7 +220,8 @@ export class DashboardActions extends AppElement {
       this.sendEvent('changeGuiSetting', {
         gridConfig,
         showIcons: this._showIcons,
-        trueBlackTheme: this._trueBlackTheme
+        trueBlackTheme: this._trueBlackTheme,
+        autoSplitDistance: this._autoSplitDistance
       })
     }
   }

@@ -54,6 +54,7 @@ export const APP_STATE: AppState = {
       showIcons: true,
       trueBlackTheme: false,
       forceCurveDivisionMode: 0,
+      autoSplitDistance: 500,
       gridConfig: {
         landscape: { columns: 4, rows: 2 },
         portrait: { columns: 2, rows: 4 }

@@ -76,3 +76,15 @@ describe('buildWorkoutPlan', () => {
     ])
   })
 })
+
+describe('buildWorkoutPlan with splits', () => {
+  test.each(['distance', 'time', 'calories'])('should add the split distance to a %s workout', (type) => {
+    expect(buildWorkoutPlan(type, 1000, 250)[0]).toMatchObject({
+      type, split: { type: 'distance', targetDistance: '250', targetTime: '0' }
+    })
+  })
+
+  test('should not add a split when the split distance is 0', () => {
+    expect(buildWorkoutPlan('distance', 1000, 0)[0]).not.toHaveProperty('split')
+  })
+})

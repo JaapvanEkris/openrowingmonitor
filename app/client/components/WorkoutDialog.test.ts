@@ -128,6 +128,20 @@ describe('_onClose', () => {
     })
   })
 
+  test('should add the auto split distance to the plan as a split', () => {
+    const dialog = createDialog('distance')
+    dialog.autoSplitDistance = 500
+    dialog._total = 2000
+    const events: CustomEvent[] = []
+    dialog.addEventListener('triggerAction', (e) => { events.push(e as CustomEvent) })
+
+    dialog._onClose(new CustomEvent('close', { detail: 'confirm' }))
+
+    expect(events[0].detail.data).toEqual([
+      { type: 'distance', targetDistance: '2000', targetTime: '0', split: { type: 'distance', targetDistance: '500', targetTime: '0' } }
+    ])
+  })
+
   test('should not dispatch triggerAction when total is 0', () => {
     const dialog = createDialog('distance')
     dialog._total = 0
