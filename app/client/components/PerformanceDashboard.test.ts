@@ -8,6 +8,7 @@ import { render, type TemplateResult } from 'lit'
 import { PerformanceDashboard } from './PerformanceDashboard'
 import { DASHBOARD_METRICS } from '../store/dashboardMetrics'
 import { APP_STATE } from '../store/appState'
+import { trackSplits } from '../lib/split-utils'
 
 function createDashboard (): PerformanceDashboard {
   const dashboard = new PerformanceDashboard()
@@ -178,6 +179,19 @@ describe('_getOrientationMetrics', () => {
     dashboard.appState.config.guiConfigs.landscapeDashboardMetrics = ['distance', 'pace']
     dashboard.appState.config.guiConfigs.portraitDashboardMetrics = ['timer', 'power']
     expect(dashboard._getOrientationMetrics()).toEqual(['timer', 'power'])
+  })
+})
+
+describe('_handleWorkoutOpen', () => {
+  test('should pass the workout type and the auto split setting to the workout dialog', () => {
+    const dashboard = createDashboard()
+    dashboard.appState.config.guiConfigs.autoSplitDistance = 750
+
+    dashboard._handleWorkoutOpen('time')
+    const container = document.createElement('div')
+    render(dashboard._dialog, container)
+
+    expect(container.querySelector('workout-dialog')).toMatchObject({ type: 'time', autoSplitDistance: 750 })
   })
 })
 
@@ -655,5 +669,29 @@ describe('animating retile edits', () => {
     dashboard._handleRetileModeChanged(new CustomEvent('retile-mode-changed', { detail: { active: true } }))
     dashboard._handleOrientationChange()
     expect(prepare).not.toHaveBeenCalled()
+  })
+})
+
+describe('split bar', () => {
+  // Counts the split bars by rendering the dashboard's template outside of the component
+  function renderedSplitBars (dashboard: PerformanceDashboard): number {
+    const container = document.createElement('div')
+    render(dashboard.render() as TemplateResult, container)
+    return container.querySelectorAll('dashboard-split-bar').length
+  }
+
+  test('should only take up space when the workout has splits', () => {
+    const dashboard = createDashboard()
+    expect(renderedSplitBars(dashboard)).toBe(0)
+
+    const distance = { absoluteStart: 0, fromStart: 100, target: 500, toEnd: 400 }
+    const movingTime = { absoluteStart: 0, sinceStart: 25, toEnd: 0 }
+    dashboard.appState.metrics = {
+      ...dashboard.appState.metrics,
+      interval: { type: 'distance', distance: { ...distance, target: 2000, toEnd: 1900 }, movingTime },
+      split: { type: 'distance', number: 0, distance, movingTime }
+    }
+    dashboard.appState.splitHistory = trackSplits(dashboard.appState.splitHistory, dashboard.appState.metrics)
+    expect(renderedSplitBars(dashboard)).toBe(1)
   })
 })

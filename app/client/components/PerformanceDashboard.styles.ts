@@ -12,7 +12,7 @@ export const performanceDashboardStyles = css`
     grid-template:
       "toolbar" auto
       "metrics" 1fr
-      / 1fr;
+      / minmax(0, 1fr); /* a wide toolbar or split bar must not widen the page */
     height: 100vh;
     gap: 1vw;
     box-sizing: border-box;
@@ -21,6 +21,11 @@ export const performanceDashboardStyles = css`
 
   dashboard-toolbar {
     grid-area: toolbar;
+  }
+
+  /* An open dialog must not take up space below the tiles */
+  settings-dialog, workout-dialog {
+    position: absolute;
   }
 
   .metrics-grid {

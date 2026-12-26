@@ -22,6 +22,7 @@ function createToolbar (config: Partial<AppConfig> = {}): DashboardToolbar {
       showIcons: true,
       trueBlackTheme: false,
       forceCurveDivisionMode: 0,
+      autoSplitDistance: 500,
       gridConfig: {
         landscape: { columns: 4, rows: 2 },
         portrait: { columns: 2, rows: 4 }
@@ -95,6 +96,26 @@ describe('renderOptionalButtons', () => {
     // Shutdown is gated by _appMode === 'KIOSK'
     const buttonsWithoutFullscreen = buttons.filter((b) => String(b).includes('Shutdown'))
     expect(buttonsWithoutFullscreen.length).toBe(0)
+  })
+})
+
+describe('dialogs', () => {
+  test.each([
+    ['upload', (toolbar: DashboardToolbar) => { toolbar.uploadTraining() }],
+    ['shutdown', (toolbar: DashboardToolbar) => { toolbar.shutdown() }]
+  ])('should remove the %s dialog when it closes, so it can be opened again', (command, open) => {
+    for (const detail of ['cancel', 'confirm']) {
+      const toolbar = createToolbar()
+      const actions: string[] = []
+      toolbar.addEventListener('triggerAction', (event) => { actions.push((event as CustomEvent).detail.command) })
+
+      open(toolbar)
+      const onClose = toolbar._dialog?.values.find((value) => typeof value === 'function') as (event: CustomEvent) => void
+      onClose(new CustomEvent('close', { detail }))
+
+      expect(toolbar._dialog).toBeUndefined()
+      expect(actions).toEqual(detail === 'confirm' ? [command] : [])
+    }
   })
 })
 

@@ -124,3 +124,19 @@ describe('resetFields', () => {
     }
   })
 })
+
+describe('metrics message', () => {
+  test('should keep track of the splits in every message', () => {
+    const { appInterface } = createTestApp()
+    const receive = MockWebSocket.instances[0].listeners.message[0]
+    const metrics = (number: number, start: number) => ({
+      ...APP_STATE.metrics,
+      sessionState: 'Rowing',
+      split: { number, type: 'distance', distance: { absoluteStart: start, fromStart: 0, target: 500, toEnd: 500 }, movingTime: { absoluteStart: start / 4, sinceStart: 0 } }
+    })
+    receive({ data: JSON.stringify({ type: 'metrics', data: metrics(0, 0) }) })
+    receive({ data: JSON.stringify({ type: 'metrics', data: metrics(1, 500) }) })
+
+    expect(appInterface.getState().splitHistory.finished).toEqual([{ type: 'work', distance: 500, movingTime: 125 }])
+  })
+})

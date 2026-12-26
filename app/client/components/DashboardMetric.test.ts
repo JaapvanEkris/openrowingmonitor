@@ -11,7 +11,6 @@ describe('value display', () => {
     const el = new DashboardMetric()
     el.value = undefined
     const result = (el as any).render()
-    // The template contains: ${this.value !== undefined ? this.value : '--'}
     expect(result.values).toContain('--')
   })
 
@@ -38,7 +37,14 @@ describe('icon rendering', () => {
     const result = (el as any).render()
     // When icon is not '', hasIcon is true, so the div class is 'icon'
     expect(result.values).toContain('icon')
-    // metric-value gets 'with-icon' added via template interpolation
-    expect(result.values).toContain('with-icon')
+  })
+})
+
+describe('value width', () => {
+  test('should make room for every character, so a long value gets a smaller font', () => {
+    const el = new DashboardMetric()
+    expect(el._valueWidth('2:05')).toBeCloseTo(2.28)
+    expect(el._valueWidth(21097)).toBeCloseTo(3.2)
+    expect(el._valueWidth('1:23:45')).toBeGreaterThan(el._valueWidth('23:45'))
   })
 })
