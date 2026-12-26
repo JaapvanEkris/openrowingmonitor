@@ -32,7 +32,7 @@ Another option is to dedicate a CPU to Open Rowing Monitor and run the CPU's in 
 
 Typically, Raspbian is configured to reduce energy consumption, using the *ondemand* CPU governor. For low latency applications, this isn't sufficient. To get the most out of the CPU, we need to use the *performance* governor.
 
-Next, we need to istall cpufrequtils to allow control over the CPU governor:
+Next, we need to install cpufrequtils to allow control over the CPU governor:
 
 ```zsh
 sudo apt-get install cpufrequtils
@@ -51,6 +51,34 @@ sudo cpufreq-info
 ```
 
 If all went well, your CPU is now in "Performance" mode. Please note that a Raspberry Pi will run hot and consume a lot more energy.
+
+### Throttling and cooling
+
+Even with the *performance* governor, a Raspberry Pi will slow down its CPU when its power supply is too weak or when it gets too hot. This is called **throttling**, and it leaves less CPU capacity to process the incoming impulses. The limits are:
+
+- **Under-voltage**: when the supply voltage drops below roughly 4.63 V, the CPU is throttled. A cable with wires that are too thin can cause this as well.
+- **Heat**: between 80 °C and 85 °C the CPU is progressively throttled. The Raspberry Pi 3 Model A+ and B+ also have a soft limit at 60 °C, where the CPU drops from 1.4 GHz to 1.2 GHz.
+
+You can check for both, preferably while rowing, by executing:
+
+```zsh
+vcgencmd get_throttled
+vcgencmd measure_temp
+```
+
+The first command reports what is happening right now, as well as what has happened since the last boot. The second reports the current temperature. Typical values for `get_throttled` are:
+
+| Value | Meaning |
+| --- | --- |
+| `0x0` | No problems detected since the last boot |
+| `0x50005` | Under-voltage and throttling are happening right now |
+| `0x50000` | Under-voltage and throttling have happened since the last boot, but not right now |
+
+Other values are possible as well, for example `0x80008` when the soft temperature limit is active ([see the Raspberry Pi documentation for all flags](https://www.raspberrypi.com/documentation/computers/os.html#get_throttled)). Please note that the Raspberry Pi Zero 2 W can't detect under-voltage, so there `0x0` doesn't rule out a weak power supply.
+
+If under-voltage is reported, use a power supply that keeps its voltage under load ([see the recommended power supplies](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#power-supply)) and a short cable with thick wires. If heat is the issue, add a heatsink or a small fan. After a reboot, you can check again.
+
+As an example, a Raspberry Pi 3 Model B running Open Rowing Monitor reported `0x50005`, and its kernel log showed repeated under-voltage during rowing. After switching to a different power supply and a thicker cable, and leaving out a USB adapter, it reported `0x0` after a short test row. As these were changed together, we can't tell which one was the cause.
 
 ### Services you can disable safely
 
