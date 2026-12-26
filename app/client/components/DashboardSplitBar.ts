@@ -86,7 +86,7 @@ export class DashboardSplitBar extends AppElement {
     .fill {
       position: absolute;
       inset: 0 auto 0 0;
-      background: var(--theme-progress-fill);
+      background: var(--theme-progress-color); /* stands out from the finished splits */
     }
 
     /* A pause has no progress of its own, so it fills the entire block */
