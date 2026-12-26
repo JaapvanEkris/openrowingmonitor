@@ -34,7 +34,7 @@
   "dependencies": {
     "@markw65/fit-file-writer": "^0.1.9",
     "@zakj/no-sleep": "^0.13.6",
-    "ble-host": "github:Abasz/node-ble-host",
+    "ble-host": "github:Abasz/node-ble-host#da187080e412f086bf4afaa4614a1b7c7b326c01",
     "chart.js": "^4.5.1",
     "chartjs-plugin-datalabels": "^2.2.0",
     "finalhandler": "^2.1.1",
