@@ -697,4 +697,13 @@ describe('split bar', () => {
     dashboard.appState.config.guiConfigs.showSplits = false
     expect(renderedSplitBars(dashboard)).toBe(0)
   })
+
+  test('should show an example while retiling without a workout, unless the splits are turned off', () => {
+    const dashboard = createDashboard()
+    dashboard._retileMode = true
+    expect(renderedSplitBars(dashboard)).toBe(1)
+
+    dashboard.appState.config.guiConfigs.showSplits = false
+    expect(renderedSplitBars(dashboard)).toBe(0)
+  })
 })

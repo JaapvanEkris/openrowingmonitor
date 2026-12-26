@@ -36,7 +36,7 @@ export class DashboardActions extends AppElement {
       text-align: left;
     }
 
-    .grid-config label,
+    .grid-config label:not(.checkbox-setting),
     .range-setting {
       display: flex;
       flex-direction: column;
@@ -165,6 +165,10 @@ export class DashboardActions extends AppElement {
               @input=${(e: Event) => { this._rows = parseInt((e.target as HTMLInputElement).value, 10) }}
             />
           </label>
+          <label class="checkbox-setting">
+            <span>Show splits</span>
+            <input @change=${this.toggleSplits} name="showSplits" type="checkbox" />
+          </label>
         </fieldset>
       </div>
 
@@ -180,10 +184,6 @@ export class DashboardActions extends AppElement {
         <label class="checkbox-setting">
           <span>Show icons</span>
           <input @change=${this.toggleIcons} name="showIcons" type="checkbox" />
-        </label>
-        <label class="checkbox-setting">
-          <span>Show splits</span>
-          <input @change=${this.toggleSplits} name="showSplits" type="checkbox" />
         </label>
         <label class="checkbox-setting">
           <span>True Black</span>

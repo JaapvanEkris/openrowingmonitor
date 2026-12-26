@@ -16,7 +16,7 @@ import { DASHBOARD_METRICS, layoutMetricsForGrid } from '../store/dashboardMetri
 import { APP_STATE } from '../store/appState'
 import { iconGrip } from '../lib/icons'
 import { moveMetric } from '../lib/retile-utils'
-import { splitBarData } from '../lib/split-utils'
+import { EXAMPLE_SPLITS, splitBarData } from '../lib/split-utils'
 import { TileDragController } from './TileDragController'
 import { FlipController } from './FlipController'
 import type { AppState, GridOrientationConfig } from '../store/types'
@@ -354,7 +354,9 @@ export class PerformanceDashboard extends AppElement {
   render () {
     const { metrics, showAddTile } = this._tileLayout()
     const componentFactories = this.dashboardMetricComponentsFactory(this.appState)
-    const splitBar = this.appState.config.guiConfigs.showSplits ? splitBarData(this.appState.metrics, this.appState.splitHistory) : undefined
+    const splitBar = this.appState.config.guiConfigs.showSplits ?
+      splitBarData(this.appState.metrics, this.appState.splitHistory) ?? (this._retileMode ? EXAMPLE_SPLITS : undefined) :
+      undefined
     const { metricsContext, sessionState } = this.appState.metrics
 
     // Keyed by metric, so every metric keeps its own elements when tiles move: no form control state carries over to

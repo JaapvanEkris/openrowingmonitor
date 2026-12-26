@@ -20,6 +20,15 @@ export interface SplitBarData {
   upcoming: number | null
 }
 
+// Shown while retiling without a workout, as the bar takes up space that the tiles have to share
+export const EXAMPLE_SPLITS: SplitBarData = {
+  older: ['work', 'work'],
+  lastPace: '2:00.0',
+  restAfterLast: false,
+  current: { progress: 0.4, label: 'Example', isPaused: false },
+  upcoming: 2
+}
+
 /**
  * Updates the list of finished splits with a new metrics message.
  * The server doesn't send a message for every split end, and it repeats messages (including their metricsContext flags).
