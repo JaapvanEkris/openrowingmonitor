@@ -159,20 +159,7 @@ export class DashboardForceCurve extends AppElement {
               }
             }
           },
-          animations: {
-            tension: {
-              duration: 200,
-              easing: 'easeInQuad'
-            },
-            y: {
-              duration: 200,
-              easing: 'easeInQuad'
-            },
-            x: {
-              duration: 200,
-              easing: 'easeInQuad'
-            }
-          }
+          animation: false // an animation redraws the entire chart for every frame, which is slow on a Raspberry Pi
         }
       }
     )
