@@ -36,8 +36,8 @@ export class DashboardSplitBar extends AppElement {
 
     .block span {
       font-size: 0.6em;
-      /* an outline, to keep the text apart from the fill */
-      text-shadow: 0 0 0.1em var(--theme-widget-color), 0 0 0.1em var(--theme-widget-color), 0 0 0.2em var(--theme-widget-color), 0 0 0.2em var(--theme-widget-color);
+      /* a sharp outline, to keep the text apart from the fill */
+      text-shadow: 0.06em 0.06em var(--theme-widget-color), -0.06em 0.06em var(--theme-widget-color), 0.06em -0.06em var(--theme-widget-color), -0.06em -0.06em var(--theme-widget-color);
     }
 
     .finished {
