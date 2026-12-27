@@ -14,6 +14,7 @@ export const performanceDashboardStyles = css`
       "metrics" 1fr
       / minmax(0, 1fr); /* a wide toolbar or split bar must not widen the page */
     height: 100vh;
+    height: 100dvh; /* the visible height: on an iPhone, 100vh is taller than the screen has room for */
     gap: 1vw;
     box-sizing: border-box;
     overflow: hidden; /* a tile dragged past the window edge must not add scrollbars */
