@@ -57,12 +57,13 @@ export const workoutConfig: Record<string, WorkoutTypeConfig> = {
   }
 }
 
-export function buildWorkoutPlan (type: string, val: number) {
+export function buildWorkoutPlan (type: string, val: number, splitDistance = 0) {
+  const split = splitDistance > 0 ? { split: { type: 'distance', targetDistance: String(splitDistance), targetTime: '0' } } : {}
   if (type === 'distance') {
-    return [{ type: 'distance', targetDistance: String(val), targetTime: '0' }]
+    return [{ type: 'distance', targetDistance: String(val), targetTime: '0', ...split }]
   }
   if (type === 'time') {
-    return [{ type: 'time', targetDistance: '0', targetTime: String(val) }]
+    return [{ type: 'time', targetDistance: '0', targetTime: String(val), ...split }]
   }
-  return [{ type: 'calories', targetCalories: String(val) }]
+  return [{ type: 'calories', targetCalories: String(val), ...split }]
 }

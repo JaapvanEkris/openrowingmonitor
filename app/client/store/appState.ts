@@ -37,6 +37,8 @@ export const APP_STATE: AppState = {
       }
     }
   },
+  // the finished splits, the metrics only contain the current one
+  splitHistory: { finished: [] },
   config: {
     // currently can be FTMS, FTMSBIKE, PM5, CSC, CPS, OFF
     blePeripheralMode: '',
@@ -52,8 +54,10 @@ export const APP_STATE: AppState = {
       landscapeDashboardMetrics: ['distance', 'timer', 'pace', 'power', 'stkRate', 'totalStk', 'calories'],
       portraitDashboardMetrics: ['distance', 'timer', 'pace', 'power', 'stkRate', 'totalStk', 'calories'],
       showIcons: true,
+      showSplits: true,
       trueBlackTheme: false,
       forceCurveDivisionMode: 0,
+      autoSplitDistance: 500,
       gridConfig: {
         landscape: { columns: 4, rows: 2 },
         portrait: { columns: 2, rows: 4 }

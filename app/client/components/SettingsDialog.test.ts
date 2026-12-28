@@ -21,8 +21,10 @@ function createSettingsDialog (): SettingsDialog {
     landscapeDashboardMetrics: [],
     portraitDashboardMetrics: [],
     showIcons: true,
+    showSplits: true,
     trueBlackTheme: false,
     forceCurveDivisionMode: 0,
+    autoSplitDistance: 500,
     gridConfig: {
       landscape: { columns: 4, rows: 2 },
       portrait: { columns: 2, rows: 4 }
@@ -70,6 +72,39 @@ describe('grid sliders', () => {
   })
 })
 
+describe('auto split', () => {
+  test.each([[0, 'off'], [750, '750 m']])('should show the saved distance %i as "%s" when opened', async (saved, label) => {
+    mockMatchMedia(false)
+    const dialog = createSettingsDialog()
+    dialog.config.autoSplitDistance = saved
+
+    document.body.append(dialog)
+    await dialog.updateComplete
+    // firstUpdated loads the settings, which renders the dialog again
+    await dialog.updateComplete
+    const setting = dialog.renderRoot.querySelector('.range-setting')!
+    const slider = setting.querySelector('input')!
+    dialog.remove()
+
+    expect(slider.value).toBe(String(saved))
+    expect(setting.querySelector('span')!.textContent).toBe(`Auto split: ${label}`)
+  })
+
+  test('should follow the slider', async () => {
+    mockMatchMedia(false)
+    const dialog = createSettingsDialog()
+
+    document.body.append(dialog)
+    await dialog.updateComplete
+    const slider = dialog.renderRoot.querySelector<HTMLInputElement>('.range-setting input')!
+    slider.value = '1000'
+    slider.dispatchEvent(new Event('input'))
+    dialog.remove()
+
+    expect(dialog._autoSplitDistance).toBe(1000)
+  })
+})
+
 describe('close', () => {
   test('should save landscape and transposed portrait when confirmed in landscape', () => {
     mockMatchMedia(false)
@@ -78,7 +113,9 @@ describe('close', () => {
     dialog._columns = 3
     dialog._rows = 5
     dialog._showIcons = false
+    dialog._showSplits = false
     dialog._trueBlackTheme = true
+    dialog._autoSplitDistance = 0
 
     let received: CustomEvent | undefined
     dialog.addEventListener('changeGuiSetting', (e) => { received = e as CustomEvent })
@@ -91,7 +128,9 @@ describe('close', () => {
         portrait: { columns: 5, rows: 3 }
       },
       showIcons: false,
-      trueBlackTheme: true
+      showSplits: false,
+      trueBlackTheme: true,
+      autoSplitDistance: 0
     })
   })
 
@@ -115,7 +154,9 @@ describe('close', () => {
         portrait: { columns: 2, rows: 4 }
       },
       showIcons: true,
-      trueBlackTheme: false
+      showSplits: true,
+      trueBlackTheme: false,
+      autoSplitDistance: 500
     })
   })
 
@@ -139,6 +180,25 @@ describe('toggleIcons', () => {
     Object.defineProperty(event, 'target', { value: { checked: false } })
     dialog.toggleIcons(event)
     expect(dialog._showIcons).toBe(false)
+  })
+})
+
+describe('show splits', () => {
+  test.each([true, false])('should show the saved setting %s and follow the checkbox', async (saved) => {
+    mockMatchMedia(false)
+    const dialog = createSettingsDialog()
+    dialog.config.showSplits = saved
+
+    document.body.append(dialog)
+    await dialog.updateComplete
+    const checkbox = dialog.renderRoot.querySelector<HTMLInputElement>('input[name="showSplits"]')!
+    expect(checkbox.checked).toBe(saved)
+
+    checkbox.checked = !saved
+    checkbox.dispatchEvent(new Event('change'))
+    dialog.remove()
+
+    expect(dialog._showSplits).toBe(!saved)
   })
 })
 

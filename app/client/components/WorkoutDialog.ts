@@ -79,6 +79,9 @@ export class WorkoutDialog extends AppElement {
   @property({ type: String })
   type = 'distance'
 
+  @property({ type: Number })
+  autoSplitDistance = 0
+
   @state()
   _total = 0
 
@@ -113,7 +116,7 @@ export class WorkoutDialog extends AppElement {
 
   _onClose (event: CustomEvent) {
     if (event.detail === 'confirm' && this._total > 0) {
-      const plan = buildWorkoutPlan(this.type, this._total)
+      const plan = buildWorkoutPlan(this.type, this._total, this.autoSplitDistance)
       this.sendEvent('triggerAction', { command: 'updateIntervalSettings', data: plan })
     }
     this.dispatchEvent(new CustomEvent('close'))

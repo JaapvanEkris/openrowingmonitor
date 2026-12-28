@@ -10,24 +10,60 @@ import { customElement, property } from 'lit/decorators.js'
 @customElement('dashboard-metric')
 export class DashboardMetric extends AppElement {
   static styles = css`
-    .label, .content {
-      padding: 0.1em 0;
+    :host {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      container-type: size;
     }
 
+    /* Holds an icon or a text label. Both take up the same space, so the values of neighboring tiles line up */
     .icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
       height: 1.8em;
+      margin-bottom: 0.2em;
+      font-size: 80%;
+    }
+
+    .icon svg {
+      height: 100%;
+      aspect-ratio: 1;
     }
 
     .metric-value {
-        font-size: 150%;
+      font-size: 180%;
+      line-height: 1;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
 
-    .metric-value.with-icon {
-        font-size: 200%;
-    }
-
+    /* Also takes up its space without a unit, so the values line up */
     .metric-unit {
-        font-size: 80%;
+      height: 1.2em;
+      margin-top: 0.1em;
+      font-size: 80%;
+      line-height: 1.2;
+      opacity: 0.8;
+    }
+
+    /* Follows the size of the tile. Browsers without container units keep the sizes above */
+    @supports (width: 1cqi) {
+      .icon {
+        height: min(28cqb, 36cqi);
+        margin-bottom: 4cqb;
+        font-size: min(14cqi, 16cqb);
+      }
+
+      .metric-value {
+        font-size: min(33cqi, 94cqi / var(--value-width), 44cqb);
+      }
+
+      .metric-unit {
+        font-size: min(13cqi, 14cqb);
+      }
     }
   `
 
@@ -40,19 +76,20 @@ export class DashboardMetric extends AppElement {
   @property({ type: String })
   value: string | number | undefined
 
+  // The width of the value in em, for a font with wide digits (like DejaVu Sans on a Raspberry Pi)
+  _valueWidth (value: string | number): number {
+    return [...String(value)].reduce((width, character) => width + (/[:.-]/.test(character) ? 0.36 : 0.64), 0)
+  }
+
   render () {
-    const hasIcon = this.icon !== ''
+    const value = this.value ?? '--'
     return html`
-      <div class="${hasIcon ? 'icon' : 'label'}">
+      <div class="${this.icon !== '' ? 'icon' : 'label'}">
         ${this.icon}
-        <slot></slot>
       </div>
-      <div class="content">
-        <span class="metric-value ${hasIcon ? 'with-icon' : ''}">
-          ${this.value !== undefined ? this.value : '--'}
-        </span>
-        <span class="metric-unit">${this.unit}</span>
-      </div>
+      <div class="metric-value" style="--value-width: ${this._valueWidth(value).toFixed(2)}">${value}</div>
+      <div class="metric-unit">${this.unit}</div>
+      <slot></slot>
     `
   }
 }
